@@ -109,6 +109,7 @@ export function projectHudState(
     view.friendlyUnits.find((u) => u.id === session.selectedUnitId && !u.destroyed) ?? null;
   const canFire =
     view.activeSide === 'player' &&
+    view.matchOutcome === null &&
     session.playbackPhase === 'idle' &&
     selectedUnit !== null &&
     !selectedUnit.fireActionSpent &&
@@ -117,6 +118,7 @@ export function projectHudState(
 
   const hasUnusedFireAction =
     view.activeSide === 'player' &&
+    view.matchOutcome === null &&
     view.friendlyUnits.some(
       (u) =>
         !u.destroyed &&

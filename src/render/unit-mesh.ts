@@ -1,19 +1,95 @@
 import * as THREE from 'three';
-import type { AimSolution, FriendlyUnitView } from '../contracts/sim';
+import type { AimSolution, FriendlyUnitView, TerrainView, UnitClass } from '../contracts/sim';
 
-export interface HowitzerMeshHandle {
+export interface TerrainSurfaceSample {
+  readonly y: number;
+  readonly normal: THREE.Vector3;
+}
+
+export interface UnitMeshHandle {
+  readonly unitId: string;
+  readonly unitClass: UnitClass;
   readonly group: THREE.Group;
-  update(unit: FriendlyUnitView, draftAim: AimSolution | null, isSelected: boolean): void;
+  readonly chassisGroup: THREE.Group;
+  readonly turretPivot: THREE.Group;
+  readonly weaponPivot: THREE.Group;
+  update(
+    unit: FriendlyUnitView,
+    draftAim: AimSolution | null,
+    isSelected: boolean,
+    isStandby?: boolean,
+    terrain?: TerrainView | null,
+  ): void;
+  settleOnTerrain(terrain: TerrainView): void;
   dispose(): void;
 }
 
+/** Backwards-compatible alias for walking skeleton imports. */
+export type HowitzerMeshHandle = UnitMeshHandle;
+
 const DEG_TO_RAD = Math.PI / 180;
+const WORLD_UP = new THREE.Vector3(0, 1, 0);
+const SCRATCH_OFFSET = new THREE.Vector3();
 
-export function createHowitzerMesh(unitId: string): HowitzerMeshHandle {
-  const group = new THREE.Group();
-  group.name = `unit-${unitId}`;
-  group.userData.unitId = unitId;
+/**
+ * Pure barycentric height sampler matching Three.js `PlaneGeometry` rotated `-Math.PI / 2`
+ * (`u + v <= 1` split), zero imports from `src/sim/` (ADR-0003).
+ */
+export function sampleRenderTerrainHeight(terrain: TerrainView, x: number, z: number): number {
+  const half = terrain.worldSizeMeters / 2;
+  const clampedX = Math.max(-half, Math.min(half, x));
+  const clampedZ = Math.max(-half, Math.min(half, z));
+  const gx = (clampedX + half) / terrain.cellSizeMeters;
+  const gz = (clampedZ + half) / terrain.cellSizeMeters;
 
+  const ix = Math.min(terrain.gridCells - 1, Math.max(0, Math.floor(gx)));
+  const iz = Math.min(terrain.gridCells - 1, Math.max(0, Math.floor(gz)));
+  const u = gx - ix;
+  const v = gz - iz;
+
+  const cols = terrain.gridVertices;
+  const row0 = iz * cols;
+  const row1 = (iz + 1) * cols;
+  const ha = terrain.heights[row0 + ix] ?? 0;
+  const hd = terrain.heights[row0 + ix + 1] ?? 0;
+  const hb = terrain.heights[row1 + ix] ?? 0;
+  const hc = terrain.heights[row1 + ix + 1] ?? 0;
+
+  if (u + v <= 1) {
+    return ha + u * (hd - ha) + v * (hb - ha);
+  }
+  return hc + (1 - u) * (hb - hc) + (1 - v) * (hd - hc);
+}
+
+export function sampleRenderTerrainSurface(
+  terrain: TerrainView,
+  x: number,
+  z: number,
+): TerrainSurfaceSample {
+  const y = sampleRenderTerrainHeight(terrain, x, z);
+  const span = 1.5;
+  const hx0 = sampleRenderTerrainHeight(terrain, x - span, z);
+  const hx1 = sampleRenderTerrainHeight(terrain, x + span, z);
+  const hz0 = sampleRenderTerrainHeight(terrain, x, z - span);
+  const hz1 = sampleRenderTerrainHeight(terrain, x, z + span);
+  const dhdx = (hx1 - hx0) / (2 * span);
+  const dhdz = (hz1 - hz0) / (2 * span);
+  const normal = new THREE.Vector3(-dhdx, 1, -dhdz).normalize();
+  return { y, normal };
+}
+
+function tagUnitId(root: THREE.Object3D, unitId: string): void {
+  root.traverse((obj) => {
+    obj.userData.unitId = unitId;
+  });
+}
+
+function createHowitzerParts(
+  chassisGroup: THREE.Group,
+  turretPivot: THREE.Group,
+  weaponPivot: THREE.Group,
+  disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] },
+): { hullMat: THREE.MeshStandardMaterial; mountOffset: THREE.Vector3 } {
   const hullMat = new THREE.MeshStandardMaterial({
     color: '#4e6752',
     flatShading: true,
@@ -33,13 +109,20 @@ export function createHowitzerMesh(unitId: string): HowitzerMeshHandle {
     metalness: 0.35,
   });
 
-  // Tracked chassis hull
+  // Heavy tracked chassis hull
   const hullGeo = new THREE.BoxGeometry(3.2, 1.15, 4.8);
   const hull = new THREE.Mesh(hullGeo, hullMat);
   hull.position.y = 0.95;
   hull.castShadow = true;
   hull.receiveShadow = true;
-  group.add(hull);
+  chassisGroup.add(hull);
+
+  const glacisGeo = new THREE.BoxGeometry(2.6, 0.45, 1.1);
+  const glacis = new THREE.Mesh(glacisGeo, hullMat);
+  glacis.position.set(0, 1.35, -1.7);
+  glacis.rotation.x = 0.3;
+  glacis.castShadow = true;
+  chassisGroup.add(glacis);
 
   const trackGeo = new THREE.BoxGeometry(0.7, 0.75, 5.0);
   const leftTrack = new THREE.Mesh(trackGeo, trackMat);
@@ -48,78 +131,258 @@ export function createHowitzerMesh(unitId: string): HowitzerMeshHandle {
   const rightTrack = new THREE.Mesh(trackGeo, trackMat);
   rightTrack.position.set(1.55, 0.4, 0);
   rightTrack.castShadow = true;
-  group.add(leftTrack, rightTrack);
+  chassisGroup.add(leftTrack, rightTrack);
 
-  // Rotating turret oriented along -Z at yaw = 0 (compass North)
-  const turretPivot = new THREE.Group();
-  turretPivot.position.set(0, 1.55, 0);
-
+  // Armored turret & elevating 155mm barrel (+X pitch lifts -Z barrel upward)
   const turretGeo = new THREE.BoxGeometry(2.4, 1.1, 2.9);
   const turret = new THREE.Mesh(turretGeo, hullMat);
   turret.position.set(0, 0.55, 0.25);
   turret.castShadow = true;
   turretPivot.add(turret);
 
-  // Elevating 155mm barrel pivot (+X pitch lifts -Z barrel upward)
-  const barrelPivot = new THREE.Group();
-  barrelPivot.position.set(0, 0.65, -0.8);
+  weaponPivot.position.set(0, 0.65, -0.8);
 
   const barrelGeo = new THREE.CylinderGeometry(0.18, 0.24, 5.2, 8);
   barrelGeo.rotateX(Math.PI / 2);
   const barrel = new THREE.Mesh(barrelGeo, barrelMat);
   barrel.position.set(0, 0, -2.5);
   barrel.castShadow = true;
-  barrelPivot.add(barrel);
+  weaponPivot.add(barrel);
 
   const muzzleGeo = new THREE.CylinderGeometry(0.28, 0.26, 0.55, 8);
   muzzleGeo.rotateX(Math.PI / 2);
   const muzzle = new THREE.Mesh(muzzleGeo, trackMat);
   muzzle.position.set(0, 0, -5.1);
-  barrelPivot.add(muzzle);
+  weaponPivot.add(muzzle);
 
-  turretPivot.add(barrelPivot);
+  turretPivot.add(weaponPivot);
+
+  disposables.geometries.push(hullGeo, glacisGeo, trackGeo, turretGeo, barrelGeo, muzzleGeo);
+  disposables.materials.push(hullMat, trackMat, barrelMat);
+
+  return { hullMat, mountOffset: new THREE.Vector3(0, 1.55, 0) };
+}
+
+function createMlrsParts(
+  chassisGroup: THREE.Group,
+  turretPivot: THREE.Group,
+  weaponPivot: THREE.Group,
+  disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] },
+): { hullMat: THREE.MeshStandardMaterial; mountOffset: THREE.Vector3 } {
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: '#4f6d63',
+    flatShading: true,
+    roughness: 0.74,
+    metalness: 0.18,
+  });
+  const podMat = new THREE.MeshStandardMaterial({
+    color: '#5d7a6e',
+    flatShading: true,
+    roughness: 0.68,
+    metalness: 0.24,
+  });
+  const wheelMat = new THREE.MeshStandardMaterial({
+    color: '#20262c',
+    flatShading: true,
+    roughness: 0.92,
+    metalness: 0.08,
+  });
+  const visorMat = new THREE.MeshStandardMaterial({
+    color: '#1b2b38',
+    flatShading: true,
+    roughness: 0.3,
+    metalness: 0.55,
+  });
+  const tubeMat = new THREE.MeshStandardMaterial({
+    color: '#161b20',
+    flatShading: true,
+    roughness: 0.85,
+    metalness: 0.25,
+  });
+
+  // Wheeled mobile truck flatbed chassis
+  const deckGeo = new THREE.BoxGeometry(2.7, 0.65, 5.4);
+  const deck = new THREE.Mesh(deckGeo, hullMat);
+  deck.position.set(0, 0.92, 0);
+  deck.castShadow = true;
+  deck.receiveShadow = true;
+  chassisGroup.add(deck);
+
+  // Armored forward cab
+  const cabGeo = new THREE.BoxGeometry(2.55, 1.35, 1.9);
+  const cab = new THREE.Mesh(cabGeo, hullMat);
+  cab.position.set(0, 1.65, -1.75);
+  cab.castShadow = true;
+  chassisGroup.add(cab);
+
+  const visorGeo = new THREE.BoxGeometry(2.2, 0.45, 0.18);
+  const visor = new THREE.Mesh(visorGeo, visorMat);
+  visor.position.set(0, 1.85, -2.72);
+  chassisGroup.add(visor);
+
+  // 6 heavy tactical wheels (3 axles)
+  const wheelGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.48, 8);
+  wheelGeo.rotateZ(Math.PI / 2);
+  const wheelZs = [-1.85, 0.35, 1.95];
+  for (const wz of wheelZs) {
+    for (const side of [-1, 1]) {
+      const wheel = new THREE.Mesh(wheelGeo, wheelMat);
+      wheel.position.set(side * 1.42, 0.55, wz);
+      wheel.castShadow = true;
+      chassisGroup.add(wheel);
+    }
+  }
+
+  // Rear rotating pedestal & 6-tube armored rocket pod (oriented along -Z at yaw=0)
+  const pedestalGeo = new THREE.CylinderGeometry(0.75, 0.95, 0.55, 8);
+  const pedestal = new THREE.Mesh(pedestalGeo, wheelMat);
+  pedestal.position.set(0, 0.28, 0);
+  turretPivot.add(pedestal);
+
+  weaponPivot.position.set(0, 0.85, 0);
+
+  const podGeo = new THREE.BoxGeometry(2.05, 1.2, 3.1);
+  const pod = new THREE.Mesh(podGeo, podMat);
+  pod.position.set(0, 0.2, -0.3);
+  pod.castShadow = true;
+  weaponPivot.add(pod);
+
+  // 2x3 rocket launch tubes visible on front of pod
+  const tubeGeo = new THREE.CylinderGeometry(0.21, 0.21, 0.35, 8);
+  tubeGeo.rotateX(Math.PI / 2);
+  const tubeXs = [-0.58, 0, 0.58];
+  const tubeYs = [0.46, -0.06];
+  for (const tx of tubeXs) {
+    for (const ty of tubeYs) {
+      const tube = new THREE.Mesh(tubeGeo, tubeMat);
+      tube.position.set(tx, ty, -1.86);
+      weaponPivot.add(tube);
+    }
+  }
+
+  turretPivot.add(weaponPivot);
+
+  disposables.geometries.push(deckGeo, cabGeo, visorGeo, wheelGeo, pedestalGeo, podGeo, tubeGeo);
+  disposables.materials.push(hullMat, podMat, wheelMat, visorMat, tubeMat);
+
+  return { hullMat, mountOffset: new THREE.Vector3(0, 1.25, 0.85) };
+}
+
+export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHandle {
+  const group = new THREE.Group();
+  group.name = `unit-${unitId}`;
+  group.userData.unitId = unitId;
+
+  // Chassis group conforms to local terrain slope normal
+  const chassisGroup = new THREE.Group();
+  chassisGroup.name = `chassis-${unitId}`;
+  group.add(chassisGroup);
+
+  // Turret mount stays sibling of chassisGroup under world-aligned `group` so azimuth & firing
+  // elevation (15°–80°) remain strictly world-horizontal regardless of local ground slope!
+  const turretPivot = new THREE.Group();
+  turretPivot.name = `turret-${unitId}`;
+  const weaponPivot = new THREE.Group();
+  weaponPivot.name = `weapon-${unitId}`;
   group.add(turretPivot);
 
-  // Friendly cyan base selection ring
-  const ringGeo = new THREE.RingGeometry(2.7, 3.15, 32);
+  const disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] } = {
+    geometries: [],
+    materials: [],
+  };
+
+  const { hullMat, mountOffset } =
+    unitClass === 'mlrs'
+      ? createMlrsParts(chassisGroup, turretPivot, weaponPivot, disposables)
+      : createHowitzerParts(chassisGroup, turretPivot, weaponPivot, disposables);
+
+  // Friendly cyan base selection ring (conforms to terrain slope with chassisGroup)
+  const ringGeo = new THREE.RingGeometry(2.7, 3.18, 32);
   ringGeo.rotateX(-Math.PI / 2);
   const ringMat = new THREE.MeshBasicMaterial({
     color: '#38bdf8',
     transparent: true,
-    opacity: 0.75,
+    opacity: 0.78,
     side: THREE.DoubleSide,
   });
   const selectionRing = new THREE.Mesh(ringGeo, ringMat);
   selectionRing.position.y = 0.08;
-  group.add(selectionRing);
+  chassisGroup.add(selectionRing);
+
+  disposables.geometries.push(ringGeo);
+  disposables.materials.push(ringMat);
+
+  tagUnitId(group, unitId);
+
+  const baseHullColor = hullMat.color.clone();
+  const standbyHullColor = hullMat.color.clone().multiplyScalar(0.68);
+  let lastX = 0;
+  let lastZ = 0;
+
+  const applySlopeAndSettle = (x: number, fallbackY: number, z: number, terrain?: TerrainView | null): void => {
+    lastX = x;
+    lastZ = z;
+    if (terrain) {
+      const surface = sampleRenderTerrainSurface(terrain, x, z);
+      group.position.set(x, surface.y, z);
+      chassisGroup.quaternion.setFromUnitVectors(WORLD_UP, surface.normal);
+    } else {
+      group.position.set(x, fallbackY, z);
+      chassisGroup.quaternion.identity();
+    }
+
+    // Keep turret pivot physically anchored to the tilted chassis deck while world-aligned
+    SCRATCH_OFFSET.copy(mountOffset).applyQuaternion(chassisGroup.quaternion);
+    turretPivot.position.copy(SCRATCH_OFFSET);
+  };
 
   return {
+    unitId,
+    unitClass,
     group,
+    chassisGroup,
+    turretPivot,
+    weaponPivot,
 
-    update(unit: FriendlyUnitView, draftAim: AimSolution | null, isSelected: boolean): void {
-      group.position.set(unit.position.x, unit.position.y, unit.position.z);
+    update(
+      unit: FriendlyUnitView,
+      draftAim: AimSolution | null,
+      isSelected: boolean,
+      isStandby = false,
+      terrain: TerrainView | null = null,
+    ): void {
+      applySlopeAndSettle(unit.position.x, unit.position.y, unit.position.z, terrain);
       group.visible = !unit.destroyed;
+
       selectionRing.visible = isSelected;
+      ringMat.color.set(isStandby ? '#94a3b8' : '#38bdf8');
+      ringMat.opacity = isStandby ? 0.45 : 0.8;
+      hullMat.color.copy(isStandby ? standbyHullColor : baseHullColor);
 
       if (draftAim) {
         // Canonical compass azimuth: 0° = -Z, 90° = +X -> rotation.y = -azRad
         turretPivot.rotation.y = -draftAim.azimuthDeg * DEG_TO_RAD;
-        // Positive X rotation pitches -Z barrel upward by elevationDeg
-        barrelPivot.rotation.x = draftAim.elevationDeg * DEG_TO_RAD;
+        // Positive X rotation pitches -Z weapon axis upward by world-horizontal elevationDeg
+        weaponPivot.rotation.x = draftAim.elevationDeg * DEG_TO_RAD;
       }
     },
 
+    settleOnTerrain(terrain: TerrainView): void {
+      if (!group.visible) return;
+      applySlopeAndSettle(lastX, group.position.y, lastZ, terrain);
+    },
+
     dispose(): void {
-      hullGeo.dispose();
-      trackGeo.dispose();
-      turretGeo.dispose();
-      barrelGeo.dispose();
-      muzzleGeo.dispose();
-      ringGeo.dispose();
-      hullMat.dispose();
-      trackMat.dispose();
-      barrelMat.dispose();
-      ringMat.dispose();
+      for (const geo of disposables.geometries) {
+        geo.dispose();
+      }
+      for (const mat of disposables.materials) {
+        mat.dispose();
+      }
     },
   };
+}
+
+export function createHowitzerMesh(unitId: string): UnitMeshHandle {
+  return createUnitMesh(unitId, 'howitzer');
 }

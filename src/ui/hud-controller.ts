@@ -1,5 +1,7 @@
 import type { HudController, HudHandlers, HudState, HudToast } from '../contracts/client';
+import { createBatteryCards } from './battery-cards';
 import { createFireControlDock } from './fire-control-dock';
+import { createMatchEndModal } from './match-end-modal';
 import { createStatusBanner } from './status-banner';
 
 export function createHudController(
@@ -19,16 +21,27 @@ export function createHudController(
   const bottomRow = document.createElement('div');
   bottomRow.className = 'cb-hud-bottom';
 
+  const batteryCards = createBatteryCards(handlers);
   const fireDock = createFireControlDock(handlers);
-  bottomRow.appendChild(fireDock.element);
+  bottomRow.append(batteryCards.element, fireDock.element);
 
-  root.append(topRow, statusBanner.toastRegionEl, bottomRow);
+  const matchEndModal = createMatchEndModal(handlers);
+
+  root.append(
+    topRow,
+    statusBanner.toastRegionEl,
+    matchEndModal.showSummaryPillEl,
+    bottomRow,
+    matchEndModal.modalEl,
+  );
   container.appendChild(root);
 
   return {
     update(hudState: HudState): void {
       statusBanner.update(hudState);
+      batteryCards.update(hudState);
       fireDock.update(hudState);
+      matchEndModal.update(hudState);
     },
 
     pushToast(toast: HudToast): void {
@@ -37,7 +50,9 @@ export function createHudController(
 
     dispose(): void {
       statusBanner.dispose();
+      batteryCards.dispose();
       fireDock.dispose();
+      matchEndModal.dispose();
       root.remove();
     },
   };

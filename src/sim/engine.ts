@@ -12,12 +12,14 @@ import {
   type FriendlyUnitView,
   type MatchConfig,
   type MatchEngine,
+  type MatchEndedEvent,
   type MatchOutcome,
   type MatchSnapshot,
   type PlayerCommand,
   type ProjectileImpactedEvent,
   type ResolutionTimeline,
   type TerrainArchetype,
+  type TimelineEvent,
   type TurnEndedEvent,
   type Vec2,
   type VisibleProjectileLaunchedEvent,
@@ -28,6 +30,14 @@ import {
   isValidAim,
   traceBallisticImpact,
 } from './ballistics';
+import {
+  buildDestroyedWrecks,
+  buildLivingUnitHitboxes,
+  buildUnitDestroyedEvents,
+  createDefaultBatteryUnits,
+  evaluateMatchOutcome,
+  resolveImpactDamage,
+} from './combat';
 import { carveCrater } from './crater';
 import { createPrng, normalizeSeed } from './prng';
 import {
@@ -105,13 +115,13 @@ function projectFactionView(state: InternalMatchState, side: FactionSide): Facti
     },
     friendlyUnits,
     opposingUnits,
-    destroyedWrecks: [],
+    destroyedWrecks: buildDestroyedWrecks(state.units, state.heights, state.turnNumber),
     intel: {
       deploymentZone: null,
       originZones: [],
       impactContacts: [],
     },
-    matchOutcome: null,
+    matchOutcome: evaluateMatchOutcome(state),
   };
 }
 
@@ -134,6 +144,14 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
     },
 
     dispatch(command: PlayerCommand): DispatchResult {
+      if (evaluateMatchOutcome(state) !== null) {
+        return {
+          ok: false,
+          code: 'match_over',
+          message: 'Match has already ended.',
+        };
+      }
+
       if (state.activeSide !== 'player') {
         return {
           ok: false,
@@ -217,20 +235,53 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
           z: unit.z,
         };
 
-        const impact = traceBallisticImpact(origin, v0, windAccel, state.heights);
+        const hitboxes = buildLivingUnitHitboxes(state.units, state.heights);
+        const impact = traceBallisticImpact(
+          origin,
+          v0,
+          windAccel,
+          state.heights,
+          hitboxes,
+          unit.id,
+        );
         const projectileId = `proj-${state.turnNumber}-${state.nextProjectileSeq}`;
         state.nextProjectileSeq += 1;
-
-        let craterPatch: CraterPatch | null = null;
-        if (!impact.outOfBounds) {
-          craterPatch = carveCrater(state.heights, impact.position, profile.crater);
-          state.cratersCarved += 1;
-        }
 
         unit.fireActionSpent = true;
         unit.lastFiredPosition = { x: unit.x, z: unit.z };
         state.activatedUnitId = unit.id;
         state.playerShotsFired += 1;
+
+        let craterPatch: CraterPatch | null = null;
+        let combatRes: {
+          readonly friendlyDamage: ProjectileImpactedEvent['friendlyDamage'];
+          readonly destroyedUnits: readonly InternalUnit[];
+          readonly damagedOpposingUnit: boolean;
+        } = {
+          friendlyDamage: [],
+          destroyedUnits: [],
+          damagedOpposingUnit: false,
+        };
+
+        if (!impact.outOfBounds) {
+          // Resolve direct hit / 3D Splash against pre-crater Unit ground-base coordinates first,
+          // then carve the Crater so all living Units and Destroyed wrecks settle into it immediately.
+          combatRes = resolveImpactDamage(
+            state,
+            impact.position,
+            impact.directHitUnitId,
+            'player',
+            'player',
+            profile,
+          );
+          const craterCenter = {
+            x: impact.position.x,
+            y: sampleHeight(state.heights, impact.position.x, impact.position.z),
+            z: impact.position.z,
+          };
+          craterPatch = carveCrater(state.heights, craterCenter, profile.crater);
+          state.cratersCarved += 1;
+        }
 
         const launchEvent: VisibleProjectileLaunchedEvent = {
           type: 'projectile_launched',
@@ -258,19 +309,64 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
           position: impact.position,
           outOfBounds: impact.outOfBounds,
           craterPatch,
-          friendlyDamage: [],
+          friendlyDamage: combatRes.friendlyDamage,
         };
+
+        const events: TimelineEvent[] = [launchEvent, impactEvent];
+        if (combatRes.destroyedUnits.length > 0) {
+          events.push(
+            ...buildUnitDestroyedEvents(
+              combatRes.destroyedUnits,
+              state.heights,
+              impact.timeSec,
+              state.turnNumber,
+            ),
+          );
+        }
+
+        const matchOutcome = evaluateMatchOutcome(state);
+        if (matchOutcome !== null) {
+          const matchEndedEvent: MatchEndedEvent = {
+            type: 'match_ended',
+            timeSec: impact.timeSec,
+            outcome: matchOutcome,
+          };
+          events.push(matchEndedEvent);
+        }
 
         const timeline: ResolutionTimeline = {
           viewerSide: 'player',
           durationSec: impact.timeSec,
-          events: [launchEvent, impactEvent],
+          events,
         };
 
         return {
           ok: true,
           timeline,
           view: projectFactionView(state, 'player'),
+        };
+      }
+
+      const moveUnit = state.units.find((u) => u.id === command.unitId && u.side === 'player');
+      if (!moveUnit || moveUnit.hp <= 0) {
+        return {
+          ok: false,
+          code: 'unit_destroyed',
+          message: `Unit '${command.unitId}' is unavailable or destroyed.`,
+        };
+      }
+      if (state.activatedUnitId !== null && state.activatedUnitId !== moveUnit.id) {
+        return {
+          ok: false,
+          code: 'activation_locked',
+          message: 'Another unit is already activated this turn.',
+        };
+      }
+      if (moveUnit.isPinned) {
+        return {
+          ok: false,
+          code: 'unit_pinned',
+          message: 'Unit is pinned by impassable slopes and cannot move.',
         };
       }
 
@@ -282,6 +378,17 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
     },
 
     stepAiTurn(): AiTurnResult {
+      if (evaluateMatchOutcome(state) !== null) {
+        return {
+          timeline: {
+            viewerSide: 'player',
+            durationSec: 0,
+            events: [],
+          },
+          view: projectFactionView(state, 'player'),
+        };
+      }
+
       const heldFireSec = AI_DIFFICULTY_PRESETS[state.difficulty].heldFireBeatSec;
       state.turnNumber += 1;
       state.activeSide = 'player';
@@ -318,7 +425,7 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
     },
 
     isMatchOver(): MatchOutcome | null {
-      return null;
+      return evaluateMatchOutcome(state);
     },
   };
 }
@@ -331,7 +438,6 @@ export function createMatchEngine(config: MatchConfig): MatchEngine {
   const initialHeights = createFlatHeightmap();
   const heights = new Float32Array(initialHeights);
 
-  const howitzerProfile = UNIT_PROFILES.howitzer;
   const state: InternalMatchState = {
     seed,
     difficulty,
@@ -344,22 +450,7 @@ export function createMatchEngine(config: MatchConfig): MatchEngine {
     previousWind: null,
     initialHeights,
     heights,
-    units: [
-      {
-        id: 'player-howitzer',
-        side: 'player',
-        unitClass: 'howitzer',
-        x: 0,
-        z: -80,
-        hp: howitzerProfile.maxHp,
-        remainingBudgetMeters: howitzerProfile.movementBudgetMeters,
-        reloadCooldownTurns: 0,
-        isPinned: false,
-        fireActionSpent: false,
-        counterBatteryLockLevel: 1,
-        lastFiredPosition: null,
-      },
-    ],
+    units: createDefaultBatteryUnits(),
     playerShotsFired: 0,
     playerHits: 0,
     aiShotsFired: 0,

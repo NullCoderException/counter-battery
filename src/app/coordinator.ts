@@ -47,13 +47,25 @@ export function createAppCoordinator(
   const search = options.search ?? (typeof window !== 'undefined' ? window.location.search : '');
   const fixture = resolveFixture(search, options.matchConfig);
 
-  const engine: MatchEngine = createMatch(fixture.matchConfig);
+  let engine: MatchEngine = createMatch(fixture.matchConfig);
   const renderer: DioramaRenderer = options.renderer ?? createDioramaRenderer();
   const mountHudImpl: MountHudFn = options.mountHudFn ?? mountHud;
 
   let currentView: FactionView = engine.getFactionView('player');
   let session: ClientSessionState = createInitialSessionState(currentView, fixture.initialAim);
   let disposed = false;
+
+  const isTextInputFocused = (target: EventTarget | null): boolean => {
+    const activeEl =
+      target instanceof HTMLElement
+        ? target
+        : typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+    if (!activeEl) return false;
+    const tag = activeEl.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || activeEl.isContentEditable;
+  };
 
   const computeCurrentAimPreview = (): AimPreviewResult | null => {
     if (!session.selectedUnitId || session.mode !== 'aim') return null;
@@ -87,6 +99,14 @@ export function createAppCoordinator(
     } else if (cue.type === 'incoming_visible') {
       session = { ...session, playbackPhase: 'ai_incoming' };
       updateHudOnly();
+    } else if (cue.type === 'unit_destroyed') {
+      const className = cue.wreck.unitClass === 'howitzer' ? 'Howitzer' : 'MLRS';
+      const isEnemy = cue.wreck.side === 'ai';
+      hud.pushToast({
+        message: isEnemy ? `Enemy ${className} Destroyed!` : `Friendly ${className} Destroyed!`,
+        tone: isEnemy ? 'success' : 'danger',
+        durationMs: 3200,
+      });
     }
   };
 
@@ -122,12 +142,22 @@ export function createAppCoordinator(
     if (disposed) return;
 
     currentView = result.view;
-    session = { ...session, playbackPhase: 'idle' };
+    session = {
+      ...session,
+      playbackPhase: 'idle',
+      confirmingHoldFire: false,
+      inspectingBattlefield: currentView.matchOutcome ? false : session.inspectingBattlefield,
+    };
     syncAll();
   };
 
   const runEndTurn = async (): Promise<void> => {
-    if (disposed || session.playbackPhase !== 'idle' || currentView.activeSide !== 'player') {
+    if (
+      disposed ||
+      session.playbackPhase !== 'idle' ||
+      currentView.activeSide !== 'player' ||
+      currentView.matchOutcome !== null
+    ) {
       return;
     }
 
@@ -159,10 +189,17 @@ export function createAppCoordinator(
     if (disposed) return;
 
     currentView = aiRes.view;
+    const stillAliveSelected = currentView.friendlyUnits.some(
+      (u) => u.id === session.selectedUnitId && !u.destroyed,
+    );
     const firstAlive = currentView.friendlyUnits.find((u) => !u.destroyed) ?? null;
     session = {
       ...session,
-      selectedUnitId: session.selectedUnitId ?? (firstAlive ? firstAlive.id : null),
+      selectedUnitId: stillAliveSelected
+        ? session.selectedUnitId
+        : firstAlive
+          ? firstAlive.id
+          : null,
       playbackPhase: 'idle',
       confirmingHoldFire: false,
     };
@@ -204,9 +241,48 @@ export function createAppCoordinator(
     onFocusIntel: (intelId) => {
       renderer.focusCamera({ kind: 'intel', intelId });
     },
-    onNewMatch: () => {},
-    onToggleInspect: () => {},
+    onNewMatch: (difficulty, seed) => {
+      if (disposed || session.playbackPhase !== 'idle') return;
+      const nextSeed = seed ?? ((currentView.seed + 1) >>> 0);
+      engine = createMatch({
+        ...fixture.matchConfig,
+        difficulty,
+        seed: nextSeed,
+      });
+      currentView = engine.getFactionView('player');
+      session = createInitialSessionState(currentView, fixture.initialAim);
+      syncAll();
+    },
+    onToggleInspect: () => {
+      if (disposed || currentView.matchOutcome === null) return;
+      session = {
+        ...session,
+        inspectingBattlefield: !session.inspectingBattlefield,
+      };
+      syncAll();
+    },
   };
+
+  const cycleUnitSelection = (): void => {
+    if (disposed || session.playbackPhase !== 'idle' || currentView.matchOutcome !== null) return;
+    const aliveUnits = currentView.friendlyUnits.filter((u) => !u.destroyed);
+    if (aliveUnits.length < 2) return;
+    const currentIdx = aliveUnits.findIndex((u) => u.id === session.selectedUnitId);
+    const nextUnit = aliveUnits[(currentIdx + 1) % aliveUnits.length]!;
+    handlers.onSelectUnit(nextUnit.id);
+  };
+
+  const onWindowKeyDown = (event: KeyboardEvent): void => {
+    if (disposed || isTextInputFocused(event.target)) return;
+    if (event.key === 'Tab') {
+      event.preventDefault();
+      cycleUnitSelection();
+    }
+  };
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('keydown', onWindowKeyDown);
+  }
 
   hud = mountHudImpl(hudRoot, handlers);
 
@@ -239,6 +315,9 @@ export function createAppCoordinator(
     fixtureName: fixture.name,
     dispose(): void {
       disposed = true;
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('keydown', onWindowKeyDown);
+      }
       hud.dispose();
       renderer.dispose();
     },

@@ -10,6 +10,11 @@ import {
   type Vec2,
   type Vec3,
 } from '../contracts/sim';
+import {
+  intersectSegmentWithCylinder,
+  isPointInsideCylinder,
+  type UnitHitboxCylinder,
+} from './combat';
 import { CELL_SIZE, GRID_CELLS, GRID_VERTICES, HALF_WORLD, sampleHeight } from './terrain';
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -20,6 +25,7 @@ export interface BallisticImpactResult {
   readonly timeSec: number;
   readonly position: Vec3;
   readonly outOfBounds: boolean;
+  readonly directHitUnitId: UnitId | null;
 }
 
 export function normalizeAzimuthDeg(azimuthDeg: number): number {
@@ -329,6 +335,8 @@ export function traceBallisticImpact(
   v0: Vec3,
   windAccel: Vec2,
   heights: Float32Array,
+  unitHitboxes: readonly UnitHitboxCylinder[] = [],
+  shooterUnitId: UnitId | null = null,
 ): BallisticImpactResult {
   const dt = BALLISTICS_CONFIG.fixedStepSec;
   const accel: Vec3 = {
@@ -337,6 +345,8 @@ export function traceBallisticImpact(
     z: windAccel.z,
   };
   const maxTicks = Math.ceil(MAX_FLIGHT_SEC / dt);
+  let shooterCleared =
+    shooterUnitId === null || !unitHitboxes.some((c) => c.unitId === shooterUnitId);
 
   for (let tick = 0; tick < maxTicks; tick += 1) {
     const t0 = tick * dt;
@@ -354,11 +364,52 @@ export function traceBallisticImpact(
         timeSec: t0,
         position: pA,
         outOfBounds: true,
+        directHitUnitId: null,
       };
     }
 
     const [sStart, sEnd] = xzClip;
     const terrainHit = sweepChordAgainstTerrain(p0, v0, accel, heights, t0, dt, sStart, sEnd);
+
+    let earliestUnitHit: { timeSec: number; unitId: UnitId } | null = null;
+    if (unitHitboxes.length > 0) {
+      const pStart = evaluateParabola(p0, v0, accel, t0 + sStart * dt);
+      for (const cyl of unitHitboxes) {
+        if (cyl.unitId === shooterUnitId && !shooterCleared) {
+          const interval = intersectSegmentWithCylinder(pA, pB, sStart, sEnd, cyl);
+          if (isPointInsideCylinder(pStart, cyl)) {
+            if (!interval || interval[1] < sEnd - 1e-9) {
+              shooterCleared = true;
+            }
+            continue;
+          }
+          shooterCleared = true;
+          if (!interval) continue;
+          const hitTime = t0 + interval[0] * dt;
+          if (!earliestUnitHit || hitTime < earliestUnitHit.timeSec) {
+            earliestUnitHit = { timeSec: hitTime, unitId: cyl.unitId };
+          }
+          continue;
+        }
+
+        const interval = intersectSegmentWithCylinder(pA, pB, sStart, sEnd, cyl);
+        if (!interval) continue;
+        const hitTime = t0 + interval[0] * dt;
+        if (!earliestUnitHit || hitTime < earliestUnitHit.timeSec) {
+          earliestUnitHit = { timeSec: hitTime, unitId: cyl.unitId };
+        }
+      }
+    }
+
+    if (earliestUnitHit !== null && (terrainHit === null || earliestUnitHit.timeSec <= terrainHit)) {
+      return {
+        timeSec: earliestUnitHit.timeSec,
+        position: evaluateParabola(p0, v0, accel, earliestUnitHit.timeSec),
+        outOfBounds: false,
+        directHitUnitId: earliestUnitHit.unitId,
+      };
+    }
+
     if (terrainHit !== null) {
       const hitPos = evaluateParabola(p0, v0, accel, terrainHit);
       return {
@@ -369,6 +420,7 @@ export function traceBallisticImpact(
           z: hitPos.z,
         },
         outOfBounds: false,
+        directHitUnitId: null,
       };
     }
 
@@ -378,6 +430,7 @@ export function traceBallisticImpact(
         timeSec: exitTime,
         position: evaluateParabola(p0, v0, accel, exitTime),
         outOfBounds: true,
+        directHitUnitId: null,
       };
     }
   }
@@ -387,6 +440,7 @@ export function traceBallisticImpact(
     timeSec: MAX_FLIGHT_SEC,
     position: endPos,
     outOfBounds: true,
+    directHitUnitId: null,
   };
 }
 
