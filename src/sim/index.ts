@@ -15,6 +15,7 @@ import type {
   SampleScootPathFn,
   SolveAimForTargetFn,
 } from '../contracts/sim';
+import { solveAimForTargetImpl } from './aiming';
 import { computeAimPreview } from './ballistics';
 import { createMatchEngine, restoreMatchEngine } from './engine';
 
@@ -25,9 +26,12 @@ export const restoreMatch: RestoreMatchFn = (snapshot) => restoreMatchEngine(sna
 export const previewAim: PreviewAimFn = (view, unitId, aim) =>
   computeAimPreview(view, unitId, aim);
 
-export const solveAimForTarget: SolveAimForTargetFn = (_view, _unitId, _targetWorldPos, _elevationDeg) => {
-  throw new Error('solveAimForTarget is not yet implemented (see issue #34).');
-};
+export const solveAimForTarget: SolveAimForTargetFn = (
+  view,
+  unitId,
+  targetWorldPos,
+  elevationDeg,
+) => solveAimForTargetImpl(view, unitId, targetWorldPos, elevationDeg);
 
 export const computeScootField: ComputeScootFieldFn = (_view, _unitId) => {
   throw new Error('computeScootField is not yet implemented (see issue #37).');

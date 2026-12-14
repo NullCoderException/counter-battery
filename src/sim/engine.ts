@@ -43,12 +43,12 @@ import { createPrng, normalizeSeed } from './prng';
 import {
   deserializeMatchState,
   serializeMatchState,
-  ZERO_WIND,
   type InternalMatchState,
   type InternalUnit,
 } from './snapshot';
 import { generateFairBattlefield } from './spawn-validator';
 import { createFlatHeightmap, sampleHeight } from './terrain';
+import { computeUnitWindAccel, createInitialWind, shiftWind } from './wind';
 
 function buildFriendlyUnitView(unit: InternalUnit, heights: Float32Array): FriendlyUnitView {
   const profile = UNIT_PROFILES[unit.unitClass];
@@ -169,6 +169,8 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
       if (command.type === 'end_turn') {
         state.activeSide = 'ai';
         state.activatedUnitId = null;
+        state.previousWind = { ...state.wind };
+        state.wind = shiftWind(state.wind, state.prng);
 
         const turnEndedEvent: TurnEndedEvent = {
           type: 'turn_ended',
@@ -231,10 +233,7 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
         const profile = UNIT_PROFILES[unit.unitClass];
         const speed = computeMuzzleSpeed(profile, command.aim.powerPct);
         const v0 = computeInitialVelocity(command.aim, speed);
-        const windAccel: Vec2 = {
-          x: state.wind.x * profile.windSensitivity,
-          z: state.wind.z * profile.windSensitivity,
-        };
+        const windAccel: Vec2 = computeUnitWindAccel(state.wind, unit.unitClass);
         const origin = {
           x: unit.x,
           y: sampleHeight(state.heights, unit.x, unit.z),
@@ -399,6 +398,8 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
       state.turnNumber += 1;
       state.activeSide = 'player';
       state.activatedUnitId = null;
+      state.previousWind = { ...state.wind };
+      state.wind = shiftWind(state.wind, state.prng);
       resetSideTurnResources(state, 'player');
 
       const heldFireEvent: AiHeldFireEvent = {
@@ -525,7 +526,7 @@ export function createMatchEngine(config: MatchConfig): MatchEngine {
     turnNumber: 1,
     activeSide: 'player',
     activatedUnitId: null,
-    wind: { ...ZERO_WIND },
+    wind: createInitialWind(prng),
     previousWind: null,
     initialHeights,
     heights,
