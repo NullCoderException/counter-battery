@@ -9,7 +9,7 @@ import {
 import { createMatch, previewAim, restoreMatch } from '../../src/sim';
 
 describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
-  it('initializes a flat 256m x 256m (129x129) battlefield with one friendly Howitzer on Turn 1', () => {
+  it('initializes a flat 256m x 256m (129x129) battlefield with a friendly Howitzer and MLRS on Turn 1', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
     const view = engine.getFactionView('player');
 
@@ -27,8 +27,8 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     expect(view.terrain.initialHeights.length).toBe(129 * 129);
     expect(view.terrain.heights.every((h) => h === 0)).toBe(true);
 
-    expect(view.friendlyUnits).toHaveLength(1);
-    const howitzer = view.friendlyUnits[0]!;
+    expect(view.friendlyUnits).toHaveLength(2);
+    const howitzer = view.friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
     expect(howitzer.side).toBe('player');
     expect(howitzer.unitClass).toBe('howitzer');
     expect(howitzer.hp).toBe(UNIT_PROFILES.howitzer.maxHp);

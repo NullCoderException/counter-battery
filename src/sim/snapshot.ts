@@ -27,6 +27,7 @@ export interface InternalUnit {
   fireActionSpent: boolean;
   counterBatteryLockLevel: CounterBatteryLockLevel;
   lastFiredPosition: Vec2 | null;
+  destroyedOnTurn: number | null;
 }
 
 export interface InternalMatchState {
@@ -77,6 +78,7 @@ function serializeUnit(unit: InternalUnit): JsonObject {
     lastFiredPosition: unit.lastFiredPosition
       ? { x: unit.lastFiredPosition.x, z: unit.lastFiredPosition.z }
       : null,
+    destroyedOnTurn: unit.destroyedOnTurn,
   };
 }
 
@@ -138,6 +140,10 @@ function readUnits(value: JsonValue | undefined): InternalUnit[] {
       fireActionSpent: Boolean(item.fireActionSpent),
       counterBatteryLockLevel,
       lastFiredPosition: lastFired,
+      destroyedOnTurn:
+        typeof item.destroyedOnTurn === 'number' && Number.isFinite(item.destroyedOnTurn)
+          ? item.destroyedOnTurn
+          : null,
     };
   });
 }
