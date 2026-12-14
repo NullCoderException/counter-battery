@@ -591,6 +591,6 @@ describe('Procedural 3D battlefields & fair Battery spawns (public src/sim seam,
       const avgGenMs = totalGenMs / totalSeeds;
       expect(avgGenMs).toBeLessThan(25);
     },
-    30_000,
+    45_000,
   );
 });

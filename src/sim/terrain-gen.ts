@@ -85,33 +85,18 @@ function createValueNoise2D(prng: Prng): ValueNoise2D {
 }
 
 function sampleFbm(noise: ValueNoise2D, x: number, z: number, ox: number, oz: number): number {
-  let sum = 0;
-  let amp = 0.52;
-  let freq = 1 / 78;
-  let norm = 0;
-  for (let o = 0; o < 4; o += 1) {
-    sum += (noise.sample(x * freq + ox + o * 17.3, z * freq + oz + o * 31.7) * 2 - 1) * amp;
-    norm += amp;
-    amp *= 0.48;
-    freq *= 1.95;
-  }
-  return sum / norm; // [-1, 1]
+  const n0 = noise.sample(x * (1 / 78) + ox, z * (1 / 78) + oz) * 2 - 1;
+  const n1 = noise.sample(x * (1 / 40) + ox + 17.3, z * (1 / 40) + oz + 31.7) * 2 - 1;
+  const n2 = noise.sample(x * (1 / 20) + ox + 34.6, z * (1 / 20) + oz + 63.4) * 2 - 1;
+  return (n0 * 0.56 + n1 * 0.28 + n2 * 0.16);
 }
 
 function sampleRidged(noise: ValueNoise2D, x: number, z: number, ox: number, oz: number): number {
-  let sum = 0;
-  let amp = 0.65;
-  let freq = 1 / 52;
-  let norm = 0;
-  for (let o = 0; o < 2; o += 1) {
-    const n = noise.sample(x * freq + ox + o * 23.1, z * freq + oz + o * 11.9) * 2 - 1;
-    const ridge = 1 - Math.abs(n);
-    sum += ridge * ridge * amp;
-    norm += amp;
-    amp *= 0.45;
-    freq *= 2.0;
-  }
-  return sum / norm; // [0, 1]
+  const n0 = noise.sample(x * (1 / 52) + ox, z * (1 / 52) + oz) * 2 - 1;
+  const r0 = 1 - Math.abs(n0);
+  const n1 = noise.sample(x * (1 / 26) + ox + 23.1, z * (1 / 26) + oz + 11.9) * 2 - 1;
+  const r1 = 1 - Math.abs(n1);
+  return r0 * r0 * 0.68 + r1 * r1 * 0.32;
 }
 
 interface CentralRidgeParams {
@@ -371,26 +356,32 @@ function relaxExtremeSlopes(heights: Float32Array, passes: number, maxDeltaPerEd
 }
 
 /**
- * Computes max triangle slope (degrees) for every cell `(ix, iz)` in the `128x128` grid
- * matching Three.js `PlaneGeometry` `u + v <= 1` triangulation.
+ * Computes squared max triangle slope gradient (`tan²(slope)`) for every cell `(ix, iz)`
+ * in the `128x128` grid matching Three.js `PlaneGeometry` `u + v <= 1` triangulation.
+ * Avoids `Math.atan`/`Math.hypot` across 16,384 cells for fast spawn validation.
  */
-export function computeCellSlopesDeg(heights: Float32Array): Float32Array {
-  const slopes = new Float32Array(GRID_CELLS * GRID_CELLS);
-  const radToDeg = 180 / Math.PI;
+export function computeCellSlopeTanSq(heights: Float32Array): Float32Array {
+  const tanSq = new Float32Array(GRID_CELLS * GRID_CELLS);
+  const invCellSq = 1 / (CELL_SIZE * CELL_SIZE);
   for (let iz = 0; iz < GRID_CELLS; iz += 1) {
     const r0 = iz * GRID_VERTICES;
     const r1 = (iz + 1) * GRID_VERTICES;
+    const cellRow = iz * GRID_CELLS;
     for (let ix = 0; ix < GRID_CELLS; ix += 1) {
       const ha = heights[r0 + ix]!;
       const hd = heights[r0 + ix + 1]!;
       const hb = heights[r1 + ix]!;
       const hc = heights[r1 + ix + 1]!;
-      const g1 = Math.hypot(hd - ha, hb - ha) / CELL_SIZE;
-      const g2 = Math.hypot(hc - hb, hc - hd) / CELL_SIZE;
-      slopes[iz * GRID_CELLS + ix] = Math.atan(Math.max(g1, g2)) * radToDeg;
+      const dx1 = hd - ha;
+      const dz1 = hb - ha;
+      const g1Sq = (dx1 * dx1 + dz1 * dz1) * invCellSq;
+      const dx2 = hc - hb;
+      const dz2 = hc - hd;
+      const g2Sq = (dx2 * dx2 + dz2 * dz2) * invCellSq;
+      tanSq[cellRow + ix] = g1Sq > g2Sq ? g1Sq : g2Sq;
     }
   }
-  return slopes;
+  return tanSq;
 }
 
 /**

@@ -13,13 +13,14 @@ import {
 import {
   computeInitialVelocity,
   computeMuzzleSpeed,
+  evaluateParabola,
   normalizeAzimuthDeg,
   traceBallisticImpact,
 } from './ballistics';
 import { createPrng, type Prng } from './prng';
-import { CELL_SIZE, GRID_CELLS, HALF_WORLD, sampleHeight } from './terrain';
+import { CELL_SIZE, GRID_CELLS, GRID_VERTICES, HALF_WORLD, sampleHeight } from './terrain';
 import {
-  computeCellSlopesDeg,
+  computeCellSlopeTanSq,
   deriveSubSeed,
   generateHeightmap,
   pickBattlefieldArchetype,
@@ -49,6 +50,14 @@ const SPAWN_MAX = PLAYABLE_MAX - SPAWN_FAIRNESS_CONFIG.playableInsetMeters; // 1
 const DEG_TO_RAD = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
 const ZERO_WIND: Vec2 = { x: 0, z: 0 };
+const MAX_TRAVERSABLE_TAN_SQ = Math.pow(
+  Math.tan(BATTLEFIELD_CONFIG.maxTraversableSlopeDeg * DEG_TO_RAD),
+  2,
+);
+const MAX_PAD_TAN_SQ = Math.pow(
+  Math.tan(SPAWN_FAIRNESS_CONFIG.spawnPadMaxSlopeDeg * DEG_TO_RAD),
+  2,
+);
 
 /** Unit-tested golden fallback seeds per archetype (guaranteed valid on reroll 0). */
 const GOLDEN_FALLBACK_SEEDS: Readonly<Record<BattlefieldArchetype, number>> = {
@@ -72,15 +81,14 @@ interface ScootRoomResult {
   readonly hasSeparatedEscapePair: boolean;
 }
 
-function computeSteepPlayableFraction(slopes: Float32Array): number {
+function computeSteepPlayableFraction(slopeTanSq: Float32Array): number {
   let steep = 0;
   let total = 0;
-  const maxSlope = BATTLEFIELD_CONFIG.maxTraversableSlopeDeg;
   for (let iz = PLAYABLE_MIN_CELL; iz <= PLAYABLE_MAX_CELL; iz += 1) {
     const row = iz * GRID_CELLS;
     for (let ix = PLAYABLE_MIN_CELL; ix <= PLAYABLE_MAX_CELL; ix += 1) {
       total += 1;
-      if (slopes[row + ix]! > maxSlope) {
+      if (slopeTanSq[row + ix]! > MAX_TRAVERSABLE_TAN_SQ) {
         steep += 1;
       }
     }
@@ -88,9 +96,9 @@ function computeSteepPlayableFraction(slopes: Float32Array): number {
   return steep / total;
 }
 
-function isSpawnPadValid(slopes: Float32Array, x: number, z: number): boolean {
+function isSpawnPadValid(slopeTanSq: Float32Array, x: number, z: number): boolean {
   const radius = SPAWN_FAIRNESS_CONFIG.spawnPadRadiusMeters;
-  const maxPadSlope = SPAWN_FAIRNESS_CONFIG.spawnPadMaxSlopeDeg;
+  const radiusSq = radius * radius;
   const minIx = Math.max(0, Math.floor((x - radius + HALF_WORLD) / CELL_SIZE));
   const maxIx = Math.min(GRID_CELLS - 1, Math.floor((x + radius + HALF_WORLD) / CELL_SIZE));
   const minIz = Math.max(0, Math.floor((z - radius + HALF_WORLD) / CELL_SIZE));
@@ -99,12 +107,13 @@ function isSpawnPadValid(slopes: Float32Array, x: number, z: number): boolean {
   for (let iz = minIz; iz <= maxIz; iz += 1) {
     const cz = -HALF_WORLD + (iz + 0.5) * CELL_SIZE;
     const dz = cz - z;
+    const dzSq = dz * dz;
     const row = iz * GRID_CELLS;
     for (let ix = minIx; ix <= maxIx; ix += 1) {
       const cx = -HALF_WORLD + (ix + 0.5) * CELL_SIZE;
       const dx = cx - x;
-      if (dx * dx + dz * dz <= radius * radius) {
-        if (slopes[row + ix]! > maxPadSlope) {
+      if (dx * dx + dzSq <= radiusSq) {
+        if (slopeTanSq[row + ix]! > MAX_PAD_TAN_SQ) {
           return false;
         }
       }
@@ -190,7 +199,7 @@ const heapDistBuf = new Float32Array(GRID_CELLS * GRID_CELLS);
 
 function evaluateScootRoom(
   heights: Float32Array,
-  slopes: Float32Array,
+  slopeTanSq: Float32Array,
   spawn: Vec2,
   unitClass: UnitClass,
 ): ScootRoomResult {
@@ -198,7 +207,6 @@ function evaluateScootRoom(
   const budget = profile.movementBudgetMeters;
   const lockResetRadius = profile.scootClearanceDistanceMeters;
   const lockResetRadiusSq = lockResetRadius * lockResetRadius;
-  const maxSlope = BATTLEFIELD_CONFIG.maxTraversableSlopeDeg;
 
   const startIx = Math.min(
     PLAYABLE_MAX_CELL,
@@ -209,7 +217,7 @@ function evaluateScootRoom(
     Math.max(PLAYABLE_MIN_CELL, Math.floor((spawn.z + HALF_WORLD) / CELL_SIZE)),
   );
   const startIdx = startIz * GRID_CELLS + startIx;
-  if (slopes[startIdx]! > maxSlope) {
+  if (slopeTanSq[startIdx]! > MAX_TRAVERSABLE_TAN_SQ) {
     return { areaSqMeters: 0, hasSeparatedEscapePair: false };
   }
 
@@ -274,15 +282,17 @@ function evaluateScootRoom(
   scootDistBuf[startIdx] = 0;
   push(startIdx, 0);
 
+  const horizOrthSq = CELL_SIZE * CELL_SIZE;
+  const horizDiagSq = CELL_SIZE * CELL_SIZE * 2;
   const dirs = [
-    [-1, 0, CELL_SIZE],
-    [1, 0, CELL_SIZE],
-    [0, -1, CELL_SIZE],
-    [0, 1, CELL_SIZE],
-    [-1, -1, CELL_SIZE * Math.SQRT2],
-    [1, -1, CELL_SIZE * Math.SQRT2],
-    [-1, 1, CELL_SIZE * Math.SQRT2],
-    [1, 1, CELL_SIZE * Math.SQRT2],
+    [-1, 0, horizOrthSq],
+    [1, 0, horizOrthSq],
+    [0, -1, horizOrthSq],
+    [0, 1, horizOrthSq],
+    [-1, -1, horizDiagSq],
+    [1, -1, horizDiagSq],
+    [-1, 1, horizDiagSq],
+    [1, 1, horizDiagSq],
   ] as const;
 
   let reachableCells = 0;
@@ -298,7 +308,8 @@ function evaluateScootRoom(
     const czIdx = (cur - cxIdx) / GRID_CELLS;
     const cx = -HALF_WORLD + (cxIdx + 0.5) * CELL_SIZE;
     const cz = -HALF_WORLD + (czIdx + 0.5) * CELL_SIZE;
-    const cy = sampleHeight(heights, cx, cz);
+    // Exact barycentric height at cell center (u=0.5, v=0.5 lies on b-d diagonal)
+    const cy = 0.5 * (heights[czIdx * GRID_VERTICES + cxIdx + 1]! + heights[(czIdx + 1) * GRID_VERTICES + cxIdx]!);
 
     const dxSpawn = cx - spawn.x;
     const dzSpawn = cz - spawn.z;
@@ -307,16 +318,16 @@ function evaluateScootRoom(
     }
 
     for (let k = 0; k < dirs.length; k += 1) {
-      const [dx, dz, horiz] = dirs[k]!;
+      const [dx, dz, horizSq] = dirs[k]!;
       const nx = cxIdx + dx;
       const nz = czIdx + dz;
       if (nx < winMinIx || nx > winMaxIx || nz < winMinIz || nz > winMaxIz) continue;
       const nIdx = nz * GRID_CELLS + nx;
-      if (slopes[nIdx]! > maxSlope) continue;
-      const wx = -HALF_WORLD + (nx + 0.5) * CELL_SIZE;
-      const wz = -HALF_WORLD + (nz + 0.5) * CELL_SIZE;
-      const wy = sampleHeight(heights, wx, wz);
-      const nd = curD + Math.hypot(horiz, wy - cy);
+      if (slopeTanSq[nIdx]! > MAX_TRAVERSABLE_TAN_SQ) continue;
+      const wy =
+        0.5 * (heights[nz * GRID_VERTICES + nx + 1]! + heights[(nz + 1) * GRID_VERTICES + nx]!);
+      const dy = wy - cy;
+      const nd = curD + Math.sqrt(horizSq + dy * dy);
       if (nd <= budget && nd < scootDistBuf[nIdx]!) {
         scootDistBuf[nIdx] = nd;
         push(nIdx, nd);
@@ -354,11 +365,12 @@ function hasUnobstructedZeroWindShot(
   const profile = UNIT_PROFILES[unitClass];
   const dx = target.x - origin.x;
   const dz = target.z - origin.z;
-  const range = Math.hypot(dx, dz);
+  const range = Math.sqrt(dx * dx + dz * dz);
   if (range < 1) return false;
   const dy = target.y - origin.y;
   const azDeg = normalizeAzimuthDeg(Math.atan2(dx, -dz) * RAD_TO_DEG);
   const g = BALLISTICS_CONFIG.gravityMetersPerSecSq;
+  const accel: Vec3 = { x: 0, y: -g, z: 0 };
   const speedSpan = profile.maxMuzzleSpeedMetersPerSec - profile.minMuzzleSpeedMetersPerSec;
 
   for (let i = 0; i < CLEARANCE_CANDIDATE_ELEVATIONS.length; i += 1) {
@@ -377,10 +389,27 @@ function hasUnobstructedZeroWindShot(
       { azimuthDeg: azDeg, elevationDeg: elDeg, powerPct },
       speed,
     );
+
+    // Fast coarse clearance pre-check (rejects ridge-blocked elevations without full DDA)
+    const flightTime = range / (speed * cosEl);
+    let coarseBlocked = false;
+    const coarseSteps = 18;
+    for (let s = 1; s < coarseSteps; s += 1) {
+      const t = (flightTime * s) / coarseSteps;
+      const p = evaluateParabola(origin, v0, accel, t);
+      if (p.y <= sampleHeight(heights, p.x, p.z)) {
+        coarseBlocked = true;
+        break;
+      }
+    }
+    if (coarseBlocked) continue;
+
+    // Exact authoritative continuous DDA confirmation
     const impact = traceBallisticImpact(origin, v0, ZERO_WIND, heights);
     if (!impact.outOfBounds) {
-      const err = Math.hypot(impact.position.x - target.x, impact.position.z - target.z);
-      if (err <= 2.5) {
+      const ex = impact.position.x - target.x;
+      const ez = impact.position.z - target.z;
+      if (ex * ex + ez * ez <= 6.25) {
         return true;
       }
     }
@@ -680,9 +709,9 @@ function generateWithRetries(
 ): GeneratedBattlefield | null {
   for (let reroll = 0; reroll < SPAWN_FAIRNESS_CONFIG.maxHeightmapRerolls; reroll += 1) {
     const heights = generateHeightmap(seed, archetype, reroll);
-    const slopes = computeCellSlopesDeg(heights);
+    const slopeTanSq = computeCellSlopeTanSq(heights);
     const spawnPrng = createPrng(deriveSubSeed(seed, reroll * 97 + 13));
-    const placed = tryPlaceOnHeightmap(heights, slopes, spawnPrng);
+    const placed = tryPlaceOnHeightmap(heights, slopeTanSq, spawnPrng);
     if (placed) {
       return {
         archetype,
