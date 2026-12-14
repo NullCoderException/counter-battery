@@ -1,0 +1,2940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Counter-Battery — Prototype #7: 3D Aiming, Trajectory Preview &amp; Camera Feel</title>
+  <!--
+    THROWAWAY PROTOTYPE (Ticket #7: "Prototype 3D aiming controls, trajectory preview, and camera feel")
+    Plan: Three radically different aiming / trajectory-preview / camera-flow UX paradigms on a single
+    deformable 128x128 Three.js tabletop diorama, switchable via ?variant=A|B|C and a floating bottom bar,
+    plus an optional Mix & Match lab to isolate individual axes.
+    NOT production code — stays on throwaway branch wayfinder/7-aiming-camera-prototype.
+  -->
+  <style>
+    :root {
+      --bg-panel: rgba(15, 20, 26, 0.86);
+      --bg-panel-solid: #121820;
+      --border: rgba(148, 168, 190, 0.22);
+      --border-strong: rgba(240, 179, 84, 0.55);
+      --text: #e8eef4;
+      --text-muted: #93a4b8;
+      --accent: #f0b354;
+      --accent-2: #58c4dd;
+      --danger: #ef6351;
+      --ok: #5cd68d;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #1b222a;
+      color: var(--text);
+      font-family: var(--font-sans);
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #viewport {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    #viewport canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Prototype throwaway banner + state telemetry (top-left) */
+    .top-left-stack {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-width: 340px;
+      pointer-events: none;
+    }
+
+    .card {
+      background: var(--bg-panel);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      pointer-events: auto;
+    }
+
+    .proto-badge {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--accent);
+      font-weight: 700;
+    }
+
+    .proto-badge span.pill {
+      background: rgba(240, 179, 84, 0.16);
+      border: 1px solid rgba(240, 179, 84, 0.45);
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+    }
+
+    .proto-question {
+      margin: 4px 0 0;
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--text-muted);
+    }
+
+    /* Live state telemetry card */
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px 10px;
+      font-size: 11px;
+    }
+
+    .tele-item {
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .tele-label {
+      color: var(--text-muted);
+      font-size: 9.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .tele-val {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tele-val.accent { color: var(--accent); }
+    .tele-val.cyan { color: var(--accent-2); }
+    .tele-val.ok { color: var(--ok); }
+    .tele-val.danger { color: var(--danger); }
+
+    /* Wind compass widget */
+    .wind-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+
+    .wind-dial {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 1px solid rgba(88, 196, 221, 0.45);
+      background: rgba(88, 196, 221, 0.08);
+      position: relative;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .wind-arrow {
+      width: 2px;
+      height: 20px;
+      background: var(--accent-2);
+      position: relative;
+      transform-origin: center center;
+      transition: transform 0.25s ease;
+    }
+
+    .wind-arrow::after {
+      content: "";
+      position: absolute;
+      top: -3px;
+      left: -4px;
+      border-left: 5px solid transparent;
+      border-right: 5px solid transparent;
+      border-bottom: 8px solid var(--accent-2);
+    }
+
+    /* Top-right Lab & Scenario Bar */
+    .top-right-stack {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      z-index: 25;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      max-width: 310px;
+    }
+
+    .quick-actions {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    button {
+      font-family: var(--font-sans);
+      font-size: 12px;
+      color: var(--text);
+      background: rgba(25, 34, 44, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 10px;
+      cursor: pointer;
+      transition: background 0.14s, border-color 0.14s, transform 0.08s;
+    }
+
+    button:hover {
+      background: rgba(42, 56, 72, 0.95);
+      border-color: rgba(148, 168, 190, 0.45);
+    }
+
+    button:active {
+      transform: translateY(1px);
+    }
+
+    button.active {
+      background: rgba(240, 179, 84, 0.2);
+      border-color: var(--accent);
+      color: #ffe3b0;
+    }
+
+    button.cyan-active {
+      background: rgba(88, 196, 221, 0.2);
+      border-color: var(--accent-2);
+      color: #c8f3ff;
+    }
+
+    button.fire-btn {
+      background: linear-gradient(135deg, #d95338, #b93822);
+      border-color: rgba(255, 165, 140, 0.65);
+      color: #fff;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      padding: 9px 16px;
+      box-shadow: 0 4px 16px rgba(217, 83, 56, 0.38);
+    }
+
+    button.fire-btn:hover {
+      background: linear-gradient(135deg, #eb6246, #ca3f27);
+    }
+
+    button.fire-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* Collapsible Mix & Match Lab Drawer */
+    .lab-drawer {
+      width: 296px;
+      display: none;
+      flex-direction: column;
+      gap: 9px;
+      max-height: calc(100vh - 150px);
+      overflow-y: auto;
+    }
+
+    .lab-drawer.open {
+      display: flex;
+    }
+
+    .lab-section-title {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .lab-select {
+      width: 100%;
+      background: #0d1218;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 12px;
+      font-family: var(--font-sans);
+    }
+
+    .lab-row {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .lab-row button {
+      flex: 1;
+      font-size: 11px;
+      padding: 5px 7px;
+      white-space: nowrap;
+    }
+
+    /* Variant-specific HUD mounts */
+    #variant-hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+    }
+
+    /* Variant A: Right-side Fire-Control Console */
+    .hud-a-console {
+      position: fixed;
+      right: 12px;
+      bottom: 72px;
+      width: 296px;
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .control-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .control-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      font-size: 11px;
+    }
+
+    .control-header .name {
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      font-weight: 600;
+    }
+
+    .control-header .val {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .nudge-row {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 3px;
+    }
+
+    .nudge-row button {
+      padding: 3px 2px;
+      font-size: 10px;
+      font-family: var(--font-mono);
+      text-align: center;
+    }
+
+    /* Variant B: Minimal Floating Top-Center Map-Drag Strip */
+    .hud-b-bar {
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+    }
+
+    .hud-b-arc-pills {
+      display: flex;
+      gap: 4px;
+    }
+
+    .hud-b-status {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 5px;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid var(--border);
+    }
+
+    /* Variant C: Hybrid Commander (Bottom-Left Micro-Console + Top-Center Camera Bookmarks) */
+    .hud-c-bookmarks {
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+    }
+
+    .hud-c-dock {
+      position: fixed;
+      left: 12px;
+      bottom: 72px;
+      width: 332px;
+      pointer-events: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .micro-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .micro-cell {
+      background: rgba(8, 12, 17, 0.6);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      align-items: center;
+    }
+
+    .micro-cell .lbl {
+      font-size: 9.5px;
+      color: var(--text-muted);
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
+    .micro-cell .num {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .micro-btns {
+      display: flex;
+      gap: 3px;
+      width: 100%;
+    }
+
+    .micro-btns button {
+      flex: 1;
+      padding: 2px 0;
+      font-size: 11px;
+      font-family: var(--font-mono);
+    }
+
+    /* Controls Hint Strip (above variant switcher) */
+    .controls-hint {
+      position: fixed;
+      bottom: 58px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+      background: rgba(12, 16, 22, 0.78);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 4px 14px;
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    .controls-hint b {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    /* Prototype Switcher Bar (UI.md: high-contrast pill, bottom-centre, arrows + label) */
+    .proto-switcher {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: #f6f8fb;
+      color: #0f1722;
+      border: 2px solid #0f1722;
+      border-radius: 999px;
+      padding: 5px 8px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+      pointer-events: auto;
+    }
+
+    .proto-switcher button {
+      background: #0f1722;
+      color: #f6f8fb;
+      border: none;
+      border-radius: 999px;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .proto-switcher button:hover {
+      background: #27374d;
+    }
+
+    .proto-switcher .label {
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      padding: 0 4px;
+      white-space: nowrap;
+    }
+
+    .proto-switcher .sub {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #526174;
+      margin-left: 6px;
+    }
+
+    .proto-switcher .custom-tag {
+      background: #f0b354;
+      color: #16120a;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      margin-left: 6px;
+    }
+
+    /* Event toast */
+    .toast {
+      position: fixed;
+      top: 68px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 30;
+      background: rgba(15, 22, 30, 0.92);
+      border: 1px solid var(--border-strong);
+      color: #fff3dc;
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s ease;
+    }
+
+    .toast.show {
+      opacity: 1;
+    }
+
+    .unit-pills {
+      display: flex;
+      gap: 6px;
+    }
+
+    .unit-pills button {
+      flex: 1;
+      font-size: 11px;
+      padding: 5px 8px;
+    }
+
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 2px 0;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <!-- Top-left: Question header + Live State Telemetry -->
+  <div class="top-left-stack">
+    <div class="card">
+      <div class="proto-badge">
+        <span class="pill">Throwaway Prototype #7</span>
+        <span>Aiming · Arc Preview · Camera</span>
+      </div>
+      <p class="proto-question">
+        Compare 3 UX paradigms with <b>← / →</b> (bottom bar), or open <b>Mix &amp; Match</b> to combine any aiming input, trajectory preview, and camera flow independently.
+      </p>
+    </div>
+
+    <div class="card" id="telemetry-card">
+      <div class="telemetry-grid">
+        <div class="tele-item">
+          <span class="tele-label">Activated Unit</span>
+          <span class="tele-val accent" id="t-unit">155mm Howitzer</span>
+        </div>
+        <div class="tele-item">
+          <span class="tele-label">Camera State</span>
+          <span class="tele-val cyan" id="t-cam">FREE_ORBIT</span>
+        </div>
+        <div class="tele-item">
+          <span class="tele-label">Firing Solution</span>
+          <span class="tele-val" id="t-aim">AZ 000° · EL 45° · 70%</span>
+        </div>
+        <div class="tele-item">
+          <span class="tele-label">Preview / Mode</span>
+          <span class="tele-val" id="t-preview">Short Stub</span>
+        </div>
+        <div class="tele-item" style="grid-column: span 2;">
+          <span class="tele-label">Last Shot / Intel</span>
+          <span class="tele-val" id="t-last">Ready — enemy Battery hidden in amber Deployment Zone</span>
+        </div>
+      </div>
+
+      <div class="wind-row">
+        <div class="wind-dial" title="Wind blowing direction (North = up)">
+          <div class="wind-arrow" id="t-wind-arrow"></div>
+        </div>
+        <div style="flex:1;">
+          <div class="tele-label">Battlefield Wind</div>
+          <div class="tele-val cyan" id="t-wind">6.5 m/s → ENE (affects live shots)</div>
+        </div>
+        <button id="btn-wind-cycle" title="Cycle wind strength & direction">Wind ↻</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-right: Quick Scenario Controls + Collapsible Mix & Match Lab -->
+  <div class="top-right-stack">
+    <div class="quick-actions">
+      <button id="btn-scoot" title="Click on terrain to test Scoot positioning">Scoot Mode</button>
+      <button id="btn-enemy-fire" title="Simulate masked enemy incoming shell (ADR-0001)">Incoming AI Fire</button>
+      <button id="btn-reset-map" title="Reset terrain craters & units">Reset</button>
+      <button id="btn-toggle-lab" class="cyan-active">⚙ Mix &amp; Match</button>
+    </div>
+
+    <div class="card lab-drawer" id="lab-drawer">
+      <div>
+        <div class="lab-section-title">Aiming Input Model</div>
+        <select class="lab-select" id="lab-aiming">
+          <option value="classic">Classic Console (Sliders + Keyboard)</option>
+          <option value="direct">Direct 3D Map Drag (Click-Drag Terrain)</option>
+          <option value="hybrid">Hybrid (3D Drag + Fine-Tune Steppers)</option>
+        </select>
+      </div>
+
+      <div>
+        <div class="lab-section-title">Trajectory Preview</div>
+        <select class="lab-select" id="lab-preview">
+          <option value="stub">Short Launch Stub (~1.25s)</option>
+          <option value="uncorrected">Wind-Uncorrected Full Arc</option>
+          <option value="uncertainty">Wind-Aware Arc + Dispersion Ring</option>
+          <option value="fade65">65% Fade-Out Wind-Uncorrected Arc</option>
+          <option value="none">None (Barrel &amp; Compass Only)</option>
+        </select>
+      </div>
+
+      <div>
+        <div class="lab-section-title">Camera Flow on Fire</div>
+        <select class="lab-select" id="lab-camflow">
+          <option value="chase">Dynamic Ballistic Chase-Cam</option>
+          <option value="tabletop">Elevated Tabletop Smart-Frame</option>
+          <option value="staged">Cinematic Stage Flow (Unit → Chase → Impact)</option>
+          <option value="free">Locked Free-Orbit (Never Auto-Move)</option>
+        </select>
+      </div>
+
+      <div>
+        <div class="lab-section-title">Battlefield Framing</div>
+        <select class="lab-select" id="lab-framing">
+          <option value="valley">Whole-Valley Diorama</option>
+          <option value="steep">Steep Tabletop Board (~48°)</option>
+          <option value="bookmarks">Sector Bookmarks (1 / 2 / 3)</option>
+        </select>
+      </div>
+
+      <div class="divider"></div>
+
+      <div>
+        <div class="lab-section-title">Wind Stress Test</div>
+        <div class="lab-row">
+          <button data-wind="calm">Calm 0</button>
+          <button data-wind="mod">Mod 6.5</button>
+          <button data-wind="heavy">Heavy 11</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="lab-section-title">Hidden Enemy Debug (Cheat Toggle)</div>
+        <div class="lab-row">
+          <button id="btn-peek-enemy">Peek Hidden AI Units: OFF</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Variant-specific HUD mount -->
+  <div id="variant-hud"></div>
+
+  <!-- Event toast -->
+  <div class="toast" id="toast"></div>
+
+  <!-- Context-sensitive mouse/keyboard hint -->
+  <div class="controls-hint" id="controls-hint"></div>
+
+  <!-- Floating Bottom Variant Switcher (UI.md) -->
+  <div class="proto-switcher" role="region" aria-label="Prototype Variant Switcher">
+    <button id="sw-prev" title="Previous variant (←)">←</button>
+    <div class="label" id="sw-label">A — Fire-Control Console</div>
+    <button id="sw-next" title="Next variant (→)">→</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // =========================================================================
+    // 1. PURE SIMULATION HELPERS (Parity with Research #4 & #5)
+    // =========================================================================
+
+    const WORLD_SIZE = 240; // -120..+120 m on X and Z
+    const SEGMENTS = 128;   // 128x128 PlaneGeometry (129x129 vertices)
+    const COLS = SEGMENTS + 1;
+    const CELL_SIZE = WORLD_SIZE / SEGMENTS;
+    const GRAVITY = 24.0;          // Tabletop-tuned gravity (3.5-5.5s punchy flight times)
+    const MAX_MUZZLE_SPEED = 80.0; // m/s at 100% power
+    const MIN_MUZZLE_SPEED = 18.0; // m/s at 15% power
+    const WIND_ACCEL_SCALE = 0.48; // Wind speed -> lateral acceleration m/s^2
+    const FIXED_DT = 1 / 60;
+
+    // Deterministic SplitMix32 + sfc32 PRNG (Research #5)
+    function makePrng(seed) {
+      let z = seed >>> 0;
+      const splitMix = () => {
+        z = (z + 0x9e3779b9) >>> 0;
+        let t = z ^ (z >>> 16);
+        t = Math.imul(t, 0x21f0aaad) >>> 0;
+        t = t ^ (t >>> 15);
+        t = Math.imul(t, 0x735a2d97) >>> 0;
+        return (t ^ (t >>> 15)) >>> 0;
+      };
+      let a = splitMix(), b = splitMix(), c = splitMix(), d = splitMix();
+      const next = () => {
+        a >>>= 0; b >>>= 0; c >>>= 0; d >>>= 0;
+        let t = (a + b) | 0;
+        a = b ^ (b >>> 9);
+        b = (c + (c << 3)) | 0;
+        c = (c << 21) | (c >>> 11);
+        d = (d + 1) | 0;
+        t = (t + d) | 0;
+        c = (c + t) | 0;
+        return (t >>> 0) / 4294967296;
+      };
+      for (let i = 0; i < 15; i++) next();
+      return next;
+    }
+
+    // Heightmap state
+    const heights = new Float32Array(COLS * COLS);
+    const craterMask = new Float32Array(COLS * COLS); // 0..1 scorch intensity
+
+    function worldToGrid(x, z) {
+      return {
+        gx: (x + WORLD_SIZE * 0.5) / CELL_SIZE,
+        gz: (z + WORLD_SIZE * 0.5) / CELL_SIZE,
+      };
+    }
+
+    function gridToWorld(ix, iz) {
+      return {
+        x: -WORLD_SIZE * 0.5 + ix * CELL_SIZE,
+        z: -WORLD_SIZE * 0.5 + iz * CELL_SIZE,
+      };
+    }
+
+    // Exact PlaneGeometry (rotateX(-PI/2)) barycentric interpolation on u + v <= 1 diagonal
+    function sampleHeight(x, z) {
+      const half = WORLD_SIZE * 0.5;
+      const cx = Math.max(-half, Math.min(half - 1e-4, x));
+      const cz = Math.max(-half, Math.min(half - 1e-4, z));
+      const gx = (cx + half) / CELL_SIZE;
+      const gz = (cz + half) / CELL_SIZE;
+      const ix = Math.min(SEGMENTS - 1, Math.floor(gx));
+      const iz = Math.min(SEGMENTS - 1, Math.floor(gz));
+      const u = gx - ix;
+      const v = gz - iz;
+
+      const idx00 = iz * COLS + ix;
+      const h00 = heights[idx00];
+      const h10 = heights[idx00 + 1];
+      const h01 = heights[idx00 + COLS];
+      const h11 = heights[idx00 + COLS + 1];
+
+      if (u + v <= 1.0) {
+        return h00 + u * (h10 - h00) + v * (h01 - h00);
+      } else {
+        return h11 + (1 - u) * (h01 - h11) + (1 - v) * (h10 - h11);
+      }
+    }
+
+    function sampleSlopeDeg(x, z) {
+      const eps = CELL_SIZE * 0.6;
+      const dx = (sampleHeight(x + eps, z) - sampleHeight(x - eps, z)) / (2 * eps);
+      const dz = (sampleHeight(x, z + eps) - sampleHeight(x, z - eps)) / (2 * eps);
+      return Math.atan(Math.hypot(dx, dz)) * (180 / Math.PI);
+    }
+
+    function generateValleyTerrain() {
+      craterMask.fill(0);
+      for (let iz = 0; iz < COLS; iz++) {
+        for (let ix = 0; ix < COLS; ix++) {
+          const { x, z } = gridToWorld(ix, iz);
+          const nx = x / 120;
+          const nz = z / 120;
+
+          // Central diagonal ridge separating South-West friendly valley from North-East enemy valley
+          const ridgeDist = (nz * 0.92 + nx * 0.25);
+          const centralRidge = 17.5 * Math.exp(-(ridgeDist * ridgeDist) / 0.065);
+          // Saddle pass slightly off-center so low-angle shots through the pass are a real option
+          const passCarve = -7.5 * Math.exp(-((nx + 0.12) ** 2) / 0.08 - (ridgeDist ** 2) / 0.08);
+
+          // Flanking tabletop hills on west and east edges
+          const westHill = 14.0 * Math.exp(-((nx + 0.78) ** 2) / 0.14 - ((nz - 0.05) ** 2) / 0.35);
+          const eastHill = 16.0 * Math.exp(-((nx - 0.78) ** 2) / 0.14 - ((nz + 0.1) ** 2) / 0.35);
+
+          // Gentle benches for South friendly battery & North enemy sector
+          const southBench = 4.2 * Math.exp(-((nz - 0.65) ** 2) / 0.12);
+          const northBench = 5.4 * Math.exp(-((nz + 0.65) ** 2) / 0.12);
+
+          // Deterministic multi-octave low-poly undulation
+          const detail =
+            1.9 * Math.sin(x * 0.055 + 0.6) * Math.cos(z * 0.052 - 0.4) +
+            0.9 * Math.sin((x + z) * 0.11) +
+            0.45 * Math.cos((x - z * 1.2) * 0.19);
+
+          let h = 2.0 + centralRidge + passCarve + westHill + eastHill + southBench + northBench + detail;
+          // Smoothly flatten extreme edges slightly for diorama plinth aesthetics
+          const edge = Math.max(Math.abs(nx), Math.abs(nz));
+          if (edge > 0.92) {
+            const t = (edge - 0.92) / 0.08;
+            h = h * (1 - t * 0.25);
+          }
+          heights[iz * COLS + ix] = Math.max(0.4, h);
+        }
+      }
+    }
+
+    function powerToSpeed(powerPct) {
+      const t = Math.max(0.15, Math.min(1.0, powerPct / 100));
+      return MIN_MUZZLE_SPEED + ((t - 0.15) / 0.85) * (MAX_MUZZLE_SPEED - MIN_MUZZLE_SPEED);
+    }
+
+    function speedToPower(speed) {
+      const t = (speed - MIN_MUZZLE_SPEED) / (MAX_MUZZLE_SPEED - MIN_MUZZLE_SPEED);
+      return Math.max(15, Math.min(100, 15 + t * 85));
+    }
+
+    // Azimuth 0° = North (-Z), 90° = East (+X), 180° = South (+Z), 270° = West (-X)
+    function computeInitialVelocity(azDeg, elDeg, powerPct) {
+      const speed = powerToSpeed(powerPct);
+      const az = THREE.MathUtils.degToRad(azDeg);
+      const el = THREE.MathUtils.degToRad(elDeg);
+      const cosEl = Math.cos(el);
+      return new THREE.Vector3(
+        Math.sin(az) * cosEl * speed,
+        Math.sin(el) * speed,
+        -Math.cos(az) * cosEl * speed
+      );
+    }
+
+    function evalBallisticPos(p0, v0, windAccel, t, out = new THREE.Vector3()) {
+      out.set(
+        p0.x + v0.x * t + 0.5 * windAccel.x * t * t,
+        p0.y + v0.y * t - 0.5 * GRAVITY * t * t,
+        p0.z + v0.z * t + 0.5 * windAccel.z * t * t
+      );
+      return out;
+    }
+
+    // Simulate trajectory analytically on 1/60s steps with binary-refined heightmap impact
+    function traceTrajectory(p0, v0, windAccel, maxTime = 14.0) {
+      const points = [p0.clone()];
+      const half = WORLD_SIZE * 0.5;
+      let prevT = 0;
+      let prevPos = p0.clone();
+      let apexY = p0.y;
+      let hit = null;
+
+      for (let step = 1; step <= Math.ceil(maxTime / FIXED_DT); step++) {
+        const t = step * FIXED_DT;
+        const pos = evalBallisticPos(p0, v0, windAccel, t);
+        if (pos.y > apexY) apexY = pos.y;
+
+        if (Math.abs(pos.x) > half || Math.abs(pos.z) > half) {
+          points.push(pos);
+          hit = { pos: pos.clone(), t, outOfBounds: true };
+          break;
+        }
+
+        const groundY = sampleHeight(pos.x, pos.z);
+        if (pos.y <= groundY && t > 0.08) {
+          // Refine impact via 8-iteration bisection on y(t) - H(x(t), z(t))
+          let lo = prevT;
+          let hi = t;
+          const mid = new THREE.Vector3();
+          for (let i = 0; i < 8; i++) {
+            const tm = 0.5 * (lo + hi);
+            evalBallisticPos(p0, v0, windAccel, tm, mid);
+            if (mid.y <= sampleHeight(mid.x, mid.z)) hi = tm;
+            else lo = tm;
+          }
+          const exactPos = evalBallisticPos(p0, v0, windAccel, hi);
+          exactPos.y = sampleHeight(exactPos.x, exactPos.z);
+          points.push(exactPos);
+          hit = { pos: exactPos, t: hi, outOfBounds: false };
+          break;
+        }
+
+        if (step % 2 === 0) points.push(pos);
+        prevT = t;
+        prevPos = pos;
+      }
+
+      return { points, hit, apexY };
+    }
+
+    // Analytical vacuum solver for Direct 3D Map Drag: given p0, target point, and elevation angle
+    function solveDirectAim(p0, target, elDeg) {
+      const dx = target.x - p0.x;
+      const dz = target.z - p0.z;
+      const horizDist = Math.hypot(dx, dz);
+      const dy = target.y - p0.y;
+      let azDeg = THREE.MathUtils.radToDeg(Math.atan2(dx, -dz));
+      if (azDeg < 0) azDeg += 360;
+
+      if (horizDist < 2) {
+        return { azDeg, elDeg, powerPct: 20, inRange: false };
+      }
+
+      const elRad = THREE.MathUtils.degToRad(elDeg);
+      const tanEl = Math.tan(elRad);
+      const cosEl = Math.cos(elRad);
+      const denom = horizDist * tanEl - dy;
+
+      if (denom <= 0.5) {
+        return { azDeg, elDeg, powerPct: 100, inRange: false };
+      }
+
+      const vSq = (GRAVITY * horizDist * horizDist) / (2 * cosEl * cosEl * denom);
+      const speed = Math.sqrt(Math.max(0, vSq));
+      const inRange = speed >= MIN_MUZZLE_SPEED && speed <= MAX_MUZZLE_SPEED;
+      const powerPct = speedToPower(speed);
+      return { azDeg, elDeg, powerPct, inRange };
+    }
+
+    // =========================================================================
+    // 2. THREE.JS SCENE, TERRAIN, DIORAMA PLINTH, LIGHTING
+    // =========================================================================
+
+    const viewport = document.getElementById('viewport');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    viewport.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#1c242d');
+    scene.fog = new THREE.Fog('#1c242d', 310, 620);
+
+    const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.5, 1000);
+    camera.position.set(18, 128, 185);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.maxPolarAngle = Math.PI * 0.465;
+    controls.minPolarAngle = 0.18;
+    controls.minDistance = 24;
+    controls.maxDistance = 360;
+    controls.target.set(0, 8, 8);
+
+    // Lighting: warm directional sun + cool sky/ground hemisphere
+    const hemiLight = new THREE.HemisphereLight('#bfd9f5', '#463f36', 0.78);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight('#fff2da', 2.0);
+    sunLight.position.set(110, 165, 85);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 20;
+    sunLight.shadow.camera.far = 480;
+    const sc = 150;
+    sunLight.shadow.camera.left = -sc;
+    sunLight.shadow.camera.right = sc;
+    sunLight.shadow.camera.top = sc;
+    sunLight.shadow.camera.bottom = -sc;
+    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.normalBias = 0.04;
+    scene.add(sunLight);
+
+    // Rim fill light for tabletop miniature silhouette
+    const rimLight = new THREE.DirectionalLight('#7db6df', 0.45);
+    rimLight.position.set(-120, 70, -110);
+    scene.add(rimLight);
+
+    // Terrain Geometry: Indexed 128x128 PlaneGeometry rotated -PI/2 (Research #4)
+    const terrainGeo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, SEGMENTS, SEGMENTS);
+    terrainGeo.rotateX(-Math.PI / 2);
+
+    const vertexCount = terrainGeo.attributes.position.count;
+    const colorArray = new Float32Array(vertexCount * 3);
+    terrainGeo.setAttribute('color', new THREE.BufferAttribute(colorArray, 3));
+    terrainGeo.attributes.position.setUsage(THREE.DynamicDrawUsage);
+    terrainGeo.attributes.normal.setUsage(THREE.DynamicDrawUsage);
+    terrainGeo.attributes.color.setUsage(THREE.DynamicDrawUsage);
+
+    // Stylized tabletop diorama shader with fwidth(vWorldY) topographic contours (Research #4)
+    const terrainMat = new THREE.MeshStandardMaterial({
+      flatShading: true,
+      vertexColors: true,
+      roughness: 0.9,
+      metalness: 0.04,
+    });
+    terrainMat.customProgramCacheKey = () => 'cb-diorama-contours-v1';
+    terrainMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float vWorldY;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWorldY = (modelMatrix * vec4(transformed, 1.0)).y;');
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vWorldY;')
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           float minorStep = 4.0;
+           float majorStep = 12.0;
+           float fMinor = abs(fract(vWorldY / minorStep - 0.5) - 0.5) / max(fwidth(vWorldY / minorStep), 0.0001);
+           float fMajor = abs(fract(vWorldY / majorStep - 0.5) - 0.5) / max(fwidth(vWorldY / majorStep), 0.0001);
+           float lineMinor = 1.0 - smoothstep(0.6, 1.5, fMinor);
+           float lineMajor = 1.0 - smoothstep(0.8, 1.8, fMajor);
+           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.78, lineMinor * 0.42);
+           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.58, lineMajor * 0.58);`
+        );
+    };
+
+    const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+    terrainMesh.receiveShadow = true;
+    terrainMesh.castShadow = true;
+    scene.add(terrainMesh);
+
+    // Tabletop diorama plinth & side skirts
+    const plinthGroup = new THREE.Group();
+    const basePlinth = new THREE.Mesh(
+      new THREE.BoxGeometry(WORLD_SIZE + 8, 12, WORLD_SIZE + 8),
+      new THREE.MeshStandardMaterial({ color: '#272c33', roughness: 0.85, metalness: 0.1 })
+    );
+    basePlinth.position.y = -6.01;
+    basePlinth.receiveShadow = true;
+    plinthGroup.add(basePlinth);
+
+    // Brass tabletop trim
+    const trimGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(WORLD_SIZE + 8.4, 12.2, WORLD_SIZE + 8.4));
+    const trimLines = new THREE.LineSegments(trimGeo, new THREE.LineBasicMaterial({ color: '#5c6b7a', transparent: true, opacity: 0.45 }));
+    trimLines.position.y = -6.01;
+    plinthGroup.add(trimLines);
+
+    // Subtle North indicator plaque on plinth edge
+    const northMarker = new THREE.Mesh(
+      new THREE.ConeGeometry(4.2, 10, 3),
+      new THREE.MeshBasicMaterial({ color: '#58c4dd' })
+    );
+    northMarker.rotation.x = -Math.PI / 2;
+    northMarker.position.set(0, 1.0, -WORLD_SIZE * 0.5 - 10);
+    plinthGroup.add(northMarker);
+    scene.add(plinthGroup);
+
+    // Height-to-linear-sRGB vertex coloring (Research #4: THREE.Color converts sRGB->linear!)
+    const cLow = new THREE.Color('#5a6f52');
+    const cMid = new THREE.Color('#8d8b65');
+    const cHigh = new THREE.Color('#a89b82');
+    const cPeak = new THREE.Color('#c2baa8');
+    const cScorch = new THREE.Color('#2a2622');
+    const cRim = new THREE.Color('#6f6354');
+    const tmpColor = new THREE.Color();
+
+    function syncTerrainGeometry() {
+      const posAttr = terrainGeo.attributes.position;
+      const colAttr = terrainGeo.attributes.color;
+      for (let i = 0; i < heights.length; i++) {
+        const h = heights[i];
+        posAttr.setY(i, h);
+
+        // Elevation palette
+        if (h < 7) {
+          tmpColor.copy(cLow).lerp(cMid, Math.max(0, (h - 1.5) / 5.5));
+        } else if (h < 16) {
+          tmpColor.copy(cMid).lerp(cHigh, (h - 7) / 9);
+        } else {
+          tmpColor.copy(cHigh).lerp(cPeak, Math.min(1, (h - 16) / 14));
+        }
+
+        const scorch = craterMask[i];
+        if (scorch > 0.01) {
+          if (scorch > 0.4) {
+            tmpColor.lerp(cScorch, Math.min(1, (scorch - 0.35) * 1.4));
+          } else {
+            tmpColor.lerp(cRim, scorch * 1.6);
+          }
+        }
+
+        colAttr.setXYZ(i, tmpColor.r, tmpColor.g, tmpColor.b);
+      }
+
+      posAttr.needsUpdate = true;
+      colAttr.needsUpdate = true;
+      terrainGeo.computeVertexNormals();
+      terrainGeo.computeBoundingBox();
+      terrainGeo.computeBoundingSphere();
+    }
+
+    function deformCrater(cx, cz, radius, depth) {
+      const { gx, gz } = worldToGrid(cx, cz);
+      const radCells = Math.ceil((radius * 1.45) / CELL_SIZE);
+      const minX = Math.max(1, Math.floor(gx - radCells));
+      const maxX = Math.min(SEGMENTS - 1, Math.ceil(gx + radCells));
+      const minZ = Math.max(1, Math.floor(gz - radCells));
+      const maxZ = Math.min(SEGMENTS - 1, Math.ceil(gz + radCells));
+
+      for (let iz = minZ; iz <= maxZ; iz++) {
+        for (let ix = minX; ix <= maxX; ix++) {
+          const w = gridToWorld(ix, iz);
+          const d = Math.hypot(w.x - cx, w.z - cz);
+          const r = d / radius;
+          const idx = iz * COLS + ix;
+          if (r < 1.0) {
+            const bowl = Math.cos(r * Math.PI * 0.5);
+            heights[idx] = Math.max(0.2, heights[idx] - depth * bowl * bowl);
+            craterMask[idx] = Math.min(1, Math.max(craterMask[idx], 1.0 - r * 0.55));
+          } else if (r < 1.42) {
+            const rimT = (r - 1.0) / 0.42;
+            const rim = Math.sin(rimT * Math.PI);
+            heights[idx] += depth * 0.16 * rim;
+            craterMask[idx] = Math.min(1, Math.max(craterMask[idx], 0.38 * rim));
+          }
+        }
+      }
+      syncTerrainGeometry();
+      updateAllUnitGroundPositions();
+    }
+
+    // =========================================================================
+    // 3. LOW-POLY UNITS (HOWITZER + MLRS), ENEMY FOG-OF-WAR & INTEL MARKERS
+    // =========================================================================
+
+    function buildHowitzerMesh(colorHex) {
+      const root = new THREE.Group();
+      const hullMat = new THREE.MeshStandardMaterial({ color: colorHex, flatShading: true, roughness: 0.7 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: '#2b3238', flatShading: true, roughness: 0.85 });
+
+      // Tracks + Hull
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.6, 6.2), hullMat);
+      hull.position.y = 1.1;
+      hull.castShadow = true;
+      hull.receiveShadow = true;
+      root.add(hull);
+
+      const trackL = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.2, 6.6), darkMat);
+      trackL.position.set(-2.1, 0.7, 0);
+      trackL.castShadow = true;
+      root.add(trackL);
+
+      const trackR = trackL.clone();
+      trackR.position.x = 2.1;
+      root.add(trackR);
+
+      // Rotating turret pivot (faces -Z at azimuth 0°)
+      const turretYaw = new THREE.Group();
+      turretYaw.position.set(0, 2.0, 0.4);
+      root.add(turretYaw);
+
+      const turretBox = new THREE.Mesh(new THREE.BoxGeometry(3.2, 1.7, 3.6), hullMat);
+      turretBox.position.y = 0.85;
+      turretBox.castShadow = true;
+      turretYaw.add(turretBox);
+
+      const barrelPitch = new THREE.Group();
+      barrelPitch.position.set(0, 1.15, -1.5);
+      turretYaw.add(barrelPitch);
+
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.32, 6.4, 8), darkMat);
+      barrel.rotation.x = Math.PI / 2;
+      barrel.position.set(0, 0, -3.1);
+      barrel.castShadow = true;
+      barrelPitch.add(barrel);
+
+      const muzzle = new THREE.Object3D();
+      muzzle.position.set(0, 0, -6.3);
+      barrelPitch.add(muzzle);
+
+      // Selection ring
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(4.8, 5.6, 28),
+        new THREE.MeshBasicMaterial({ color: '#f0b354', side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.25;
+      root.add(ring);
+
+      return { root, turretYaw, barrelPitch, muzzle, ring };
+    }
+
+    function buildMlrsMesh(colorHex) {
+      const root = new THREE.Group();
+      const hullMat = new THREE.MeshStandardMaterial({ color: colorHex, flatShading: true, roughness: 0.65 });
+      const podMat = new THREE.MeshStandardMaterial({ color: '#4b5c4d', flatShading: true, roughness: 0.72 });
+      const darkMat = new THREE.MeshStandardMaterial({ color: '#272e34', flatShading: true, roughness: 0.85 });
+
+      const chassis = new THREE.Mesh(new THREE.BoxGeometry(3.8, 1.3, 6.8), hullMat);
+      chassis.position.y = 1.0;
+      chassis.castShadow = true;
+      root.add(chassis);
+
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.5, 2.2), hullMat);
+      cab.position.set(0, 2.1, -2.1);
+      cab.castShadow = true;
+      root.add(cab);
+
+      // Wheels
+      for (const zOff of [-2.2, 0.2, 2.3]) {
+        const wL = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.75, 0.8, 10), darkMat);
+        wL.rotation.z = Math.PI / 2;
+        wL.position.set(-2.0, 0.75, zOff);
+        root.add(wL);
+        const wR = wL.clone();
+        wR.position.x = 2.0;
+        root.add(wR);
+      }
+
+      const turretYaw = new THREE.Group();
+      turretYaw.position.set(0, 1.9, 1.2);
+      root.add(turretYaw);
+
+      const barrelPitch = new THREE.Group();
+      barrelPitch.position.set(0, 0.5, 0);
+      turretYaw.add(barrelPitch);
+
+      const pod = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.9, 4.4), podMat);
+      pod.position.set(0, 0.6, -0.6);
+      pod.castShadow = true;
+      barrelPitch.add(pod);
+
+      const muzzle = new THREE.Object3D();
+      muzzle.position.set(0, 0.6, -2.9);
+      barrelPitch.add(muzzle);
+
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(4.8, 5.6, 28),
+        new THREE.MeshBasicMaterial({ color: '#58c4dd', side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.25;
+      root.add(ring);
+
+      return { root, turretYaw, barrelPitch, muzzle, ring };
+    }
+
+    const units = {
+      howitzer: {
+        id: 'howitzer',
+        name: '155mm Howitzer',
+        pos: new THREE.Vector3(-24, 0, 76),
+        az: 12,
+        el: 46,
+        power: 72,
+        mesh: buildHowitzerMesh('#4e8296'),
+        craterRadius: 7.5,
+        craterDepth: 2.6,
+        salvoCount: 1,
+      },
+      mlrs: {
+        id: 'mlrs',
+        name: 'MLRS Salvo (×6)',
+        pos: new THREE.Vector3(26, 0, 82),
+        az: 348,
+        el: 52,
+        power: 76,
+        mesh: buildMlrsMesh('#4b9178'),
+        craterRadius: 5.0,
+        craterDepth: 1.5,
+        salvoCount: 6,
+      },
+    };
+    scene.add(units.howitzer.mesh.root);
+    scene.add(units.mlrs.mesh.root);
+
+    // Hidden opposing Battery (ADR-0001: Hidden while alive, Destroyed wreck at 0 HP)
+    const enemyUnits = [
+      { id: 'enemy-howitzer', name: 'Opposing Howitzer', pos: new THREE.Vector3(14, 0, -76), hp: 100, destroyed: false, mesh: null },
+      { id: 'enemy-mlrs', name: 'Opposing MLRS', pos: new THREE.Vector3(-28, 0, -82), hp: 70, destroyed: false, mesh: null },
+    ];
+    let peekEnemyDebug = false;
+
+    for (const eu of enemyUnits) {
+      const m = eu.id.includes('howitzer') ? buildHowitzerMesh('#b84f43') : buildMlrsMesh('#b84f43');
+      m.ring.visible = false;
+      m.turretYaw.rotation.y = Math.PI;
+      m.root.visible = false;
+      scene.add(m.root);
+      eu.mesh = m;
+    }
+
+    // Coarse Deployment Zone ring on northern sector (GLOSSARY.md: cleared once counter-battery intel obtained)
+    const deployZoneGroup = new THREE.Group();
+    function createTerrainRing(cx, cz, radius, color, opacity = 0.7) {
+      const pts = [];
+      const steps = 64;
+      for (let i = 0; i <= steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const x = cx + Math.cos(a) * radius;
+        const z = cz + Math.sin(a) * radius;
+        pts.push(new THREE.Vector3(x, sampleHeight(x, z) + 0.55, z));
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      return new THREE.Line(geo, new THREE.LineBasicMaterial({ color, transparent: true, opacity }));
+    }
+
+    let deployRingLine = null;
+    const intelMarkersGroup = new THREE.Group();
+    scene.add(deployZoneGroup);
+    scene.add(intelMarkersGroup);
+
+    function rebuildDeployZoneRing() {
+      while (deployZoneGroup.children.length) deployZoneGroup.remove(deployZoneGroup.children[0]);
+      deployRingLine = createTerrainRing(-8, -78, 38, '#f0a243', 0.72);
+      deployZoneGroup.add(deployRingLine);
+    }
+
+    function addIntelMarker(x, z, color, radius, label) {
+      const ring = createTerrainRing(x, z, radius, color, 0.9);
+      const y = sampleHeight(x, z);
+      const pin = new THREE.Mesh(
+        new THREE.OctahedronGeometry(1.6, 0),
+        new THREE.MeshBasicMaterial({ color, wireframe: false })
+      );
+      pin.position.set(x, y + 4.5, z);
+      const stem = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(x, y + 0.3, z), new THREE.Vector3(x, y + 4.0, z)]),
+        new THREE.LineBasicMaterial({ color })
+      );
+      intelMarkersGroup.add(ring, pin, stem);
+    }
+
+    // =========================================================================
+    // 4. 3D AIMING AIDS (COMPASS RING, TARGET RETICLE, TRAJECTORY PREVIEW, WIND)
+    // =========================================================================
+
+    // Grounded Compass Ring around active unit (great for Classic & Hybrid)
+    const compassGroup = new THREE.Group();
+    {
+      const ringPts = [];
+      for (let i = 0; i <= 72; i++) {
+        const a = (i / 72) * Math.PI * 2;
+        ringPts.push(new THREE.Vector3(Math.sin(a) * 10.5, 0.35, -Math.cos(a) * 10.5));
+      }
+      compassGroup.add(new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(ringPts),
+        new THREE.LineBasicMaterial({ color: '#9ab4cc', transparent: true, opacity: 0.45 })
+      ));
+      // Cardinal ticks
+      const tickPts = [];
+      for (let deg = 0; deg < 360; deg += 15) {
+        const a = THREE.MathUtils.degToRad(deg);
+        const inner = deg % 45 === 0 ? 8.8 : 9.7;
+        tickPts.push(
+          new THREE.Vector3(Math.sin(a) * inner, 0.35, -Math.cos(a) * inner),
+          new THREE.Vector3(Math.sin(a) * 10.5, 0.35, -Math.cos(a) * 10.5)
+        );
+      }
+      compassGroup.add(new THREE.LineSegments(
+        new THREE.BufferGeometry().setFromPoints(tickPts),
+        new THREE.LineBasicMaterial({ color: '#9ab4cc', transparent: true, opacity: 0.5 })
+      ));
+    }
+    const compassHeadingLine = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.45, 0), new THREE.Vector3(0, 0.45, -18)]),
+      new THREE.LineBasicMaterial({ color: '#f0b354' })
+    );
+    compassGroup.add(compassHeadingLine);
+    scene.add(compassGroup);
+
+    // 3D Direct-Aim Ground Reticle + Dispersion Uncertainty Ring
+    const reticleGroup = new THREE.Group();
+    const reticleInner = new THREE.Mesh(
+      new THREE.RingGeometry(1.5, 2.2, 24),
+      new THREE.MeshBasicMaterial({ color: '#f0b354', side: THREE.DoubleSide, transparent: true, opacity: 0.92 })
+    );
+    reticleInner.rotation.x = -Math.PI / 2;
+    const reticleOuter = new THREE.Mesh(
+      new THREE.RingGeometry(5.6, 6.2, 36),
+      new THREE.MeshBasicMaterial({ color: '#f0b354', side: THREE.DoubleSide, transparent: true, opacity: 0.6 })
+    );
+    reticleOuter.rotation.x = -Math.PI / 2;
+    const reticleCross = new THREE.LineSegments(
+      new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(-8, 0.1, 0), new THREE.Vector3(-3, 0.1, 0),
+        new THREE.Vector3(3, 0.1, 0), new THREE.Vector3(8, 0.1, 0),
+        new THREE.Vector3(0, 0.1, -8), new THREE.Vector3(0, 0.1, -3),
+        new THREE.Vector3(0, 0.1, 3), new THREE.Vector3(0, 0.1, 8),
+      ]),
+      new THREE.LineBasicMaterial({ color: '#ffe0a3', transparent: true, opacity: 0.85 })
+    );
+    reticleGroup.add(reticleInner, reticleOuter, reticleCross);
+    reticleGroup.visible = false;
+    scene.add(reticleGroup);
+
+    // Dispersion / Uncertainty Ring (for 'uncertainty' preview mode & MLRS footprint)
+    let dispersionLine = null;
+    const dispersionGroup = new THREE.Group();
+    scene.add(dispersionGroup);
+
+    // Trajectory preview line (with vertex colors for fade-out & ridge-collision warning)
+    const previewMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.92 });
+    const previewGeo = new THREE.BufferGeometry();
+    const previewLine = new THREE.Line(previewGeo, previewMat);
+    scene.add(previewLine);
+
+    // Animated 3D wind streaks across the valley
+    const windStreaks = [];
+    const windStreakGroup = new THREE.Group();
+    for (let i = 0; i < 24; i++) {
+      const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -10)]);
+      const mat = new THREE.LineBasicMaterial({ color: '#9ee8ff', transparent: true, opacity: 0.28 });
+      const line = new THREE.Line(geo, mat);
+      const s = {
+        line,
+        x: (Math.random() - 0.5) * 210,
+        z: (Math.random() - 0.5) * 210,
+        yOff: 22 + Math.random() * 28,
+        speedMul: 0.7 + Math.random() * 0.6,
+      };
+      line.position.set(s.x, s.yOff, s.z);
+      windStreakGroup.add(line);
+      windStreaks.push(s);
+    }
+    scene.add(windStreakGroup);
+
+    // =========================================================================
+    // 5. VARIANT DEFINITIONS & STATE
+    // =========================================================================
+
+    const VARIANTS = {
+      A: {
+        key: 'A',
+        name: 'Fire-Control Console',
+        aiming: 'classic',
+        preview: 'stub',
+        camflow: 'chase',
+        framing: 'valley',
+        hint: '<b>LMB</b> Orbit · <b>RMB</b> Pan · <b>Wheel</b> Zoom · <b>A/D</b> Azimuth · <b>W/S</b> Elevation · <b>Q/E</b> Power (<b>Shift</b> Fine) · <b>Space</b> Fire',
+      },
+      B: {
+        key: 'B',
+        name: 'Direct 3D Map Drag',
+        aiming: 'direct',
+        preview: 'uncorrected',
+        camflow: 'tabletop',
+        framing: 'steep',
+        hint: '<b>LMB Drag Terrain</b> Aim · <b>Shift+LMB Vertical</b> Bend Arc · <b>RMB / Option+LMB</b> Orbit · <b>Wheel</b> Zoom · <b>Space</b> Fire',
+      },
+      C: {
+        key: 'C',
+        name: 'Hybrid Commander',
+        aiming: 'hybrid',
+        preview: 'uncertainty',
+        camflow: 'staged',
+        framing: 'bookmarks',
+        hint: '<b>LMB Terrain</b> Rough Aim · <b>A/D W/S Q/E</b> Fine-Tune · <b>RMB / Option+LMB</b> Orbit · <b>1/2/3</b> Camera Sectors · <b>Space</b> Fire',
+      },
+    };
+    const VARIANT_ORDER = ['A', 'B', 'C'];
+
+    const state = {
+      variant: 'A',
+      customMix: false,
+      aiming: 'classic',
+      preview: 'stub',
+      camflow: 'chase',
+      framing: 'valley',
+      activeUnitId: 'howitzer',
+      arcPreset: 'mid', // 'low' (30°), 'mid' (48°), 'high' (64°)
+      scootMode: false,
+      windSpeed: 6.5,     // m/s display
+      windDirDeg: 68,     // Blowing toward ENE
+      cameraMode: 'FREE_ORBIT', // FREE_ORBIT | TRANSITION | FOLLOW_FLIGHT | IMPACT_HOLD | ENEMY_INCOMING | RETURNING
+      bookmark: 2,        // 1 Friendly, 2 Valley, 3 Target
+      lastShotSummary: 'Ready — enemy Battery hidden in amber Deployment Zone',
+      isDraggingAim: false,
+      dragTargetPoint: new THREE.Vector3(0, 10, -72),
+      directInRange: true,
+      shotSeed: 4201,
+    };
+
+    function getWindAccel() {
+      const rad = THREE.MathUtils.degToRad(state.windDirDeg);
+      const a = state.windSpeed * WIND_ACCEL_SCALE;
+      return new THREE.Vector3(Math.sin(rad) * a, 0, -Math.cos(rad) * a);
+    }
+
+    function getActiveUnit() {
+      return units[state.activeUnitId];
+    }
+
+    function getMuzzleWorldPos(unit) {
+      unit.mesh.root.updateMatrixWorld(true);
+      const v = new THREE.Vector3();
+      unit.mesh.muzzle.getWorldPosition(v);
+      return v;
+    }
+
+    function updateAllUnitGroundPositions() {
+      for (const u of Object.values(units)) {
+        u.pos.y = sampleHeight(u.pos.x, u.pos.z);
+        u.mesh.root.position.copy(u.pos);
+        u.mesh.turretYaw.rotation.y = -THREE.MathUtils.degToRad(u.az);
+        u.mesh.barrelPitch.rotation.x = THREE.MathUtils.degToRad(u.el);
+        u.mesh.ring.visible = (u.id === state.activeUnitId);
+      }
+      for (const eu of enemyUnits) {
+        eu.pos.y = sampleHeight(eu.pos.x, eu.pos.z);
+        eu.mesh.root.position.copy(eu.pos);
+        eu.mesh.root.visible = eu.destroyed || peekEnemyDebug;
+      }
+      rebuildDeployZoneRing();
+    }
+
+    // =========================================================================
+    // 6. TRAJECTORY PREVIEW & RETICLE UPDATE
+    // =========================================================================
+
+    function updatePreviewVisuals() {
+      const u = getActiveUnit();
+      u.mesh.turretYaw.rotation.y = -THREE.MathUtils.degToRad(u.az);
+      u.mesh.barrelPitch.rotation.x = THREE.MathUtils.degToRad(u.el);
+
+      // Update compass around active unit
+      compassGroup.position.set(u.pos.x, u.pos.y + 0.15, u.pos.z);
+      compassHeadingLine.rotation.y = -THREE.MathUtils.degToRad(u.az);
+      compassGroup.visible = (state.aiming !== 'direct');
+
+      // Clear previous dispersion ring
+      while (dispersionGroup.children.length) dispersionGroup.remove(dispersionGroup.children[0]);
+
+      const p0 = getMuzzleWorldPos(u);
+      const v0 = computeInitialVelocity(u.az, u.el, u.power);
+      const zeroWind = new THREE.Vector3(0, 0, 0);
+      const liveWind = getWindAccel();
+
+      // Ground reticle visibility for Direct & Hybrid
+      const showReticle = (state.aiming === 'direct' || state.aiming === 'hybrid');
+      reticleGroup.visible = showReticle;
+
+      if (state.preview === 'none') {
+        previewLine.visible = false;
+        if (showReticle) {
+          const vac = traceTrajectory(p0, v0, zeroWind);
+          if (vac.hit) placeReticle(vac.hit.pos, state.directInRange);
+        }
+        return;
+      }
+
+      previewLine.visible = true;
+      let trace;
+      let cutFraction = 1.0;
+
+      if (state.preview === 'stub') {
+        trace = traceTrajectory(p0, v0, zeroWind, 1.35);
+      } else if (state.preview === 'uncorrected') {
+        trace = traceTrajectory(p0, v0, zeroWind, 14.0);
+      } else if (state.preview === 'fade65') {
+        trace = traceTrajectory(p0, v0, zeroWind, 14.0);
+        cutFraction = 0.65;
+      } else {
+        // 'uncertainty' — wind-aware arc + dispersion ellipse on ground
+        trace = traceTrajectory(p0, v0, liveWind, 14.0);
+      }
+
+      const pts = trace.points;
+      const drawCount = Math.max(2, Math.floor(pts.length * cutFraction));
+      const positions = new Float32Array(drawCount * 3);
+      const colors = new Float32Array(drawCount * 3);
+
+      const cStart = new THREE.Color(u.id === 'mlrs' ? '#58c4dd' : '#f0b354');
+      const cEnd = new THREE.Color('#ffffff');
+      const cWarn = new THREE.Color('#ef6351');
+      const blockedByRidge =
+        showReticle && trace.hit &&
+        trace.hit.pos.distanceTo(state.dragTargetPoint) > 14 &&
+        state.aiming === 'direct';
+
+      for (let i = 0; i < drawCount; i++) {
+        const p = pts[i];
+        positions[i * 3] = p.x;
+        positions[i * 3 + 1] = p.y;
+        positions[i * 3 + 2] = p.z;
+
+        const frac = i / Math.max(1, drawCount - 1);
+        let fade = 1.0;
+        if (state.preview === 'stub' || state.preview === 'fade65') {
+          fade = 1.0 - frac * 0.85;
+        } else if (state.preview === 'uncertainty') {
+          fade = frac > 0.72 ? 1.0 - ((frac - 0.72) / 0.28) * 0.65 : 1.0;
+        }
+        const col = blockedByRidge ? cWarn : tmpColor.copy(cStart).lerp(cEnd, frac * 0.35);
+        colors[i * 3] = col.r * fade;
+        colors[i * 3 + 1] = col.g * fade;
+        colors[i * 3 + 2] = col.b * fade;
+      }
+
+      previewGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      previewGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      previewGeo.computeBoundingSphere();
+
+      // Reticle & dispersion ellipse placement
+      if (showReticle) {
+        const targetPos = state.aiming === 'direct' ? state.dragTargetPoint : (trace.hit ? trace.hit.pos : state.dragTargetPoint);
+        placeReticle(targetPos, state.directInRange && !blockedByRidge);
+      }
+
+      if (state.preview === 'uncertainty' && trace.hit && !trace.hit.outOfBounds) {
+        const dist = p0.distanceTo(trace.hit.pos);
+        const dispRadius = u.id === 'mlrs'
+          ? Math.max(12, dist * 0.1)
+          : Math.max(4.5, dist * 0.03 + state.windSpeed * 0.65);
+        const ring = createTerrainRing(
+          trace.hit.pos.x,
+          trace.hit.pos.z,
+          dispRadius,
+          u.id === 'mlrs' ? '#58c4dd' : '#f0b354',
+          0.8
+        );
+        dispersionGroup.add(ring);
+      }
+    }
+
+    function placeReticle(pos, valid) {
+      const y = sampleHeight(pos.x, pos.z) + 0.45;
+      reticleGroup.position.set(pos.x, y, pos.z);
+      const col = valid ? (state.activeUnitId === 'mlrs' ? '#58c4dd' : '#f0b354') : '#ef6351';
+      reticleInner.material.color.set(col);
+      reticleOuter.material.color.set(col);
+    }
+
+    // =========================================================================
+    // 7. PROJECTILES, SALVO EXECUTION, EXPLOSIONS & MASKED ENEMY FIRE
+    // =========================================================================
+
+    const activeProjectiles = [];
+    const activeParticles = [];
+    const activeShockwaves = [];
+    let pendingSalvoQueue = [];
+
+    function spawnExplosion(pos, radius, colorHex = '#ff9848') {
+      // Shockwave ring
+      const sw = new THREE.Mesh(
+        new THREE.RingGeometry(0.6, 1.8, 28),
+        new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+      );
+      sw.rotation.x = -Math.PI / 2;
+      sw.position.set(pos.x, pos.y + 0.5, pos.z);
+      scene.add(sw);
+      activeShockwaves.push({ mesh: sw, age: 0, maxAge: 0.55, maxScale: radius * 1.15 });
+
+      // Low-poly smoke & fire puffs
+      for (let i = 0; i < 14; i++) {
+        const isFire = i < 5;
+        const pMesh = new THREE.Mesh(
+          new THREE.DodecahedronGeometry(isFire ? 1.3 : 1.8, 0),
+          new THREE.MeshStandardMaterial({
+            color: isFire ? '#ff7d3b' : '#4a4e54',
+            flatShading: true,
+            transparent: true,
+            opacity: isFire ? 0.95 : 0.78,
+            roughness: 0.95,
+          })
+        );
+        pMesh.position.set(pos.x, pos.y + 0.8, pos.z);
+        scene.add(pMesh);
+        const angle = Math.random() * Math.PI * 2;
+        const spd = (isFire ? 7 : 5) * (0.4 + Math.random());
+        activeParticles.push({
+          mesh: pMesh,
+          vel: new THREE.Vector3(Math.cos(angle) * spd, (isFire ? 12 : 9) + Math.random() * 8, Math.sin(angle) * spd),
+          age: 0,
+          maxAge: isFire ? 0.55 : 1.7 + Math.random() * 0.6,
+          isFire,
+        });
+      }
+    }
+
+    function launchProjectile({ p0, v0, windAccel, craterRadius, craterDepth, isEnemy, maskUntilFrac = 0, unitName }) {
+      const trace = traceTrajectory(p0, v0, windAccel, 14.0);
+      const flightDuration = trace.hit ? trace.hit.t : 6.0;
+
+      const shellMesh = new THREE.Mesh(
+        new THREE.ConeGeometry(0.55, 2.4, 6),
+        new THREE.MeshBasicMaterial({ color: isEnemy ? '#ff5947' : '#ffe394' })
+      );
+      shellMesh.visible = !isEnemy;
+      scene.add(shellMesh);
+
+      const trailGeo = new THREE.BufferGeometry();
+      const trailMat = new THREE.LineBasicMaterial({
+        color: isEnemy ? '#ff644e' : (craterRadius < 6 ? '#6be0ff' : '#ffbd59'),
+        transparent: true,
+        opacity: 0.88,
+      });
+      const trailLine = new THREE.Line(trailGeo, trailMat);
+      scene.add(trailLine);
+
+      if (!isEnemy) {
+        // Friendly muzzle flash
+        spawnExplosion(p0, 3.0, '#ffd470');
+      }
+
+      const proj = {
+        p0: p0.clone(),
+        v0: v0.clone(),
+        windAccel: windAccel.clone(),
+        t: 0,
+        flightDuration,
+        expectedHit: trace.hit ? trace.hit.pos.clone() : null,
+        apexY: trace.apexY,
+        craterRadius,
+        craterDepth,
+        isEnemy,
+        maskUntilT: flightDuration * maskUntilFrac,
+        unitName,
+        mesh: shellMesh,
+        trailLine,
+        trailGeo,
+        trailPts: [],
+        done: false,
+      };
+      activeProjectiles.push(proj);
+      return proj;
+    }
+
+    function fireActiveUnit() {
+      if (activeProjectiles.length > 0 || pendingSalvoQueue.length > 0) return;
+
+      const u = getActiveUnit();
+      const p0 = getMuzzleWorldPos(u);
+      const windAccel = getWindAccel();
+      state.shotSeed += 17;
+      const rng = makePrng(state.shotSeed);
+
+      // Save pre-fire camera for smooth return
+      savePreFireCamera();
+
+      if (u.salvoCount === 1) {
+        const v0 = computeInitialVelocity(u.az, u.el, u.power);
+        const lead = launchProjectile({
+          p0, v0, windAccel,
+          craterRadius: u.craterRadius,
+          craterDepth: u.craterDepth,
+          isEnemy: false,
+          unitName: u.name,
+        });
+        beginCameraFollow(lead);
+      } else {
+        // 6-rocket ripple MLRS salvo
+        for (let i = 0; i < u.salvoCount; i++) {
+          const azJit = (rng() - 0.5) * 4.4;
+          const elJit = (rng() - 0.5) * 3.2;
+          const pwrJit = (rng() - 0.5) * 4.5;
+          const v0 = computeInitialVelocity(u.az + azJit, u.el + elJit, u.power + pwrJit);
+          pendingSalvoQueue.push({
+            delay: i * 0.16,
+            isLead: i === 0,
+            cfg: {
+              p0: p0.clone(),
+              v0,
+              windAccel: windAccel.clone(),
+              craterRadius: u.craterRadius,
+              craterDepth: u.craterDepth,
+              isEnemy: false,
+              unitName: u.name,
+            },
+          });
+        }
+      }
+      showToast(`${u.name} firing — AZ ${u.az.toFixed(1)}° · EL ${u.el.toFixed(1)}° · PWR ${u.power.toFixed(0)}%`);
+    }
+
+    // ADR-0001: Masked enemy incoming return fire (launch origin hidden, visible mid-to-terminal descent!)
+    function simulateMaskedEnemyFire() {
+      if (activeProjectiles.length > 0 || pendingSalvoQueue.length > 0) return;
+      const shooter = enemyUnits.find((e) => !e.destroyed) || enemyUnits[0];
+      const targetUnit = getActiveUnit();
+
+      // Enemy aims roughly near your active unit with realistic counter-battery uncertainty
+      const rng = makePrng(state.shotSeed + 99);
+      state.shotSeed += 31;
+      const aimedPt = new THREE.Vector3(
+        targetUnit.pos.x + (rng() - 0.5) * 28,
+        targetUnit.pos.y,
+        targetUnit.pos.z + (rng() - 0.5) * 28
+      );
+      aimedPt.y = sampleHeight(aimedPt.x, aimedPt.z);
+
+      const launchPos = shooter.pos.clone().add(new THREE.Vector3(0, 3.2, 0));
+      const sol = solveDirectAim(launchPos, aimedPt, 54);
+      const v0 = computeInitialVelocity(sol.azDeg, sol.elDeg, sol.powerPct);
+      const windAccel = getWindAccel();
+
+      savePreFireCamera();
+      const proj = launchProjectile({
+        p0: launchPos,
+        v0,
+        windAccel,
+        craterRadius: 7.0,
+        craterDepth: 2.3,
+        isEnemy: true,
+        maskUntilFrac: 0.48, // ADR-0001: mask launch muzzle + first 48% of arc!
+        unitName: 'Incoming Enemy Artillery',
+      });
+
+      // Camera pulls back to valley/friendly sector to watch masked terminal descent (never revealing enemy origin!)
+      startCameraTransition(
+        new THREE.Vector3(targetUnit.pos.x * 0.4 + 24, 118, 178),
+        new THREE.Vector3(targetUnit.pos.x * 0.5, 10, 42),
+        'ENEMY_INCOMING'
+      );
+      showToast('Incoming enemy fire! Launch origin masked under Fog of War (ADR-0001)');
+      proj.onImpactCallback = () => {
+        // Drop a simulated Counter-Battery Radar Ping on enemy sector (offset slightly for uncertainty)
+        const pingX = shooter.pos.x + (rng() - 0.5) * 18;
+        const pingZ = shooter.pos.z + (rng() - 0.5) * 18;
+        addIntelMarker(pingX, pingZ, '#58c4dd', 18, 'Radar Ping');
+        state.lastShotSummary = 'Enemy shell landed! Counter-battery radar ping plotted on far ridge.';
+        updateTelemetry();
+      };
+    }
+
+    function resolveProjectileImpact(proj, impactPos) {
+      camState.holdTarget.copy(impactPos);
+      deformCrater(impactPos.x, impactPos.z, proj.craterRadius, proj.craterDepth);
+      spawnExplosion(impactPos, proj.craterRadius, proj.isEnemy ? '#ff5947' : '#ff9848');
+
+      if (!proj.isEnemy) {
+        // Compute wind drift vs vacuum landing
+        const vacTrace = traceTrajectory(proj.p0, proj.v0, new THREE.Vector3(0, 0, 0), 14.0);
+        const drift = vacTrace.hit ? vacTrace.hit.pos.distanceTo(impactPos) : 0;
+        const dist = proj.p0.distanceTo(impactPos);
+
+        // Check hidden opposing units for Impact Contact / Destroyed (ADR-0001)
+        let hitNote = 'Cratered terrain';
+        for (const eu of enemyUnits) {
+          if (eu.destroyed) continue;
+          const d = Math.hypot(eu.pos.x - impactPos.x, eu.pos.z - impactPos.z);
+          if (d < proj.craterRadius * 2.2) {
+            const dmg = Math.round(65 * (1 - d / (proj.craterRadius * 2.4)));
+            eu.hp = Math.max(0, eu.hp - Math.max(15, dmg));
+            // Impact Contact anchored strictly to impact/crater point (ADR-0001)!
+            addIntelMarker(impactPos.x, impactPos.z, '#ef6351', 5.5, 'Impact Contact');
+            if (eu.hp <= 0) {
+              eu.destroyed = true;
+              eu.mesh.root.visible = true;
+              hitNote = `DESTROYED ${eu.name}! Wreck permanently revealed`;
+              showToast(`DIRECT KILL — ${eu.name} wreck revealed on terrain!`);
+            } else {
+              hitNote = `IMPACT CONTACT! (-${Math.max(15, dmg)} dmg anchored to crater)`;
+              showToast(`IMPACT CONTACT anchored at blast point! Opposing unit stays hidden.`);
+            }
+          }
+        }
+        state.lastShotSummary = `${dist.toFixed(0)}m · ${proj.t.toFixed(2)}s · Wind drift ${drift.toFixed(1)}m · ${hitNote}`;
+        updateTelemetry();
+      } else if (proj.onImpactCallback) {
+        proj.onImpactCallback();
+      }
+    }
+
+    // =========================================================================
+    // 8. CAMERA FLOW STATE MACHINE
+    // =========================================================================
+
+    const camState = {
+      preFirePos: new THREE.Vector3(),
+      preFireTarget: new THREE.Vector3(),
+      desiredPos: new THREE.Vector3(),
+      desiredTarget: new THREE.Vector3(),
+      followProj: null,
+      launchBeatTimer: 0,
+      holdTimer: 0,
+      holdTarget: new THREE.Vector3(),
+      lerpSpeed: 4.0,
+    };
+
+    function savePreFireCamera() {
+      camState.preFirePos.copy(camera.position);
+      camState.preFireTarget.copy(controls.target);
+    }
+
+    function startCameraTransition(pos, target, mode = 'TRANSITION') {
+      state.cameraMode = mode;
+      camState.desiredPos.copy(pos);
+      camState.desiredTarget.copy(target);
+      updateTelemetry();
+    }
+
+    function beginCameraFollow(proj) {
+      if (state.camflow === 'free') {
+        state.cameraMode = 'FREE_ORBIT';
+        updateTelemetry();
+        return;
+      }
+      camState.followProj = proj;
+      camState.launchBeatTimer = state.camflow === 'staged' ? 0.55 : 0;
+      if (proj.expectedHit) camState.holdTarget.copy(proj.expectedHit);
+      state.cameraMode = 'FOLLOW_FLIGHT';
+      updateTelemetry();
+    }
+
+    function applyFramingPreset(framing, animate = true) {
+      let pos, target;
+      const u = getActiveUnit();
+      if (framing === 'valley') {
+        pos = new THREE.Vector3(24, 122, 188);
+        target = new THREE.Vector3(0, 8, 6);
+      } else if (framing === 'steep') {
+        pos = new THREE.Vector3(0, 198, 168);
+        target = new THREE.Vector3(0, 6, 4);
+      } else {
+        // bookmarks
+        return goToBookmark(state.bookmark, animate);
+      }
+      if (animate) {
+        startCameraTransition(pos, target, 'TRANSITION');
+      } else {
+        camera.position.copy(pos);
+        controls.target.copy(target);
+        controls.update();
+      }
+    }
+
+    function goToBookmark(num, animate = true) {
+      state.bookmark = num;
+      const u = getActiveUnit();
+      let pos, target;
+      if (num === 1) {
+        // Friendly Battery over-the-shoulder 3/4 view looking downrange
+        pos = new THREE.Vector3(u.pos.x + 14, u.pos.y + 34, u.pos.z + 52);
+        target = new THREE.Vector3(u.pos.x * 0.4, u.pos.y + 8, u.pos.z - 55);
+      } else if (num === 2) {
+        // Whole Valley diorama
+        pos = new THREE.Vector3(22, 124, 186);
+        target = new THREE.Vector3(0, 8, 4);
+      } else {
+        // Enemy / Target Sector
+        pos = new THREE.Vector3(26, 86, 18);
+        target = new THREE.Vector3(-4, 10, -76);
+      }
+      if (animate) {
+        startCameraTransition(pos, target, 'TRANSITION');
+      } else {
+        camera.position.copy(pos);
+        controls.target.copy(target);
+        controls.update();
+      }
+      renderVariantHud();
+    }
+
+    function updateCameraMachine(dt) {
+      const damp = 1 - Math.exp(-camState.lerpSpeed * dt);
+
+      if (state.cameraMode === 'TRANSITION') {
+        camera.position.lerp(camState.desiredPos, damp);
+        controls.target.lerp(camState.desiredTarget, damp);
+        if (camera.position.distanceTo(camState.desiredPos) < 0.8 && controls.target.distanceTo(camState.desiredTarget) < 0.8) {
+          state.cameraMode = 'FREE_ORBIT';
+          updateTelemetry();
+        }
+      } else if (state.cameraMode === 'FOLLOW_FLIGHT') {
+        const proj = camState.followProj;
+        if (!proj || proj.done) {
+          // Move into impact hold
+          state.cameraMode = 'IMPACT_HOLD';
+          camState.holdTimer = 1.55;
+          if (proj && proj.expectedHit) camState.holdTarget.copy(proj.expectedHit);
+          updateTelemetry();
+        } else {
+          const cur = evalBallisticPos(proj.p0, proj.v0, proj.windAccel, proj.t);
+          const vel = new THREE.Vector3(
+            proj.v0.x + proj.windAccel.x * proj.t,
+            proj.v0.y - GRAVITY * proj.t,
+            proj.v0.z + proj.windAccel.z * proj.t
+          );
+          const horizDir = new THREE.Vector3(vel.x, 0, vel.z).normalize();
+
+          if (state.camflow === 'chase') {
+            // Dynamic chase-cam riding tightly behind and slightly above the shell all the way in
+            const desired = cur.clone()
+              .addScaledVector(horizDir, -30)
+              .add(new THREE.Vector3(0, 15, 0));
+            desired.y = Math.max(sampleHeight(desired.x, desired.z) + 12, desired.y);
+            camera.position.lerp(desired, 1 - Math.exp(-5.8 * dt));
+            controls.target.lerp(cur.clone().addScaledVector(horizDir, 14), 1 - Math.exp(-7.5 * dt));
+          } else if (state.camflow === 'staged') {
+            // 3-Stage Cinematic Flow: (1) Launch-kick over-the-shoulder beat, (2) High 3/4 mid-flight sweep, (3) Impact reveal
+            if (camState.launchBeatTimer > 0) {
+              camState.launchBeatTimer -= dt;
+              const side = new THREE.Vector3(-horizDir.z, 0, horizDir.x);
+              const launchCam = proj.p0.clone()
+                .addScaledVector(horizDir, -22)
+                .addScaledVector(side, 12)
+                .add(new THREE.Vector3(0, 11, 0));
+              launchCam.y = Math.max(sampleHeight(launchCam.x, launchCam.z) + 8, launchCam.y);
+              camera.position.lerp(launchCam, 1 - Math.exp(-7.0 * dt));
+              controls.target.lerp(cur.clone().addScaledVector(horizDir, 8), 1 - Math.exp(-8.0 * dt));
+            } else {
+              const side = new THREE.Vector3(-horizDir.z, 0, horizDir.x);
+              const desired = cur.clone()
+                .addScaledVector(horizDir, -48)
+                .addScaledVector(side, 20)
+                .add(new THREE.Vector3(0, 32, 0));
+              desired.y = Math.max(sampleHeight(desired.x, desired.z) + 18, desired.y);
+              camera.position.lerp(desired, 1 - Math.exp(-4.2 * dt));
+              const hitBias = proj.expectedHit ? cur.clone().lerp(proj.expectedHit, 0.28) : cur;
+              controls.target.lerp(hitBias, 1 - Math.exp(-5.5 * dt));
+            }
+          } else if (state.camflow === 'tabletop') {
+            // Elevated tabletop smart-frame: keeps stable god-view pitch, gently tracks mid-point toward impact
+            const hit = proj.expectedHit || cur;
+            const mid = proj.p0.clone().lerp(hit, 0.55);
+            const focus = mid.lerp(cur, 0.35);
+            const desired = new THREE.Vector3(focus.x * 0.55, 165, focus.z + 135);
+            camera.position.lerp(desired, 1 - Math.exp(-2.8 * dt));
+            controls.target.lerp(new THREE.Vector3(focus.x, 8, focus.z), 1 - Math.exp(-3.4 * dt));
+          }
+        }
+      } else if (state.cameraMode === 'ENEMY_INCOMING') {
+        camera.position.lerp(camState.desiredPos, 1 - Math.exp(-3.5 * dt));
+        controls.target.lerp(camState.desiredTarget, 1 - Math.exp(-3.5 * dt));
+        if (activeProjectiles.length === 0) {
+          state.cameraMode = 'IMPACT_HOLD';
+          camState.holdTimer = 1.5;
+          updateTelemetry();
+        }
+      } else if (state.cameraMode === 'IMPACT_HOLD') {
+        camState.holdTimer -= dt;
+        // Gently pull up slightly over the crater
+        const holdCamPos = state.camflow === 'tabletop'
+          ? new THREE.Vector3(camState.holdTarget.x * 0.5, 145, camState.holdTarget.z + 120)
+          : new THREE.Vector3(camState.holdTarget.x + 26, Math.max(44, camState.holdTarget.y + 38), camState.holdTarget.z + 52);
+        if (state.camflow !== 'free') {
+          camera.position.lerp(holdCamPos, 1 - Math.exp(-2.4 * dt));
+          controls.target.lerp(camState.holdTarget, 1 - Math.exp(-4.0 * dt));
+        }
+        if (camState.holdTimer <= 0 && activeProjectiles.length === 0 && pendingSalvoQueue.length === 0) {
+          state.cameraMode = 'RETURNING';
+          camState.desiredPos.copy(camState.preFirePos);
+          camState.desiredTarget.copy(camState.preFireTarget);
+          updateTelemetry();
+        }
+      } else if (state.cameraMode === 'RETURNING') {
+        camera.position.lerp(camState.desiredPos, 1 - Math.exp(-3.6 * dt));
+        controls.target.lerp(camState.desiredTarget, 1 - Math.exp(-3.6 * dt));
+        if (camera.position.distanceTo(camState.desiredPos) < 1.2) {
+          state.cameraMode = 'FREE_ORBIT';
+          updateTelemetry();
+        }
+      }
+
+      controls.update();
+    }
+
+    // =========================================================================
+    // 9. POINTER & RAYCASTING (DIRECT 3D DRAG, SCOOT, MAC TRACKPAD ERGONOMICS)
+    // =========================================================================
+
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+
+    function pickTerrain(clientX, clientY) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObject(terrainMesh, false);
+      return hits.length > 0 ? hits[0].point : null;
+    }
+
+    function configureOrbitMouseButtons() {
+      if (state.aiming === 'classic' && !state.scootMode) {
+        controls.mouseButtons = {
+          LEFT: THREE.MOUSE.ROTATE,
+          MIDDLE: THREE.MOUSE.DOLLY,
+          RIGHT: THREE.MOUSE.PAN,
+        };
+      } else {
+        // Direct 3D Drag / Hybrid / Scoot: LMB belongs to terrain interaction; RMB orbits
+        controls.mouseButtons = {
+          LEFT: null,
+          MIDDLE: THREE.MOUSE.PAN,
+          RIGHT: THREE.MOUSE.ROTATE,
+        };
+      }
+    }
+
+    let altOrbiting = false;
+    let lastPtr = { x: 0, y: 0 };
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      // Any manual user camera drag cancels scripted transitions cleanly
+      if (e.button === 2 || e.altKey) {
+        if (state.cameraMode !== 'FREE_ORBIT') {
+          state.cameraMode = 'FREE_ORBIT';
+          updateTelemetry();
+        }
+      }
+
+      if (e.button === 0 && e.altKey) {
+        // Mac trackpad friendly Option+LMB orbit in Direct/Hybrid modes
+        altOrbiting = true;
+        lastPtr = { x: e.clientX, y: e.clientY };
+        return;
+      }
+
+      if (e.button !== 0) return;
+
+      const hitPt = pickTerrain(e.clientX, e.clientY);
+
+      if (state.scootMode) {
+        if (hitPt) {
+          const slope = sampleSlopeDeg(hitPt.x, hitPt.z);
+          if (slope > 33) {
+            showToast(`Slope too steep (${slope.toFixed(0)}° > 33° max grade) — unit cannot climb there!`);
+            return;
+          }
+          const u = getActiveUnit();
+          u.pos.set(
+            THREE.MathUtils.clamp(hitPt.x, -108, 108),
+            sampleHeight(hitPt.x, hitPt.z),
+            THREE.MathUtils.clamp(hitPt.z, -108, 108)
+          );
+          updateAllUnitGroundPositions();
+          updatePreviewVisuals();
+          showToast(`${u.name} scooted to (${u.pos.x.toFixed(0)}, ${u.pos.z.toFixed(0)})`);
+        }
+        return;
+      }
+
+      // Check if clicking one of our friendly units to switch Activation
+      if (hitPt) {
+        for (const u of Object.values(units)) {
+          if (Math.hypot(hitPt.x - u.pos.x, hitPt.z - u.pos.z) < 6.5 && u.id !== state.activeUnitId) {
+            selectUnit(u.id);
+            return;
+          }
+        }
+      }
+
+      if (state.aiming === 'direct' || state.aiming === 'hybrid') {
+        if (hitPt) {
+          state.isDraggingAim = true;
+          lastPtr = { x: e.clientX, y: e.clientY };
+          if (!e.shiftKey) applyTerrainAimPoint(hitPt);
+        } else {
+          // Clicking outside terrain in sky/border lets user orbit easily even on trackpad
+          altOrbiting = true;
+          lastPtr = { x: e.clientX, y: e.clientY };
+        }
+      }
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (altOrbiting) {
+        const dx = e.clientX - lastPtr.x;
+        const dy = e.clientY - lastPtr.y;
+        lastPtr = { x: e.clientX, y: e.clientY };
+        // Orbit camera manually around controls.target
+        const offset = camera.position.clone().sub(controls.target);
+        const sph = new THREE.Spherical().setFromVector3(offset);
+        sph.theta -= dx * 0.0065;
+        sph.phi = THREE.MathUtils.clamp(sph.phi - dy * 0.0065, controls.minPolarAngle, controls.maxPolarAngle);
+        offset.setFromSpherical(sph);
+        camera.position.copy(controls.target).add(offset);
+        camera.lookAt(controls.target);
+        return;
+      }
+
+      if (!state.isDraggingAim) return;
+      if (e.shiftKey) {
+        // Shift + vertical drag bends arc elevation smoothly while keeping ground target pinned
+        const dy = e.clientY - lastPtr.y;
+        lastPtr = { x: e.clientX, y: e.clientY };
+        const u = getActiveUnit();
+        u.el = THREE.MathUtils.clamp(u.el - dy * 0.22, 16, 78);
+        const sol = solveDirectAim(getMuzzleWorldPos(u), state.dragTargetPoint, u.el);
+        u.az = sol.azDeg;
+        u.power = sol.powerPct;
+        state.directInRange = sol.inRange;
+        updatePreviewVisuals();
+        syncHudValues();
+        updateTelemetry();
+        return;
+      }
+      lastPtr = { x: e.clientX, y: e.clientY };
+      const hitPt = pickTerrain(e.clientX, e.clientY);
+      if (hitPt) {
+        applyTerrainAimPoint(hitPt);
+      }
+    });
+
+    window.addEventListener('pointerup', () => {
+      state.isDraggingAim = false;
+      altOrbiting = false;
+    });
+
+    function getArcElevationDeg() {
+      if (state.arcPreset === 'low') return 30;
+      if (state.arcPreset === 'high') return 64;
+      return 48;
+    }
+
+    function applyTerrainAimPoint(pt) {
+      state.dragTargetPoint.copy(pt);
+      const u = getActiveUnit();
+      const p0 = getMuzzleWorldPos(u);
+      const elDeg = state.aiming === 'direct' ? getArcElevationDeg() : u.el;
+      const sol = solveDirectAim(p0, pt, elDeg);
+      u.az = sol.azDeg;
+      u.el = sol.elDeg;
+      u.power = sol.powerPct;
+      state.directInRange = sol.inRange;
+      updatePreviewVisuals();
+      syncHudValues();
+      updateTelemetry();
+    }
+
+    // =========================================================================
+    // 10. VARIANT HUD RENDERERS (3 STRUCTURALLY DIFFERENT PARADIGMS)
+    // =========================================================================
+
+    const variantHudEl = document.getElementById('variant-hud');
+
+    function renderVariantHud() {
+      const u = getActiveUnit();
+      let html = '';
+
+      // Bookmark bar if framing === 'bookmarks'
+      if (state.framing === 'bookmarks') {
+        html += `
+          <div class="card hud-c-bookmarks">
+            <span style="font-size:10px;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);margin-right:4px;">Camera</span>
+            <button data-bm="1" class="${state.bookmark === 1 ? 'cyan-active' : ''}">[1] Friendly</button>
+            <button data-bm="2" class="${state.bookmark === 2 ? 'cyan-active' : ''}">[2] Whole Valley</button>
+            <button data-bm="3" class="${state.bookmark === 3 ? 'cyan-active' : ''}">[3] Enemy Sector</button>
+          </div>
+        `;
+      }
+
+      if (state.aiming === 'classic') {
+        // VARIANT A STYLE: Classic Right-Side Artillery Fire-Control Console
+        html += `
+          <div class="card hud-a-console">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:var(--accent);">Fire-Control Console</span>
+              <span style="font-size:10px;color:var(--text-muted);">A/D · W/S · Q/E</span>
+            </div>
+
+            <div class="unit-pills">
+              <button data-unit="howitzer" class="${state.activeUnitId === 'howitzer' ? 'active' : ''}">155mm Howitzer</button>
+              <button data-unit="mlrs" class="${state.activeUnitId === 'mlrs' ? 'cyan-active' : ''}">MLRS Salvo ×6</button>
+            </div>
+
+            <div class="control-group">
+              <div class="control-header">
+                <span class="name">Azimuth (Bearing)</span>
+                <span class="val" id="v-az">${u.az.toFixed(1)}°</span>
+              </div>
+              <input type="range" id="s-az" min="0" max="360" step="0.2" value="${u.az}" />
+              <div class="nudge-row">
+                <button data-nudge="az" data-delta="-5">-5°</button>
+                <button data-nudge="az" data-delta="-1">-1°</button>
+                <button data-nudge="az" data-delta="-0.2">-.2</button>
+                <button data-nudge="az" data-delta="0.2">+.2</button>
+                <button data-nudge="az" data-delta="1">+1°</button>
+                <button data-nudge="az" data-delta="5">+5°</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <div class="control-header">
+                <span class="name">Elevation (Pitch)</span>
+                <span class="val" id="v-el">${u.el.toFixed(1)}°</span>
+              </div>
+              <input type="range" id="s-el" min="10" max="82" step="0.2" value="${u.el}" />
+              <div class="nudge-row">
+                <button data-nudge="el" data-delta="-5">-5°</button>
+                <button data-nudge="el" data-delta="-1">-1°</button>
+                <button data-nudge="el" data-delta="-0.2">-.2</button>
+                <button data-nudge="el" data-delta="0.2">+.2</button>
+                <button data-nudge="el" data-delta="1">+1°</button>
+                <button data-nudge="el" data-delta="5">+5°</button>
+              </div>
+            </div>
+
+            <div class="control-group">
+              <div class="control-header">
+                <span class="name">Charge / Power</span>
+                <span class="val" id="v-pwr">${u.power.toFixed(1)}%</span>
+              </div>
+              <input type="range" id="s-pwr" min="15" max="100" step="0.5" value="${u.power}" />
+              <div class="nudge-row">
+                <button data-nudge="power" data-delta="-5">-5</button>
+                <button data-nudge="power" data-delta="-1">-1</button>
+                <button data-nudge="power" data-delta="-0.5">-.5</button>
+                <button data-nudge="power" data-delta="0.5">+.5</button>
+                <button data-nudge="power" data-delta="1">+1</button>
+                <button data-nudge="power" data-delta="5">+5</button>
+              </div>
+            </div>
+
+            <button class="fire-btn" id="btn-fire">Fire ${u.id === 'mlrs' ? 'MLRS Salvo' : '155mm Shell'} [Space]</button>
+          </div>
+        `;
+      } else if (state.aiming === 'direct') {
+        // VARIANT B STYLE: Minimal Top-Center Map-Drag Strip (No sliders at all!)
+        const topOffset = state.framing === 'bookmarks' ? 'top: 58px;' : '';
+        html += `
+          <div class="card hud-b-bar" style="${topOffset}">
+            <div class="unit-pills">
+              <button data-unit="howitzer" class="${state.activeUnitId === 'howitzer' ? 'active' : ''}">Howitzer</button>
+              <button data-unit="mlrs" class="${state.activeUnitId === 'mlrs' ? 'cyan-active' : ''}">MLRS ×6</button>
+            </div>
+            <div style="width:1px;height:22px;background:var(--border);"></div>
+            <div class="hud-b-arc-pills">
+              <button data-arc="low" class="${state.arcPreset === 'low' ? 'active' : ''}">Low 30°</button>
+              <button data-arc="mid" class="${state.arcPreset === 'mid' ? 'active' : ''}">Std 48°</button>
+              <button data-arc="high" class="${state.arcPreset === 'high' ? 'active' : ''}">High 64°</button>
+            </div>
+            <div class="hud-b-status" id="b-status">
+              ${state.directInRange ? `PWR ${u.power.toFixed(0)}%` : 'OUT OF RANGE'}
+            </div>
+            <button class="fire-btn" id="btn-fire" style="padding:7px 14px;">Fire [Space]</button>
+          </div>
+        `;
+      } else {
+        // VARIANT C STYLE: Hybrid Commander Bottom-Left Micro-Console
+        html += `
+          <div class="card hud-c-dock">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+              <div class="unit-pills" style="flex:1;">
+                <button data-unit="howitzer" class="${state.activeUnitId === 'howitzer' ? 'active' : ''}">Howitzer</button>
+                <button data-unit="mlrs" class="${state.activeUnitId === 'mlrs' ? 'cyan-active' : ''}">MLRS ×6</button>
+              </div>
+              <div style="display:flex;gap:3px;">
+                <button data-arc="low" class="${state.arcPreset === 'low' ? 'active' : ''}" title="Set Low Arc (30°)">Low</button>
+                <button data-arc="mid" class="${state.arcPreset === 'mid' ? 'active' : ''}" title="Set Standard Arc (48°)">Std</button>
+                <button data-arc="high" class="${state.arcPreset === 'high' ? 'active' : ''}" title="Set High Arc (64°)">High</button>
+              </div>
+            </div>
+
+            <div class="micro-grid">
+              <div class="micro-cell">
+                <span class="lbl">Azimuth</span>
+                <span class="num" id="v-az">${u.az.toFixed(1)}°</span>
+                <div class="micro-btns">
+                  <button data-nudge="az" data-delta="-1">-1</button>
+                  <button data-nudge="az" data-delta="-0.2">-.2</button>
+                  <button data-nudge="az" data-delta="0.2">+.2</button>
+                  <button data-nudge="az" data-delta="1">+1</button>
+                </div>
+              </div>
+
+              <div class="micro-cell">
+                <span class="lbl">Elevation</span>
+                <span class="num" id="v-el">${u.el.toFixed(1)}°</span>
+                <div class="micro-btns">
+                  <button data-nudge="el" data-delta="-2">-2</button>
+                  <button data-nudge="el" data-delta="-0.5">-.5</button>
+                  <button data-nudge="el" data-delta="0.5">+.5</button>
+                  <button data-nudge="el" data-delta="2">+2</button>
+                </div>
+              </div>
+
+              <div class="micro-cell">
+                <span class="lbl">Power</span>
+                <span class="num" id="v-pwr">${u.power.toFixed(1)}%</span>
+                <div class="micro-btns">
+                  <button data-nudge="power" data-delta="-2">-2</button>
+                  <button data-nudge="power" data-delta="-0.5">-.5</button>
+                  <button data-nudge="power" data-delta="0.5">+.5</button>
+                  <button data-nudge="power" data-delta="2">+2</button>
+                </div>
+              </div>
+            </div>
+
+            <button class="fire-btn" id="btn-fire">Fire ${u.id === 'mlrs' ? 'MLRS Salvo' : '155mm Shell'} [Space]</button>
+          </div>
+        `;
+      }
+
+      variantHudEl.innerHTML = html;
+      wireVariantHudEvents();
+    }
+
+    function wireVariantHudEvents() {
+      variantHudEl.querySelectorAll('[data-unit]').forEach((btn) => {
+        btn.addEventListener('click', () => selectUnit(btn.dataset.unit));
+      });
+
+      variantHudEl.querySelectorAll('[data-bm]').forEach((btn) => {
+        btn.addEventListener('click', () => goToBookmark(Number(btn.dataset.bm), true));
+      });
+
+      variantHudEl.querySelectorAll('[data-arc]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.arcPreset = btn.dataset.arc;
+          const u = getActiveUnit();
+          u.el = getArcElevationDeg();
+          if (state.aiming === 'direct' || state.aiming === 'hybrid') {
+            applyTerrainAimPoint(state.dragTargetPoint);
+          } else {
+            updatePreviewVisuals();
+          }
+          renderVariantHud();
+          updateTelemetry();
+        });
+      });
+
+      variantHudEl.querySelectorAll('[data-nudge]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          nudgeAim(btn.dataset.nudge, Number(btn.dataset.delta));
+        });
+      });
+
+      const sAz = variantHudEl.querySelector('#s-az');
+      const sEl = variantHudEl.querySelector('#s-el');
+      const sPwr = variantHudEl.querySelector('#s-pwr');
+      if (sAz) sAz.addEventListener('input', () => { getActiveUnit().az = Number(sAz.value); onAimEdited(); });
+      if (sEl) sEl.addEventListener('input', () => { getActiveUnit().el = Number(sEl.value); onAimEdited(); });
+      if (sPwr) sPwr.addEventListener('input', () => { getActiveUnit().power = Number(sPwr.value); onAimEdited(); });
+
+      const fireBtn = variantHudEl.querySelector('#btn-fire');
+      if (fireBtn) fireBtn.addEventListener('click', fireActiveUnit);
+    }
+
+    function syncHudValues() {
+      const u = getActiveUnit();
+      const vAz = variantHudEl.querySelector('#v-az');
+      const vEl = variantHudEl.querySelector('#v-el');
+      const vPwr = variantHudEl.querySelector('#v-pwr');
+      const sAz = variantHudEl.querySelector('#s-az');
+      const sEl = variantHudEl.querySelector('#s-el');
+      const sPwr = variantHudEl.querySelector('#s-pwr');
+      const bStat = variantHudEl.querySelector('#b-status');
+
+      if (vAz) vAz.textContent = `${u.az.toFixed(1)}°`;
+      if (vEl) vEl.textContent = `${u.el.toFixed(1)}°`;
+      if (vPwr) vPwr.textContent = `${u.power.toFixed(1)}%`;
+      if (sAz) sAz.value = u.az;
+      if (sEl) sEl.value = u.el;
+      if (sPwr) sPwr.value = u.power;
+      if (bStat) {
+        bStat.textContent = state.directInRange ? `AZ ${u.az.toFixed(0)}° · PWR ${u.power.toFixed(0)}%` : 'OUT OF RANGE';
+        bStat.style.color = state.directInRange ? 'var(--accent)' : 'var(--danger)';
+      }
+    }
+
+    function nudgeAim(field, delta) {
+      const u = getActiveUnit();
+      if (field === 'az') {
+        u.az = (u.az + delta + 360) % 360;
+      } else if (field === 'el') {
+        u.el = THREE.MathUtils.clamp(u.el + delta, 10, 82);
+      } else if (field === 'power') {
+        u.power = THREE.MathUtils.clamp(u.power + delta, 15, 100);
+      }
+      onAimEdited();
+    }
+
+    function onAimEdited() {
+      updatePreviewVisuals();
+      syncHudValues();
+      updateTelemetry();
+    }
+
+    function syncDragTargetFromUnit() {
+      const u = getActiveUnit();
+      const vac = traceTrajectory(getMuzzleWorldPos(u), computeInitialVelocity(u.az, u.el, u.power), new THREE.Vector3(0, 0, 0), 14.0);
+      if (vac.hit && !vac.hit.outOfBounds) {
+        state.dragTargetPoint.copy(vac.hit.pos);
+        state.directInRange = true;
+      }
+    }
+
+    function selectUnit(id) {
+      state.activeUnitId = id;
+      updateAllUnitGroundPositions();
+      syncDragTargetFromUnit();
+      updatePreviewVisuals();
+      renderVariantHud();
+      updateTelemetry();
+      showToast(`Activated ${getActiveUnit().name}`);
+    }
+
+    // =========================================================================
+    // 11. TELEMETRY, SWITCHER, MIX & MATCH LAB & URL PARAM SYNC
+    // =========================================================================
+
+    const PREVIEW_LABELS = {
+      stub: 'Short Launch Stub',
+      uncorrected: 'Wind-Uncorrected Arc',
+      uncertainty: 'Wind-Aware + Dispersion',
+      fade65: '65% Fade-Out Arc',
+      none: 'None (Bare Compass)',
+    };
+
+    function compassName(deg) {
+      const dirs = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+      return dirs[Math.round(((deg % 360) / 22.5)) % 16];
+    }
+
+    function updateTelemetry() {
+      const u = getActiveUnit();
+      document.getElementById('t-unit').textContent = u.name;
+      document.getElementById('t-cam').textContent = state.cameraMode;
+      document.getElementById('t-aim').textContent = `AZ ${u.az.toFixed(1)}° · EL ${u.el.toFixed(1)}° · ${u.power.toFixed(0)}%`;
+      document.getElementById('t-preview').textContent = PREVIEW_LABELS[state.preview];
+      document.getElementById('t-last').textContent = state.lastShotSummary;
+      document.getElementById('t-wind').textContent =
+        state.windSpeed < 0.1
+          ? '0.0 m/s — Calm (no drift)'
+          : `${state.windSpeed.toFixed(1)} m/s → ${compassName(state.windDirDeg)} (${state.windDirDeg.toFixed(0)}°)`;
+      document.getElementById('t-wind-arrow').style.transform = `rotate(${state.windDirDeg}deg)`;
+      document.getElementById('t-wind-arrow').style.opacity = state.windSpeed < 0.1 ? '0.25' : '1';
+    }
+
+    function updateSwitcherUi() {
+      const v = VARIANTS[state.variant];
+      const customBadge = state.customMix ? `<span class="custom-tag">Custom Mix</span>` : '';
+      document.getElementById('sw-label').innerHTML = `${v.key} (${v.name})${customBadge}`;
+      document.getElementById('controls-hint').innerHTML = state.scootMode
+        ? '<b>SCOOT MODE:</b> Click terrain (slope ≤ 33°) to reposition active Unit · Click <b>Scoot Mode</b> again to exit'
+        : v.hint;
+
+      // Sync Mix & Match dropdowns
+      document.getElementById('lab-aiming').value = state.aiming;
+      document.getElementById('lab-preview').value = state.preview;
+      document.getElementById('lab-camflow').value = state.camflow;
+      document.getElementById('lab-framing').value = state.framing;
+    }
+
+    function syncUrlVariant(key) {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set('variant', key);
+        window.history.replaceState({}, '', url.toString());
+      } catch {
+        // file:// fallback
+        window.location.hash = `variant=${key}`;
+      }
+    }
+
+    function readInitialVariant() {
+      const sp = new URLSearchParams(window.location.search).get('variant');
+      if (sp && VARIANTS[sp.toUpperCase()]) return sp.toUpperCase();
+      const hm = window.location.hash.match(/variant=([A-C])/i);
+      if (hm && VARIANTS[hm[1].toUpperCase()]) return hm[1].toUpperCase();
+      return 'A';
+    }
+
+    function applyVariant(key, animateCam = true) {
+      const v = VARIANTS[key] || VARIANTS.A;
+      state.variant = v.key;
+      state.customMix = false;
+      state.aiming = v.aiming;
+      state.preview = v.preview;
+      state.camflow = v.camflow;
+      state.framing = v.framing;
+      state.scootMode = false;
+      document.getElementById('btn-scoot').classList.remove('active');
+
+      syncUrlVariant(v.key);
+      configureOrbitMouseButtons();
+      syncDragTargetFromUnit();
+      applyFramingPreset(state.framing, animateCam);
+      updatePreviewVisuals();
+      renderVariantHud();
+      updateSwitcherUi();
+      updateTelemetry();
+    }
+
+    function cycleVariant(dir) {
+      const idx = VARIANT_ORDER.indexOf(state.variant);
+      const next = VARIANT_ORDER[(idx + dir + VARIANT_ORDER.length) % VARIANT_ORDER.length];
+      applyVariant(next, true);
+      showToast(`Variant ${next}: ${VARIANTS[next].name}`);
+    }
+
+    document.getElementById('sw-prev').addEventListener('click', () => cycleVariant(-1));
+    document.getElementById('sw-next').addEventListener('click', () => cycleVariant(1));
+
+    // Mix & Match Lab bindings
+    const labDrawer = document.getElementById('lab-drawer');
+    document.getElementById('btn-toggle-lab').addEventListener('click', () => {
+      labDrawer.classList.toggle('open');
+    });
+
+    function onLabOverride() {
+      state.customMix = true;
+      state.aiming = document.getElementById('lab-aiming').value;
+      state.preview = document.getElementById('lab-preview').value;
+      state.camflow = document.getElementById('lab-camflow').value;
+      state.framing = document.getElementById('lab-framing').value;
+      configureOrbitMouseButtons();
+      applyFramingPreset(state.framing, true);
+      updatePreviewVisuals();
+      renderVariantHud();
+      updateSwitcherUi();
+      updateTelemetry();
+    }
+
+    ['lab-aiming', 'lab-preview', 'lab-camflow', 'lab-framing'].forEach((id) => {
+      document.getElementById(id).addEventListener('change', onLabOverride);
+    });
+
+    // Quick Scenario Controls
+    document.getElementById('btn-scoot').addEventListener('click', (e) => {
+      state.scootMode = !state.scootMode;
+      e.currentTarget.classList.toggle('active', state.scootMode);
+      configureOrbitMouseButtons();
+      updateSwitcherUi();
+    });
+
+    document.getElementById('btn-enemy-fire').addEventListener('click', simulateMaskedEnemyFire);
+
+    document.getElementById('btn-reset-map').addEventListener('click', () => {
+      resetBattlefield();
+      showToast('Battlefield terrain, craters & hidden enemy units reset');
+    });
+
+    document.getElementById('btn-wind-cycle').addEventListener('click', () => {
+      const presets = [
+        { s: 0, d: 0 },
+        { s: 6.5, d: 68 },
+        { s: 10.8, d: 285 },
+        { s: 4.2, d: 155 },
+      ];
+      const idx = presets.findIndex((p) => Math.abs(p.s - state.windSpeed) < 0.3);
+      const next = presets[(idx + 1) % presets.length];
+      state.windSpeed = next.s;
+      state.windDirDeg = next.d;
+      updatePreviewVisuals();
+      updateTelemetry();
+    });
+
+    document.querySelectorAll('[data-wind]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.wind;
+        if (mode === 'calm') { state.windSpeed = 0; state.windDirDeg = 0; }
+        else if (mode === 'mod') { state.windSpeed = 6.5; state.windDirDeg = 68; }
+        else { state.windSpeed = 11.0; state.windDirDeg = 278; }
+        updatePreviewVisuals();
+        updateTelemetry();
+      });
+    });
+
+    document.getElementById('btn-peek-enemy').addEventListener('click', (e) => {
+      peekEnemyDebug = !peekEnemyDebug;
+      e.currentTarget.textContent = `Peek Hidden AI Units: ${peekEnemyDebug ? 'ON' : 'OFF'}`;
+      e.currentTarget.classList.toggle('active', peekEnemyDebug);
+      updateAllUnitGroundPositions();
+    });
+
+    // Keyboard shortcuts (UI.md: ←/→ cycle variants unless focused in an input)
+    window.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || document.activeElement?.isContentEditable) {
+        return;
+      }
+
+      if (e.key === 'ArrowLeft') { e.preventDefault(); cycleVariant(-1); return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); cycleVariant(1); return; }
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        fireActiveUnit();
+        return;
+      }
+      if (e.key === 'Escape' && state.cameraMode !== 'FREE_ORBIT') {
+        state.cameraMode = 'FREE_ORBIT';
+        updateTelemetry();
+        return;
+      }
+
+      // Sector bookmarks 1 / 2 / 3
+      if (e.key === '1') { goToBookmark(1, true); return; }
+      if (e.key === '2') { goToBookmark(2, true); return; }
+      if (e.key === '3') { goToBookmark(3, true); return; }
+
+      // Keyboard fine/coarse aim nudges (Classic & Hybrid)
+      if (state.aiming !== 'direct') {
+        const fine = e.shiftKey ? 0.25 : 1.0;
+        const k = e.key.toLowerCase();
+        if (k === 'a') nudgeAim('az', -1.5 * fine);
+        else if (k === 'd') nudgeAim('az', 1.5 * fine);
+        else if (k === 'w') nudgeAim('el', 1.2 * fine);
+        else if (k === 's') nudgeAim('el', -1.2 * fine);
+        else if (k === 'e') nudgeAim('power', 1.5 * fine);
+        else if (k === 'q') nudgeAim('power', -1.5 * fine);
+      }
+    });
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+    }
+
+    function resetBattlefield() {
+      generateValleyTerrain();
+      syncTerrainGeometry();
+      units.howitzer.pos.set(-24, 0, 76);
+      units.howitzer.az = 12;
+      units.howitzer.el = 46;
+      units.howitzer.power = 72;
+      units.mlrs.pos.set(26, 0, 82);
+      units.mlrs.az = 348;
+      units.mlrs.el = 52;
+      units.mlrs.power = 76;
+
+      enemyUnits[0].pos.set(14, 0, -76);
+      enemyUnits[0].hp = 100;
+      enemyUnits[0].destroyed = false;
+      enemyUnits[1].pos.set(-28, 0, -82);
+      enemyUnits[1].hp = 70;
+      enemyUnits[1].destroyed = false;
+
+      while (intelMarkersGroup.children.length) intelMarkersGroup.remove(intelMarkersGroup.children[0]);
+      state.lastShotSummary = 'Ready — enemy Battery hidden in amber Deployment Zone';
+      updateAllUnitGroundPositions();
+      updatePreviewVisuals();
+      syncHudValues();
+      updateTelemetry();
+    }
+
+    // =========================================================================
+    // 12. MAIN ANIMATION LOOP
+    // =========================================================================
+
+    const clock = new THREE.Clock();
+
+    function tickSimulation(dt) {
+      // Pending MLRS ripple queue
+      for (let i = pendingSalvoQueue.length - 1; i >= 0; i--) {
+        pendingSalvoQueue[i].delay -= dt;
+        if (pendingSalvoQueue[i].delay <= 0) {
+          const item = pendingSalvoQueue.splice(i, 1)[0];
+          const p = launchProjectile(item.cfg);
+          if (item.isLead) beginCameraFollow(p);
+        }
+      }
+
+      // Active projectiles (with 4-substep anti-tunneling check against live heightmap)
+      for (let i = activeProjectiles.length - 1; i >= 0; i--) {
+        const proj = activeProjectiles[i];
+        const prevT = proj.t;
+        const targetT = proj.t + dt;
+        const half = WORLD_SIZE * 0.5;
+        let hitGround = false;
+        let outOfBounds = false;
+        let curPos = new THREE.Vector3();
+
+        const substeps = 4;
+        for (let s = 1; s <= substeps; s++) {
+          const st = prevT + (dt * s) / substeps;
+          evalBallisticPos(proj.p0, proj.v0, proj.windAccel, st, curPos);
+          if (Math.abs(curPos.x) > half || Math.abs(curPos.z) > half) {
+            proj.t = st;
+            outOfBounds = true;
+            break;
+          }
+          if (st > 0.1 && curPos.y <= sampleHeight(curPos.x, curPos.z)) {
+            // Bisect for crisp crater landing coordinate
+            let lo = prevT + (dt * (s - 1)) / substeps;
+            let hi = st;
+            const mid = new THREE.Vector3();
+            for (let b = 0; b < 6; b++) {
+              const tm = 0.5 * (lo + hi);
+              evalBallisticPos(proj.p0, proj.v0, proj.windAccel, tm, mid);
+              if (mid.y <= sampleHeight(mid.x, mid.z)) hi = tm;
+              else lo = tm;
+            }
+            proj.t = hi;
+            evalBallisticPos(proj.p0, proj.v0, proj.windAccel, hi, curPos);
+            curPos.y = sampleHeight(curPos.x, curPos.z);
+            hitGround = true;
+            break;
+          }
+          proj.t = st;
+        }
+
+        const nextPos = evalBallisticPos(proj.p0, proj.v0, proj.windAccel, proj.t + 0.04);
+
+        // ADR-0001 launch masking for enemy projectiles
+        const visibleNow = !proj.isEnemy || proj.t >= proj.maskUntilT;
+        proj.mesh.visible = visibleNow;
+
+        if (visibleNow) {
+          proj.mesh.position.copy(curPos);
+          const dir = nextPos.sub(curPos).normalize();
+          proj.mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+          proj.trailPts.push(curPos.clone());
+          if (proj.trailPts.length > 60) proj.trailPts.shift();
+          proj.trailGeo.setFromPoints(proj.trailPts);
+        }
+
+        if (hitGround || outOfBounds || proj.t > 14.0) {
+          proj.done = true;
+          if (hitGround) {
+            resolveProjectileImpact(proj, curPos);
+          } else {
+            state.lastShotSummary = 'Shot flew off tabletop diorama!';
+            updateTelemetry();
+          }
+          scene.remove(proj.mesh);
+          const lineRef = proj.trailLine;
+          setTimeout(() => scene.remove(lineRef), 950);
+          activeProjectiles.splice(i, 1);
+        }
+      }
+
+      // Particles
+      for (let i = activeParticles.length - 1; i >= 0; i--) {
+        const pt = activeParticles[i];
+        pt.age += dt;
+        if (pt.age >= pt.maxAge) {
+          scene.remove(pt.mesh);
+          activeParticles.splice(i, 1);
+          continue;
+        }
+        pt.vel.y -= (pt.isFire ? 10 : 1.5) * dt;
+        pt.mesh.position.addScaledVector(pt.vel, dt);
+        const f = pt.age / pt.maxAge;
+        const s = pt.isFire ? (1 + f * 1.6) : (0.8 + f * 2.2);
+        pt.mesh.scale.setScalar(s);
+        pt.mesh.material.opacity = (1 - f) * (pt.isFire ? 0.95 : 0.65);
+      }
+
+      // Shockwaves
+      for (let i = activeShockwaves.length - 1; i >= 0; i--) {
+        const sw = activeShockwaves[i];
+        sw.age += dt;
+        if (sw.age >= sw.maxAge) {
+          scene.remove(sw.mesh);
+          activeShockwaves.splice(i, 1);
+          continue;
+        }
+        const f = sw.age / sw.maxAge;
+        sw.mesh.scale.setScalar(1 + f * sw.maxScale);
+        sw.mesh.material.opacity = (1 - f) * 0.85;
+      }
+
+      // Animated wind streaks
+      const windRad = THREE.MathUtils.degToRad(state.windDirDeg);
+      const wx = Math.sin(windRad) * state.windSpeed * 2.6;
+      const wz = -Math.cos(windRad) * state.windSpeed * 2.6;
+      windStreakGroup.visible = state.windSpeed > 0.2;
+      if (windStreakGroup.visible) {
+        for (const s of windStreaks) {
+          s.x += wx * s.speedMul * dt;
+          s.z += wz * s.speedMul * dt;
+          if (s.x > 115) s.x -= 230;
+          if (s.x < -115) s.x += 230;
+          if (s.z > 115) s.z -= 230;
+          if (s.z < -115) s.z += 230;
+          s.line.position.set(s.x, s.yOff, s.z);
+          s.line.rotation.y = -windRad;
+          s.line.scale.z = 0.5 + (state.windSpeed / 12) * 1.4;
+        }
+      }
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, clock.getDelta());
+      tickSimulation(dt);
+      updateCameraMachine(dt);
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Boot
+    resetBattlefield();
+    applyVariant(readInitialVariant(), false);
+    animate();
+  </script>
+</body>
+</html>
