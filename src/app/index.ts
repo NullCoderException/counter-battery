@@ -5,46 +5,18 @@
  * and `HudController`. Zero direct `three` imports and zero deep `src/sim/*` imports.
  */
 
-import type { DioramaRenderer, HudController } from '../contracts/client';
-import { DEFAULT_DIFFICULTY_PRESET } from '../contracts/sim';
-import { createDioramaRenderer } from '../render';
-import { createMatch } from '../sim';
-import { mountHud } from '../ui';
+import {
+  createAppCoordinator,
+  type AppShellHandle,
+  type BootstrapAppOptions,
+} from './coordinator';
 
-export interface AppShellHandle {
-  readonly renderer: DioramaRenderer;
-  readonly hud: HudController;
-  readonly defaultDifficulty: typeof DEFAULT_DIFFICULTY_PRESET;
-  dispose(): void;
-}
+export type { AppShellHandle, BootstrapAppOptions };
 
-export function bootstrapApp(_dioramaRoot: HTMLElement, hudRoot: HTMLElement): AppShellHandle {
-  // Reference public sim entry point so bundler & seam checks verify the live edge.
-  void createMatch;
-
-  const renderer = createDioramaRenderer();
-  const hud = mountHud(hudRoot, {
-    onSelectUnit: () => {},
-    onSetMode: () => {},
-    onChangeAim: () => {},
-    onSelectArcPreset: () => {},
-    onLoadLastShot: () => {},
-    onToggleGhostArc: () => {},
-    onFire: () => {},
-    onEndTurn: () => {},
-    onFocusBookmark: () => {},
-    onFocusIntel: () => {},
-    onNewMatch: () => {},
-    onToggleInspect: () => {},
-  });
-
-  return {
-    renderer,
-    hud,
-    defaultDifficulty: DEFAULT_DIFFICULTY_PRESET,
-    dispose(): void {
-      hud.dispose();
-      renderer.dispose();
-    },
-  };
+export function bootstrapApp(
+  dioramaRoot: HTMLElement,
+  hudRoot: HTMLElement,
+  options?: BootstrapAppOptions,
+): AppShellHandle {
+  return createAppCoordinator(dioramaRoot, hudRoot, options);
 }

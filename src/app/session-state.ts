@@ -1,0 +1,162 @@
+import type {
+  ClientSessionState,
+  HudState,
+  InteractionState,
+  PlaybackPhase,
+} from '../contracts/client';
+import {
+  BALLISTICS_CONFIG,
+  type AimPreviewResult,
+  type AimSolution,
+  type FactionView,
+} from '../contracts/sim';
+
+export const DEFAULT_WALKING_SKELETON_AIM: AimSolution = {
+  azimuthDeg: 180,
+  elevationDeg: 45,
+  powerPct: 45,
+};
+
+export function normalizeDraftAim(current: AimSolution, patch: Partial<AimSolution>): AimSolution {
+  const rawAz = patch.azimuthDeg ?? current.azimuthDeg;
+  const wrappedAz = ((rawAz % 360) + 360) % 360;
+  const rawEl = patch.elevationDeg ?? current.elevationDeg;
+  const clampedEl = Math.max(
+    BALLISTICS_CONFIG.minElevationDeg,
+    Math.min(BALLISTICS_CONFIG.maxElevationDeg, rawEl),
+  );
+  const rawPower = patch.powerPct ?? current.powerPct;
+  const clampedPower = Math.max(
+    BALLISTICS_CONFIG.minPowerPct,
+    Math.min(BALLISTICS_CONFIG.maxPowerPct, rawPower),
+  );
+
+  return {
+    azimuthDeg: Number.isFinite(wrappedAz) ? wrappedAz : current.azimuthDeg,
+    elevationDeg: Number.isFinite(clampedEl) ? clampedEl : current.elevationDeg,
+    powerPct: Number.isFinite(clampedPower) ? clampedPower : current.powerPct,
+  };
+}
+
+export function createInitialSessionState(
+  initialView: FactionView,
+  initialAim: AimSolution = DEFAULT_WALKING_SKELETON_AIM,
+): ClientSessionState {
+  const firstUnit = initialView.friendlyUnits.find((u) => !u.destroyed) ?? null;
+  return {
+    selectedUnitId: firstUnit ? firstUnit.id : null,
+    mode: 'aim',
+    draftAim: { ...initialAim },
+    arcPreset: 'standard',
+    lastShotByUnit: {},
+    showGhostArc: false,
+    cachedScootField: null,
+    hoveredScootPath: null,
+    hoveredTerrainPoint: null,
+    playbackPhase: 'idle',
+    confirmingHoldFire: false,
+    inspectingBattlefield: false,
+    hotkeyOverlayOpen: false,
+    matchStartOpen: false,
+    cameraYawRad: 0,
+  };
+}
+
+export function projectInteractionState(
+  session: ClientSessionState,
+  aimPreview: AimPreviewResult | null,
+): InteractionState {
+  const lastShot = session.selectedUnitId
+    ? session.lastShotByUnit[session.selectedUnitId] ?? null
+    : null;
+  return {
+    selectedUnitId: session.selectedUnitId,
+    mode: session.mode,
+    draftAim: session.draftAim,
+    arcPreset: session.arcPreset,
+    aimPreview,
+    showGhostArc: session.showGhostArc,
+    ghostArcPoints: lastShot ? lastShot.previewPoints : null,
+    scootField: session.cachedScootField,
+    hoveredScootPath: session.hoveredScootPath,
+    hoveredTerrainPoint: session.hoveredTerrainPoint,
+    playbackPhase: session.playbackPhase,
+    inspectingBattlefield: session.inspectingBattlefield,
+  };
+}
+
+function getStatusPillText(phase: PlaybackPhase): string | null {
+  switch (phase) {
+    case 'player_flight':
+      return 'Shell In Flight…';
+    case 'ai_turn':
+      return 'Enemy Turn';
+    case 'ai_incoming':
+      return 'Incoming Fire!';
+    case 'ai_held_fire':
+      return 'Enemy Battery Held Fire';
+    case 'idle':
+      return null;
+  }
+}
+
+export function projectHudState(
+  view: FactionView,
+  session: ClientSessionState,
+  aimPreview: AimPreviewResult | null,
+): HudState {
+  const selectedUnit =
+    view.friendlyUnits.find((u) => u.id === session.selectedUnitId && !u.destroyed) ?? null;
+  const canFire =
+    view.activeSide === 'player' &&
+    session.playbackPhase === 'idle' &&
+    selectedUnit !== null &&
+    !selectedUnit.fireActionSpent &&
+    selectedUnit.reloadCooldownTurns === 0 &&
+    (view.activatedUnitId === null || view.activatedUnitId === selectedUnit.id);
+
+  const hasUnusedFireAction =
+    view.activeSide === 'player' &&
+    view.friendlyUnits.some(
+      (u) =>
+        !u.destroyed &&
+        !u.fireActionSpent &&
+        u.reloadCooldownTurns === 0 &&
+        (view.activatedUnitId === null || view.activatedUnitId === u.id),
+    );
+
+  const lastShot = session.selectedUnitId
+    ? session.lastShotByUnit[session.selectedUnitId]?.aim ?? null
+    : null;
+
+  return {
+    turnNumber: view.turnNumber,
+    activeSide: view.activeSide,
+    playbackPhase: session.playbackPhase,
+    difficulty: view.difficulty,
+    wind: view.wind,
+    previousWind: view.previousWind,
+    cameraYawRad: session.cameraYawRad,
+    friendlyUnits: view.friendlyUnits,
+    opposingUnits: view.opposingUnits,
+    intel: view.intel,
+    selectedUnitId: session.selectedUnitId,
+    activatedUnitId: view.activatedUnitId,
+    mode: session.mode,
+    draftAim: session.draftAim,
+    arcPreset: session.arcPreset,
+    clipRisk: aimPreview ? aimPreview.clipRisk : null,
+    canFire,
+    canScoot: false,
+    hasUnusedFireAction,
+    confirmingHoldFire: session.confirmingHoldFire,
+    lastShotAim: lastShot,
+    showGhostArc: session.showGhostArc,
+    hoveredScootPath: session.hoveredScootPath,
+    hotkeyOverlayOpen: session.hotkeyOverlayOpen,
+    matchStartOpen: session.matchStartOpen,
+    matchOutcome: view.matchOutcome,
+    inspectingBattlefield: session.inspectingBattlefield,
+    statusPillText: getStatusPillText(session.playbackPhase),
+  };
+}
