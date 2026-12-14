@@ -1,0 +1,892 @@
+/**
+ * Simulation Contracts (ADR-0001, ADR-0002, ADR-0003)
+ *
+ * ZERO-DEPENDENCY MODULE: This file must import nothing.
+ *
+ * Coordinate & angle conventions (frozen for sim, render, and ui):
+ * - Right-handed world axes: +X East, +Y Up, -Z North (Player side), +Z South (AI side).
+ * - Compass azimuth (`azimuthDeg` in [0, 360)): clockwise from North (-Z) when viewed
+ *   from +Y: 0° = -Z, 90° = +X, 180° = +Z, 270° = -X.
+ *   Velocity basis:
+ *     vx = sin(az) * cos(el) * speed
+ *     vy = sin(el) * speed
+ *     vz = -cos(az) * cos(el) * speed
+ * - `cameraYawRad` in client contracts uses the exact same clockwise-from-North sign
+ *   convention: `Math.atan2(forward.x, -forward.z)`.
+ * - Heightmap triangulation parity: indexed 128x128 grid (129x129 vertices, row-major
+ *   `iz * 129 + ix`) matching Three.js `PlaneGeometry` rotated `-Math.PI / 2` around X,
+ *   with quad diagonal `b(0,1)-d(1,0)` (`u + v <= 1`).
+ */
+
+// ---------------------------------------------------------------------------
+// Core Geometry & JSON Primitives
+// ---------------------------------------------------------------------------
+
+/** Horizontal battlefield coordinate in meters (+X East, +Z South). */
+export interface Vec2 {
+  readonly x: number;
+  readonly z: number;
+}
+
+/** 3D right-handed world coordinate in meters (+X East, +Y Up, -Z North / +Z South). */
+export interface Vec3 {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+export type JsonPrimitive = string | number | boolean | null;
+export type JsonValue = JsonPrimitive | readonly JsonValue[] | { readonly [key: string]: JsonValue };
+export type JsonObject = { readonly [key: string]: JsonValue };
+
+/** Serializable 128-bit `sfc32` PRNG state (four unsigned 32-bit integers). */
+export type PrngState = readonly [number, number, number, number];
+
+// ---------------------------------------------------------------------------
+// Canonical Domain Identifiers & Enumerations (GLOSSARY.md)
+// ---------------------------------------------------------------------------
+
+export type FactionSide = 'player' | 'ai';
+
+export type UnitClass = 'howitzer' | 'mlrs';
+
+export type UnitId = string;
+export type IntelId = string;
+export type ProjectileId = string;
+
+/**
+ * Projectile ordnance taxonomy supporting distinct visual models (155mm Howitzer shell
+ * vs. MLRS rocket) and future post-v1 ammo types without breaking timeline consumers.
+ */
+export type OrdnanceType = 'howitzer_shell_155mm' | 'mlrs_rocket';
+
+export type DifficultyPreset = 'recruit' | 'standard' | 'veteran';
+
+export type BattlefieldArchetype =
+  | 'central_ridge_passes'
+  | 'twin_ridges_valley'
+  | 'rolling_highlands';
+
+/** Terrain layout mode; `'flat'` is reserved for the Phase 0.5 walking skeleton and test fixtures. */
+export type TerrainArchetype = BattlefieldArchetype | 'flat';
+
+/** Direct visual state of an opposing Unit under Fog of War (ADR-0001). */
+export type UnitVisibility = 'hidden' | 'destroyed';
+
+/** Progressive Counter-Battery Lock tightening tier (L1 100%, L2 65%, L3 40%). */
+export type CounterBatteryLockLevel = 1 | 2 | 3;
+
+/** Turn-age staleness tier of Battlefield Intel (Fresh: 0, Aging: 1-2, Stale: 3+). */
+export type IntelFreshness = 'fresh' | 'aging' | 'stale';
+
+/**
+ * Qualitative hit feedback band for confirmed damage against Hidden opposing Units (ADR-0001).
+ * Never exposes exact enemy damage numbers or remaining HP.
+ */
+export type QualitativeHitBand = 'direct' | 'heavy' | 'light';
+
+export const QUALITATIVE_HIT_BANDS = ['direct', 'heavy', 'light'] as const satisfies readonly QualitativeHitBand[];
+
+/** Battery Annihilation outcome from the human player's perspective. */
+export type MatchResultKind = 'victory' | 'defeat' | 'draw';
+
+/** Full set of typed rule-rejection codes returned by `MatchEngine.dispatch`. */
+export const COMMAND_REJECTION_CODES = [
+  'reloading',
+  'unit_pinned',
+  'activation_locked',
+  'fire_spent',
+  'insufficient_budget',
+  'unreachable_destination',
+  'out_of_bounds',
+  'unit_destroyed',
+  'invalid_aim',
+  'not_player_turn',
+  'match_over',
+] as const;
+
+export type CommandRejectionCode = (typeof COMMAND_REJECTION_CODES)[number];
+
+// ---------------------------------------------------------------------------
+// Frozen v1 Ruleset Constants & Centralized Tunable Baseline Tables
+// ---------------------------------------------------------------------------
+
+export const BATTLEFIELD_CONFIG = {
+  worldSizeMeters: 256,
+  halfWorldSizeMeters: 128,
+  gridCells: 128,
+  gridVertices: 129,
+  cellSizeMeters: 2.0,
+  borderMarginMeters: 8,
+  playableMinCoord: -120,
+  playableMaxCoord: 120,
+  playableSizeMeters: 240,
+  minElevationMeters: 0,
+  maxElevationMeters: 40,
+  bedrockFloorMeters: -12,
+  maxTraversableSlopeDeg: 32,
+  craterRoughThresholdMeters: 0.25,
+  craterRoughCostMultiplier: 1.75,
+  unitCollisionRadiusMeters: 2.5,
+  unitHitboxHeightMeters: 3.0,
+  singleCraterFlatGroundMaxSlopeDeg: 28,
+  compassConvention: {
+    northDeg: 0,
+    eastDeg: 90,
+    southDeg: 180,
+    westDeg: 270,
+    clockwiseFromNegZ: true,
+  },
+  triangulationSplit: 'u_plus_v_le_1',
+} as const;
+
+export const BALLISTICS_CONFIG = {
+  gravityMetersPerSecSq: 20,
+  fixedStepSec: 1 / 60,
+  minElevationDeg: 15,
+  maxElevationDeg: 80,
+  minPowerPct: 0,
+  maxPowerPct: 100,
+  /**
+   * ADR-0001 incoming projectile terminal descent visibility window:
+   * `visibleFromTime = Math.max(0, Math.max(0.8 * flightTime, impactTime - 0.9))`
+   */
+  terminalVisibilityFlightFraction: 0.8,
+  terminalVisibilityMaxLeadSec: 0.9,
+} as const;
+
+/** Centralized tunable wind baseline constants (Issue #20). */
+export const WIND_CONFIG = {
+  turn1MinSpeedMetersPerSecSq: 0.4,
+  turn1MaxSpeedMetersPerSecSq: 1.8,
+  maxTurnSpeedDeltaMetersPerSecSq: 0.35,
+  maxTurnHeadingDeltaDeg: 25,
+  minSpeedMetersPerSecSq: 0.0,
+  maxSpeedMetersPerSecSq: 2.5,
+} as const;
+
+export interface CraterSpec {
+  readonly bowlRadiusMeters: number;
+  /** Smooth outer rim radius multiplier (~1.35 * bowlRadiusMeters) keeping single-crater flat slope < 28°. */
+  readonly outerRadiusFactor: number;
+  readonly depthMeters: number;
+  readonly rimHeightMeters: number;
+}
+
+export interface SalvoDispersionSpec {
+  /** Symmetric per-rocket azimuth jitter bound in degrees (±azimuthDeg). */
+  readonly azimuthDeg: number;
+  /** Symmetric per-rocket elevation jitter bound in degrees (±elevationDeg). */
+  readonly elevationDeg: number;
+  /** Symmetric per-rocket muzzle-speed jitter percentage (±speedPct). */
+  readonly speedPct: number;
+}
+
+export interface OrdnanceSpec {
+  readonly ordnanceType: OrdnanceType;
+  readonly displayName: string;
+  readonly visualCategory: 'shell' | 'rocket';
+  readonly hasRocketTrail: boolean;
+}
+
+export const ORDNANCE_SPECS: Readonly<Record<OrdnanceType, OrdnanceSpec>> = {
+  howitzer_shell_155mm: {
+    ordnanceType: 'howitzer_shell_155mm',
+    displayName: '155mm HE Shell',
+    visualCategory: 'shell',
+    hasRocketTrail: false,
+  },
+  mlrs_rocket: {
+    ordnanceType: 'mlrs_rocket',
+    displayName: 'MLRS Rocket',
+    visualCategory: 'rocket',
+    hasRocketTrail: true,
+  },
+} as const;
+
+export interface UnitProfile {
+  readonly unitClass: UnitClass;
+  readonly displayName: string;
+  readonly ordnanceType: OrdnanceType;
+  readonly maxHp: number;
+  readonly movementBudgetMeters: number;
+  readonly scootClearanceDistanceMeters: number;
+  readonly reloadCooldownTurns: number;
+  readonly windSensitivity: number;
+  /** Linear powerPct [0, 100] maps to [minMuzzleSpeedMetersPerSec, maxMuzzleSpeedMetersPerSec]. */
+  readonly minMuzzleSpeedMetersPerSec: number;
+  readonly maxMuzzleSpeedMetersPerSec: number;
+  readonly salvoCount: number;
+  readonly salvoIntervalSec: number;
+  readonly dispersion: SalvoDispersionSpec;
+  readonly directHitDamage: number;
+  readonly directHitRadiusMeters: number;
+  readonly splashRadiusMeters: number;
+  readonly splashMaxDamage: number;
+  readonly splashMinDamage: number;
+  readonly crater: CraterSpec;
+}
+
+export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
+  howitzer: {
+    unitClass: 'howitzer',
+    displayName: 'Howitzer',
+    ordnanceType: 'howitzer_shell_155mm',
+    maxHp: 100,
+    movementBudgetMeters: 30,
+    scootClearanceDistanceMeters: 15,
+    reloadCooldownTurns: 0,
+    windSensitivity: 1.0,
+    minMuzzleSpeedMetersPerSec: 20,
+    maxMuzzleSpeedMetersPerSec: 82,
+    salvoCount: 1,
+    salvoIntervalSec: 0,
+    dispersion: {
+      azimuthDeg: 0,
+      elevationDeg: 0,
+      speedPct: 0,
+    },
+    directHitDamage: 60,
+    directHitRadiusMeters: 2.5,
+    splashRadiusMeters: 14,
+    splashMaxDamage: 40,
+    splashMinDamage: 5,
+    crater: {
+      bowlRadiusMeters: 7.0,
+      outerRadiusFactor: 1.35,
+      depthMeters: 2.0,
+      rimHeightMeters: 0.35,
+    },
+  },
+  mlrs: {
+    unitClass: 'mlrs',
+    displayName: 'MLRS',
+    ordnanceType: 'mlrs_rocket',
+    maxHp: 70,
+    movementBudgetMeters: 48,
+    scootClearanceDistanceMeters: 24,
+    reloadCooldownTurns: 1,
+    windSensitivity: 1.5,
+    minMuzzleSpeedMetersPerSec: 20,
+    maxMuzzleSpeedMetersPerSec: 72,
+    salvoCount: 6,
+    salvoIntervalSec: 0.2,
+    dispersion: {
+      azimuthDeg: 2.5,
+      elevationDeg: 1.5,
+      speedPct: 3,
+    },
+    directHitDamage: 28,
+    directHitRadiusMeters: 2.5,
+    splashRadiusMeters: 10,
+    splashMaxDamage: 20,
+    splashMinDamage: 4,
+    crater: {
+      bowlRadiusMeters: 4.5,
+      outerRadiusFactor: 1.35,
+      depthMeters: 1.1,
+      rimHeightMeters: 0.2,
+    },
+  },
+} as const;
+
+export const HIT_BAND_CONFIG = {
+  /** Splash damage >= 50% of weapon `splashMaxDamage` reports `'heavy'`; below reports `'light'`. */
+  heavySplashFractionOfMaxSplash: 0.5,
+} as const;
+
+/** Centralized tunable Counter-Battery Radar & Battlefield Intel constants (ADR-0002, Issue #20). */
+export const COUNTER_BATTERY_CONFIG = {
+  originZoneBaseRadiusMeters: {
+    howitzer: 36,
+    mlrs: 15,
+  },
+  lockLevelRadiusMultiplier: {
+    1: 1.0,
+    2: 0.65,
+    3: 0.4,
+  },
+  originZoneMinRadiusMeters: 6,
+  scootClearanceBudgetFraction: 0.5,
+  deploymentZoneRadiusMeters: 60,
+  deploymentZoneInteriorMarginMeters: 3,
+  intelFreshMaxAgeTurns: 0,
+  intelAgingMaxAgeTurns: 2,
+  impactContactExpiryTurns: 3,
+} as const;
+
+/** Procedural battlefield & spawn fairness invariants (Issue #20). */
+export const SPAWN_FAIRNESS_CONFIG = {
+  maxSteepPlayableCellFraction: 0.15,
+  maxBatteryMeanElevationDiffMeters: 8,
+  playableInsetMeters: 12,
+  spawnPadRadiusMeters: 8,
+  spawnPadMaxSlopeDeg: 24,
+  friendlyUnitMinSpacingMeters: 45,
+  friendlyUnitMaxSpacingMeters: 65,
+  opposingUnitMinSeparationMeters: 140,
+  mlrsMaxTargetRangeMeters: 200,
+  minScootAreaSqMeters: {
+    howitzer: 1200,
+    mlrs: 2400,
+  },
+  minLockResetEscapePoints: 2,
+  minLockResetEscapeAzimuthSeparationDeg: 60,
+  clearanceElevationMinDeg: 15,
+  clearanceElevationMaxDeg: 75,
+  clearanceMaxPowerPct: 95,
+  mlrsDeploymentZoneMinReachableFraction: 0.5,
+  muzzleForwardArcDeg: 45,
+  muzzleForwardClearanceMeters: 25,
+  maxSpawnAttemptsPerHeightmap: 20,
+  maxHeightmapRerolls: 8,
+} as const;
+
+/** Centralized tunable Fair AI Commander preset knobs (Issue #13, Issue #20, ADR-0001). */
+export interface AiDifficultyConfig {
+  readonly preset: DifficultyPreset;
+  readonly label: string;
+  /** Fraction of wind vector compensated in ballistic solve (0..1). */
+  readonly windCompensationFactor: number;
+  /** Effective ground spread radius in meters around the chosen aim point. */
+  readonly aimGroundSpreadMeters: number;
+  /** Probability MLRS performs a post-fire Scoot past its 50% clearance threshold when mobile. */
+  readonly mlrsPostFireScootProbability: number;
+  /** Probability Howitzer clears its 50% lock-reset threshold on exposed shots below its forced lock tier. */
+  readonly howitzerPostFireScootOnExposedProbability: number;
+  /** Minimum Counter-Battery Lock level at which Howitzer always attempts post-fire Scoot if mobile. */
+  readonly howitzerMinLockLevelToForceScoot: CounterBatteryLockLevel;
+  /** Whether the AI actively avoids straight-line scoot tracks. */
+  readonly avoidPredictableTracks: boolean;
+  /** Whether post-fire Scoot actively maximizes inter-Unit separation to avoid double-Splash. */
+  readonly maximizeInterUnitSeparation: boolean;
+  /** Maximum number of probed empty spots remembered (`null` = full match memory; never stores superseded Origin Zones). */
+  readonly maxRememberedEmptyProbes: number | null;
+  /** Bias zone sampling toward plausible traversable, non-Crater ground. */
+  readonly plausibleTerrainSampling: boolean;
+  /** Match MLRS vs. Howitzer Activation to target width, range, and certainty. */
+  readonly roleMatchedWeaponSelection: boolean;
+  /** Boost Impact Contact confidence when player's intervening turn produced a Fresh Origin Zone elsewhere. */
+  readonly crossTurnActivationDeduction: boolean;
+  /** Pre-fire commander beat duration in seconds before masked incoming descent (~0.6-1.0 s). */
+  readonly preFireBeatSec: number;
+  /** Held-fire status beat duration in seconds on AI Scoot-Only turns (~1.0-1.5 s). */
+  readonly heldFireBeatSec: number;
+}
+
+export const DEFAULT_DIFFICULTY_PRESET: DifficultyPreset = 'standard';
+
+export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficultyConfig>> = {
+  recruit: {
+    preset: 'recruit',
+    label: 'Recruit',
+    windCompensationFactor: 0.6,
+    aimGroundSpreadMeters: 14,
+    mlrsPostFireScootProbability: 0.5,
+    howitzerPostFireScootOnExposedProbability: 0,
+    howitzerMinLockLevelToForceScoot: 3,
+    avoidPredictableTracks: false,
+    maximizeInterUnitSeparation: false,
+    maxRememberedEmptyProbes: 2,
+    plausibleTerrainSampling: false,
+    roleMatchedWeaponSelection: false,
+    crossTurnActivationDeduction: false,
+    preFireBeatSec: 0.8,
+    heldFireBeatSec: 1.25,
+  },
+  standard: {
+    preset: 'standard',
+    label: 'Standard',
+    windCompensationFactor: 0.85,
+    aimGroundSpreadMeters: 6,
+    mlrsPostFireScootProbability: 1.0,
+    howitzerPostFireScootOnExposedProbability: 0.6,
+    howitzerMinLockLevelToForceScoot: 2,
+    avoidPredictableTracks: false,
+    maximizeInterUnitSeparation: true,
+    maxRememberedEmptyProbes: 8,
+    plausibleTerrainSampling: true,
+    roleMatchedWeaponSelection: true,
+    crossTurnActivationDeduction: true,
+    preFireBeatSec: 0.8,
+    heldFireBeatSec: 1.25,
+  },
+  veteran: {
+    preset: 'veteran',
+    label: 'Veteran',
+    windCompensationFactor: 0.98,
+    aimGroundSpreadMeters: 2.5,
+    mlrsPostFireScootProbability: 1.0,
+    howitzerPostFireScootOnExposedProbability: 1.0,
+    howitzerMinLockLevelToForceScoot: 1,
+    avoidPredictableTracks: true,
+    maximizeInterUnitSeparation: true,
+    maxRememberedEmptyProbes: null,
+    plausibleTerrainSampling: true,
+    roleMatchedWeaponSelection: true,
+    crossTurnActivationDeduction: true,
+    preFireBeatSec: 0.8,
+    heldFireBeatSec: 1.25,
+  },
+} as const;
+
+// ---------------------------------------------------------------------------
+// Aiming, Wind, Terrain & Faction View Projections (ADR-0001, ADR-0002)
+// ---------------------------------------------------------------------------
+
+export interface AimSolution {
+  /** Compass azimuth in degrees [0, 360), clockwise from North (-Z): 0° = -Z, 90° = +X. */
+  readonly azimuthDeg: number;
+  /** World-horizontal firing elevation in degrees [15, 80]. */
+  readonly elevationDeg: number;
+  /** Linear muzzle-speed percentage in [0, 100]. */
+  readonly powerPct: number;
+}
+
+export interface WindVector {
+  /** Acceleration in m/s² along +X (East). */
+  readonly x: number;
+  /** Acceleration in m/s² along +Z (South). */
+  readonly z: number;
+  /** Magnitude in m/s² clamped to [0.0, 2.5]. */
+  readonly speed: number;
+  /** Compass heading the wind blows toward in degrees [0, 360), 0° = -Z, 90° = +X. */
+  readonly headingDeg: number;
+}
+
+export interface TerrainView {
+  readonly worldSizeMeters: number;
+  readonly gridCells: number;
+  readonly gridVertices: number;
+  readonly cellSizeMeters: number;
+  readonly playableMinCoord: number;
+  readonly playableMaxCoord: number;
+  /** Immutable baseline 129x129 heightmap (row-major `iz * gridVertices + ix`). */
+  readonly initialHeights: Float32Array;
+  /** Current deformed 129x129 heightmap (row-major `iz * gridVertices + ix`). */
+  readonly heights: Float32Array;
+}
+
+export interface FriendlyUnitView {
+  readonly id: UnitId;
+  readonly side: FactionSide;
+  readonly unitClass: UnitClass;
+  readonly position: Vec3;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly destroyed: boolean;
+  readonly movementBudgetMeters: number;
+  readonly remainingBudgetMeters: number;
+  readonly reloadCooldownTurns: number;
+  readonly isPinned: boolean;
+  readonly fireActionSpent: boolean;
+  readonly counterBatteryLockLevel: CounterBatteryLockLevel;
+  /** Own true firing coordinate from this Unit's last Fire Action (never opponent's offset Origin Zone, ADR-0002). */
+  readonly lastFiredPosition: Vec2 | null;
+  /** Friendly Lock Reset scoot-clearance radius (15m Howitzer / 24m MLRS). */
+  readonly scootClearanceRadiusMeters: number;
+  /** True when the Unit has scooted >= 50% of its Movement Budget away from `lastFiredPosition`. */
+  readonly lockResetCleared: boolean;
+}
+
+/**
+ * Opposing Unit roster summary visible under Fog of War (ADR-0001).
+ * Intentionally excludes position, HP, Movement Budget, and Reload Cooldown.
+ */
+export interface OpposingUnitSummary {
+  readonly id: UnitId;
+  readonly unitClass: UnitClass;
+  readonly visibility: UnitVisibility;
+}
+
+/** Permanently visible charred wreck at 0 HP on the diorama. */
+export interface DestroyedWreckView {
+  readonly id: UnitId;
+  readonly side: FactionSide;
+  readonly unitClass: UnitClass;
+  readonly position: Vec3;
+  readonly destroyedOnTurn: number;
+}
+
+export interface DeploymentZoneIntel {
+  readonly id: IntelId;
+  readonly center: Vec2;
+  readonly radiusMeters: number;
+  readonly createdOnTurn: number;
+}
+
+export interface OriginZoneIntel {
+  readonly id: IntelId;
+  readonly sourceUnitId: UnitId;
+  readonly unitClass: UnitClass;
+  readonly center: Vec2;
+  readonly radiusMeters: number;
+  readonly lockLevel: CounterBatteryLockLevel;
+  readonly ageTurns: number;
+  readonly freshness: IntelFreshness;
+  readonly createdOnTurn: number;
+}
+
+export interface ImpactContactIntel {
+  readonly id: IntelId;
+  /** Static blast/impact coordinate — never snapped to a hidden Unit hull (ADR-0001). */
+  readonly position: Vec3;
+  readonly hitBand: QualitativeHitBand;
+  readonly ageTurns: number;
+  readonly freshness: IntelFreshness;
+  readonly createdOnTurn: number;
+}
+
+export interface BattlefieldIntelView {
+  readonly deploymentZone: DeploymentZoneIntel | null;
+  readonly originZones: readonly OriginZoneIntel[];
+  readonly impactContacts: readonly ImpactContactIntel[];
+}
+
+export interface SurvivingUnitSummary {
+  readonly id: UnitId;
+  readonly unitClass: UnitClass;
+  readonly hp: number;
+  readonly maxHp: number;
+}
+
+export interface MatchSummaryStats {
+  readonly turnsElapsed: number;
+  readonly playerShotsFired: number;
+  readonly playerHits: number;
+  readonly aiShotsFired: number;
+  readonly aiHits: number;
+  readonly cratersCarved: number;
+  readonly survivingPlayerUnits: readonly SurvivingUnitSummary[];
+  readonly seed: number;
+}
+
+export interface MatchOutcome {
+  readonly result: MatchResultKind;
+  readonly stats: MatchSummaryStats;
+}
+
+/**
+ * Symmetric, filtered battlefield snapshot consumed identically by the human player
+ * and the Fair AI commander (ADR-0001).
+ */
+export interface FactionView {
+  readonly viewerSide: FactionSide;
+  readonly turnNumber: number;
+  readonly activeSide: FactionSide;
+  readonly activatedUnitId: UnitId | null;
+  readonly difficulty: DifficultyPreset;
+  readonly archetype: TerrainArchetype;
+  readonly seed: number;
+  readonly wind: WindVector;
+  readonly previousWind: WindVector | null;
+  readonly terrain: TerrainView;
+  readonly friendlyUnits: readonly FriendlyUnitView[];
+  readonly opposingUnits: readonly OpposingUnitSummary[];
+  readonly destroyedWrecks: readonly DestroyedWreckView[];
+  readonly intel: BattlefieldIntelView;
+  readonly matchOutcome: MatchOutcome | null;
+}
+
+// ---------------------------------------------------------------------------
+// Commands & Dispatch Results
+// ---------------------------------------------------------------------------
+
+/** Authoritative 3-variant command union accepted by `MatchEngine.dispatch`. */
+export type PlayerCommand =
+  | {
+      readonly type: 'move';
+      readonly unitId: UnitId;
+      /** Authoritative target coordinate; simulation computes the canonical Dijkstra waypoints. */
+      readonly destination: Vec2;
+    }
+  | {
+      readonly type: 'fire';
+      readonly unitId: UnitId;
+      readonly aim: AimSolution;
+    }
+  | {
+      readonly type: 'end_turn';
+    };
+
+export type DispatchResult =
+  | {
+      readonly ok: true;
+      readonly timeline: ResolutionTimeline;
+      readonly view: FactionView;
+    }
+  | {
+      readonly ok: false;
+      readonly code: CommandRejectionCode;
+      readonly message: string;
+    };
+
+// ---------------------------------------------------------------------------
+// Synchronous Resolution Timeline & CraterPatch Diffs (ADR-0001, ADR-0003)
+// ---------------------------------------------------------------------------
+
+/** Inclusive heightmap vertex index bounds matching Three.js buffer dirty updates. */
+export interface DirtyRect {
+  readonly minIx: number;
+  readonly maxIx: number;
+  readonly minIz: number;
+  readonly maxIz: number;
+}
+
+export interface CraterPatch {
+  readonly dirtyRect: DirtyRect;
+  /** Row-major subarray of post-impact vertex heights for `[minIz..maxIz] x [minIx..maxIx]`. */
+  readonly heights: Float32Array;
+  readonly center: Vec3;
+  readonly bowlRadiusMeters: number;
+}
+
+/** Exact integer HP delta emitted ONLY for viewer-side friendly Units (never hidden opposing Units). */
+export interface FriendlyDamageReport {
+  readonly unitId: UnitId;
+  readonly damage: number;
+  readonly remainingHp: number;
+  readonly directHit: boolean;
+}
+
+export interface TurnBeatEvent {
+  readonly type: 'turn_beat';
+  readonly timeSec: number;
+  readonly durationSec: number;
+  readonly side: FactionSide;
+}
+
+export interface UnitMovedEvent {
+  readonly type: 'unit_moved';
+  readonly timeSec: number;
+  readonly durationSec: number;
+  readonly side: FactionSide;
+  readonly unitId: UnitId;
+  readonly waypoints: readonly Vec3[];
+  readonly costMeters: number;
+  readonly remainingBudgetMeters: number;
+  readonly lockResetCleared: boolean;
+}
+
+/** Friendly projectile launch with full ballistic origin and initial velocity. */
+export interface VisibleProjectileLaunchedEvent {
+  readonly type: 'projectile_launched';
+  readonly visibility: 'visible';
+  readonly timeSec: number;
+  readonly projectileId: ProjectileId;
+  readonly shooterSide: FactionSide;
+  readonly unitId: UnitId;
+  readonly unitClass: UnitClass;
+  readonly ordnanceType: OrdnanceType;
+  readonly origin: Vec3;
+  readonly initialVelocity: Vec3;
+  readonly windAccel: Vec2;
+  readonly launchTimeSec: number;
+  readonly impactTimeSec: number;
+  readonly outOfBounds: boolean;
+}
+
+/**
+ * ADR-0001 terminal-masked incoming opposing projectile.
+ * Omits hidden launch origin, shooter Unit ID, and muzzle flash; exposes only the
+ * final terminal descent window starting at `visibleFromTimeSec`.
+ */
+export interface MaskedProjectileLaunchedEvent {
+  readonly type: 'projectile_launched';
+  readonly visibility: 'masked_incoming';
+  readonly timeSec: number;
+  readonly projectileId: ProjectileId;
+  readonly shooterSide: FactionSide;
+  readonly unitClass: UnitClass;
+  readonly ordnanceType: OrdnanceType;
+  readonly entryPosition: Vec3;
+  readonly entryVelocity: Vec3;
+  readonly windAccel: Vec2;
+  readonly visibleFromTimeSec: number;
+  readonly impactTimeSec: number;
+  readonly outOfBounds: boolean;
+}
+
+export type ProjectileLaunchedEvent =
+  | VisibleProjectileLaunchedEvent
+  | MaskedProjectileLaunchedEvent;
+
+export interface ProjectileImpactedEvent {
+  readonly type: 'projectile_impacted';
+  readonly timeSec: number;
+  readonly projectileId: ProjectileId;
+  readonly shooterSide: FactionSide;
+  readonly ordnanceType: OrdnanceType;
+  readonly position: Vec3;
+  readonly outOfBounds: boolean;
+  readonly craterPatch: CraterPatch | null;
+  /** Exact HP deltas reported exclusively for viewer-side friendly Units. */
+  readonly friendlyDamage: readonly FriendlyDamageReport[];
+}
+
+export interface ImpactContactPlottedEvent {
+  readonly type: 'impact_contact_plotted';
+  readonly timeSec: number;
+  readonly intel: ImpactContactIntel;
+}
+
+export interface UnitDestroyedEvent {
+  readonly type: 'unit_destroyed';
+  readonly timeSec: number;
+  readonly wreck: DestroyedWreckView;
+  readonly clearedImpactContactIds: readonly IntelId[];
+  readonly clearedOriginZoneId: IntelId | null;
+}
+
+export interface OriginZonePlottedEvent {
+  readonly type: 'origin_zone_plotted';
+  readonly timeSec: number;
+  readonly intel: OriginZoneIntel;
+  readonly replacedOriginZoneId: IntelId | null;
+}
+
+export interface DeploymentZoneClearedEvent {
+  readonly type: 'deployment_zone_cleared';
+  readonly timeSec: number;
+  readonly deploymentZoneId: IntelId;
+}
+
+export interface AiHeldFireEvent {
+  readonly type: 'ai_held_fire';
+  readonly timeSec: number;
+  readonly durationSec: number;
+}
+
+export interface TurnEndedEvent {
+  readonly type: 'turn_ended';
+  readonly timeSec: number;
+  readonly endedSide: FactionSide;
+  readonly nextSide: FactionSide;
+  readonly nextTurnNumber: number;
+  readonly nextWind: WindVector;
+}
+
+export interface MatchEndedEvent {
+  readonly type: 'match_ended';
+  readonly timeSec: number;
+  readonly outcome: MatchOutcome;
+}
+
+export type TimelineEvent =
+  | TurnBeatEvent
+  | UnitMovedEvent
+  | ProjectileLaunchedEvent
+  | ProjectileImpactedEvent
+  | ImpactContactPlottedEvent
+  | UnitDestroyedEvent
+  | OriginZonePlottedEvent
+  | DeploymentZoneClearedEvent
+  | AiHeldFireEvent
+  | TurnEndedEvent
+  | MatchEndedEvent;
+
+export interface ResolutionTimeline {
+  readonly viewerSide: FactionSide;
+  readonly durationSec: number;
+  readonly events: readonly TimelineEvent[];
+}
+
+// ---------------------------------------------------------------------------
+// Encapsulated MatchEngine & Pure FactionView Query Seams (ADR-0003)
+// ---------------------------------------------------------------------------
+
+export interface MatchConfig {
+  readonly seed: number | string;
+  readonly difficulty?: DifficultyPreset;
+  readonly archetype?: BattlefieldArchetype;
+  /** Optional flat terrain override used by the Phase 0.5 walking skeleton and deterministic test fixtures. */
+  readonly flatTerrain?: boolean;
+}
+
+export interface MatchSnapshot {
+  readonly version: 1;
+  readonly seed: number;
+  readonly difficulty: DifficultyPreset;
+  readonly archetype: TerrainArchetype;
+  readonly prngState: PrngState;
+  readonly state: JsonObject;
+}
+
+export interface AiTurnResult {
+  readonly timeline: ResolutionTimeline;
+  readonly view: FactionView;
+}
+
+/** Single encapsulated simulation engine port exposed by `src/sim/index.ts`. */
+export interface MatchEngine {
+  getFactionView(side: FactionSide): FactionView;
+  dispatch(command: PlayerCommand): DispatchResult;
+  stepAiTurn(): AiTurnResult;
+  exportSnapshot(): MatchSnapshot;
+  isMatchOver(): MatchOutcome | null;
+}
+
+export type ClipRiskReason = 'none' | 'terrain_clip' | 'friendly_splash' | 'both';
+
+export interface ClipRiskInfo {
+  readonly hasRisk: boolean;
+  readonly reason: ClipRiskReason;
+  readonly terrainClip: boolean;
+  readonly friendlySplash: boolean;
+  readonly clipPoint: Vec3 | null;
+}
+
+export interface AimPreviewResult {
+  readonly points: readonly Vec3[];
+  readonly landingPoint: Vec3 | null;
+  readonly outOfBounds: boolean;
+  readonly clipRisk: ClipRiskInfo;
+  /** Ground dispersion footprint radius for MLRS Salvo preview; null for Howitzer. */
+  readonly salvoDispersionRadiusMeters: number | null;
+}
+
+export interface SolveAimResult {
+  readonly azimuthDeg: number;
+  readonly powerPct: number;
+  readonly reachable: boolean;
+}
+
+export interface SteepEdge {
+  readonly a: Vec2;
+  readonly b: Vec2;
+}
+
+export interface ScootField {
+  readonly unitId: UnitId;
+  readonly origin: Vec2;
+  readonly gridCells: number;
+  readonly cellSizeMeters: number;
+  readonly remainingBudgetMeters: number;
+  readonly costGrid: Float32Array;
+  readonly roughMask: Uint8Array;
+  readonly steepEdges: readonly SteepEdge[];
+  readonly perimeterPolylines: readonly (readonly Vec2[])[];
+  readonly isPinned: boolean;
+  readonly lastFiredPosition: Vec2 | null;
+  readonly scootClearanceRadiusMeters: number;
+}
+
+export interface ScootPathSample {
+  readonly valid: boolean;
+  readonly waypoints: readonly Vec3[];
+  readonly costMeters: number;
+  readonly remainingBudgetMeters: number;
+  readonly clearsScootLock: boolean;
+}
+
+export type CreateMatchFn = (config: MatchConfig) => MatchEngine;
+export type RestoreMatchFn = (snapshot: MatchSnapshot) => MatchEngine;
+export type PreviewAimFn = (view: FactionView, unitId: UnitId, aim: AimSolution) => AimPreviewResult;
+export type SolveAimForTargetFn = (
+  view: FactionView,
+  unitId: UnitId,
+  targetWorldPos: Vec3,
+  elevationDeg: number,
+) => SolveAimResult;
+export type ComputeScootFieldFn = (view: FactionView, unitId: UnitId) => ScootField;
+export type SampleScootPathFn = (field: ScootField, destination: Vec2) => ScootPathSample;
