@@ -1,5 +1,6 @@
 import {
   type CounterBatteryLockLevel,
+  type DeploymentZoneIntel,
   type DifficultyPreset,
   type FactionSide,
   type JsonObject,
@@ -43,6 +44,10 @@ export interface InternalMatchState {
   readonly initialHeights: Float32Array;
   readonly heights: Float32Array;
   readonly units: InternalUnit[];
+  readonly deploymentZones: {
+    player: DeploymentZoneIntel | null;
+    ai: DeploymentZoneIntel | null;
+  };
   playerShotsFired: number;
   playerHits: number;
   aiShotsFired: number;
@@ -148,6 +153,30 @@ function readUnits(value: JsonValue | undefined): InternalUnit[] {
   });
 }
 
+function serializeDeploymentZone(zone: DeploymentZoneIntel | null): JsonObject | null {
+  if (!zone) return null;
+  return {
+    id: zone.id,
+    center: { x: zone.center.x, z: zone.center.z },
+    radiusMeters: zone.radiusMeters,
+    createdOnTurn: zone.createdOnTurn,
+  };
+}
+
+function readDeploymentZone(value: JsonValue | undefined): DeploymentZoneIntel | null {
+  if (!isJsonObject(value)) return null;
+  if (!isJsonObject(value.center)) return null;
+  return {
+    id: String(value.id),
+    center: {
+      x: Number(value.center.x),
+      z: Number(value.center.z),
+    },
+    radiusMeters: Number(value.radiusMeters),
+    createdOnTurn: Number(value.createdOnTurn),
+  };
+}
+
 export function serializeMatchState(state: InternalMatchState): MatchSnapshot {
   return {
     version: 1,
@@ -164,6 +193,10 @@ export function serializeMatchState(state: InternalMatchState): MatchSnapshot {
       initialHeights: Array.from(state.initialHeights),
       heights: Array.from(state.heights),
       units: state.units.map(serializeUnit),
+      deploymentZones: {
+        player: serializeDeploymentZone(state.deploymentZones.player),
+        ai: serializeDeploymentZone(state.deploymentZones.ai),
+      },
       playerShotsFired: state.playerShotsFired,
       playerHits: state.playerHits,
       aiShotsFired: state.aiShotsFired,
@@ -181,6 +214,7 @@ export function deserializeMatchState(snapshot: MatchSnapshot): InternalMatchSta
   const heights = readNumberArray(raw.heights, expectedVertices);
   const units = readUnits(raw.units);
   const previousWind = raw.previousWind ? readWind(raw.previousWind) : null;
+  const rawZones = isJsonObject(raw.deploymentZones) ? raw.deploymentZones : null;
 
   return {
     seed: snapshot.seed,
@@ -195,6 +229,10 @@ export function deserializeMatchState(snapshot: MatchSnapshot): InternalMatchSta
     initialHeights,
     heights,
     units,
+    deploymentZones: {
+      player: rawZones ? readDeploymentZone(rawZones.player) : null,
+      ai: rawZones ? readDeploymentZone(rawZones.ai) : null,
+    },
     playerShotsFired: typeof raw.playerShotsFired === 'number' ? raw.playerShotsFired : 0,
     playerHits: typeof raw.playerHits === 'number' ? raw.playerHits : 0,
     aiShotsFired: typeof raw.aiShotsFired === 'number' ? raw.aiShotsFired : 0,

@@ -15,6 +15,10 @@ import type {
 } from '../contracts/sim';
 import { createCameraRig, type CameraRigHandle } from './camera-rig';
 import {
+  createDeploymentZoneOverlay,
+  type DeploymentZoneOverlayHandle,
+} from './deployment-zone-overlay';
+import {
   createAimPreviewVisual,
   createHowitzerShellMesh,
   createImpactFlashVisual,
@@ -32,12 +36,15 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let webglRenderer: THREE.WebGLRenderer | null = null;
   let cameraRig: CameraRigHandle | null = null;
   let terrainMesh: TerrainMeshHandle | null = null;
+  let deploymentZoneOverlay: DeploymentZoneOverlayHandle | null = null;
   let shellVisual: HowitzerShellHandle | null = null;
   let aimPreviewVisual: AimPreviewVisualHandle | null = null;
   let impactFlash: ImpactFlashHandle | null = null;
   let timelinePlayer: TimelinePlayer | null = null;
   const unitMeshes = new Map<string, UnitMeshHandle>();
   const wreckMeshes = new Map<string, WreckMeshHandle>();
+  const raycaster = new THREE.Raycaster();
+  const pointerNdc = new THREE.Vector2();
   let liveTerrain: TerrainView | null = null;
   let liveHeights: Float32Array | null = null;
   let cleanupPointerPicking: (() => void) | null = null;
@@ -63,6 +70,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
 
       timelinePlayer?.tick(dtSec);
       impactFlash?.tick(dtSec);
+      cameraRig?.tick(dtSec);
       for (const wreck of wreckMeshes.values()) {
         wreck.tick(dtSec);
       }
@@ -206,15 +214,34 @@ export function buildDioramaRenderer(): DioramaRenderer {
       sunLight.shadow.bias = -0.0005;
       scene.add(sunLight);
 
+      terrainMesh = createTerrainMesh(initialView.terrain);
+      scene.add(terrainMesh.group);
+
+      deploymentZoneOverlay = createDeploymentZoneOverlay();
+      scene.add(deploymentZoneOverlay.group);
+
       cameraRig = createCameraRig(
         webglRenderer.domElement,
         width,
         height,
         callbacks.onCameraYawChange,
+        {
+          isOffDiorama: (clientX, clientY) => {
+            if (!webglRenderer || !cameraRig || !terrainMesh) return false;
+            const rect = webglRenderer.domElement.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return false;
+            pointerNdc.set(
+              ((clientX - rect.left) / rect.width) * 2 - 1,
+              -((clientY - rect.top) / rect.height) * 2 + 1,
+            );
+            raycaster.setFromCamera(pointerNdc, cameraRig.camera);
+            return raycaster.intersectObject(terrainMesh.mesh, false).length === 0;
+          },
+        },
       );
-
-      terrainMesh = createTerrainMesh(initialView.terrain);
-      scene.add(terrainMesh.group);
+      cameraRig.syncFromView(initialView);
+      terrainMesh.setDeploymentZone(initialView.intel.deploymentZone);
+      deploymentZoneOverlay.sync(initialView.intel.deploymentZone, initialView.terrain);
 
       shellVisual = createHowitzerShellMesh();
       scene.add(shellVisual.group);
@@ -242,8 +269,6 @@ export function buildDioramaRenderer(): DioramaRenderer {
       syncWreckMeshes(initialView);
 
       // 3D hull click raycasting for friendly Unit preview switching
-      const raycaster = new THREE.Raycaster();
-      const pointerNdc = new THREE.Vector2();
       let downX = 0;
       let downY = 0;
       let trackingLeftClick = false;
@@ -307,6 +332,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
     syncView(view: FactionView, interactionState: InteractionState): void {
       cloneTerrainSnapshot(view.terrain);
       terrainMesh?.syncFromTerrainView(view.terrain);
+      terrainMesh?.setDeploymentZone(view.intel.deploymentZone);
+      deploymentZoneOverlay?.sync(view.intel.deploymentZone, view.terrain);
+      cameraRig?.syncFromView(view);
       syncUnitMeshes(view, interactionState);
       syncWreckMeshes(view);
       const showPreview =
@@ -329,7 +357,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
     },
 
     cancelCinematic(): void {
-      // Phase 1 cinematic camera override hook.
+      cameraRig?.cancelTransition();
     },
 
     dispose(): void {
@@ -361,6 +389,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
 
       terrainMesh?.dispose();
       terrainMesh = null;
+      deploymentZoneOverlay?.dispose();
+      deploymentZoneOverlay = null;
       shellVisual?.dispose();
       shellVisual = null;
       aimPreviewVisual?.dispose();

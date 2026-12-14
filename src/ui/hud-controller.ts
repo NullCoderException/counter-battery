@@ -1,5 +1,6 @@
 import type { HudController, HudHandlers, HudState, HudToast } from '../contracts/client';
 import { createBatteryCards } from './battery-cards';
+import { createBookmarkStrip } from './bookmark-strip';
 import { createFireControlDock } from './fire-control-dock';
 import { createMatchEndModal } from './match-end-modal';
 import { createStatusBanner } from './status-banner';
@@ -16,7 +17,8 @@ export function createHudController(
   topRow.className = 'cb-hud-top';
 
   const statusBanner = createStatusBanner();
-  topRow.appendChild(statusBanner.bannerEl);
+  const bookmarkStrip = createBookmarkStrip(handlers);
+  topRow.append(statusBanner.bannerEl, bookmarkStrip.element);
 
   const bottomRow = document.createElement('div');
   bottomRow.className = 'cb-hud-bottom';
@@ -51,6 +53,7 @@ export function createHudController(
     dispose(): void {
       statusBanner.dispose();
       batteryCards.dispose();
+      bookmarkStrip.dispose();
       fireDock.dispose();
       matchEndModal.dispose();
       root.remove();

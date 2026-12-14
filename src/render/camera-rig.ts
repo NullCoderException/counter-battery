@@ -1,31 +1,114 @@
 import * as THREE from 'three';
-import type { CameraFocusTarget } from '../contracts/client';
+import type { CameraFocusTarget, SectorBookmark } from '../contracts/client';
+import type { FactionView } from '../contracts/sim';
+
+export interface CameraBookmarkPose {
+  readonly target: THREE.Vector3;
+  readonly radius: number;
+  readonly theta: number;
+  readonly phi: number;
+}
+
+export interface CameraRigOptions {
+  readonly isOffDiorama?: (clientX: number, clientY: number) => boolean;
+}
 
 export interface CameraRigHandle {
   readonly camera: THREE.PerspectiveCamera;
+  syncFromView(view: FactionView): void;
   focus(target: CameraFocusTarget): void;
+  tick(dtSec: number): void;
+  cancelTransition(): void;
   resize(width: number, height: number): void;
   dispose(): void;
 }
 
 const FORWARD_SCRATCH = new THREE.Vector3();
+const DAMPING_RATE = 7.5;
+const MIN_RADIUS = 62;
+const MAX_RADIUS = 360;
+const MIN_PHI = 0.26;
+const MAX_PHI = 1.38;
+
+/**
+ * Default Whole-Valley diorama framing: positioned on Player's `-Z` side looking
+ * across the central ridge/valley toward the AI `+Z` sector at a 3/4 tabletop angle.
+ */
+const DEFAULT_VALLEY_THETA = Math.PI - 0.32;
+const DEFAULT_VALLEY_PHI = 0.88;
+const DEFAULT_VALLEY_RADIUS = 285;
+
+function wrapAngleDelta(delta: number): number {
+  let d = (delta + Math.PI) % (Math.PI * 2);
+  if (d < 0) d += Math.PI * 2;
+  return d - Math.PI;
+}
+
+function computeMeanTerrainY(heights: Float32Array): number {
+  if (heights.length === 0) return 0;
+  let sum = 0;
+  const step = 17;
+  let count = 0;
+  for (let i = 0; i < heights.length; i += step) {
+    sum += heights[i] ?? 0;
+    count += 1;
+  }
+  return count > 0 ? sum / count : 0;
+}
 
 export function createCameraRig(
   domElement: HTMLElement,
   width: number,
   height: number,
   onYawChange: (yawRad: number) => void,
+  options: CameraRigOptions = {},
 ): CameraRigHandle {
-  const camera = new THREE.PerspectiveCamera(45, Math.max(1, width) / Math.max(1, height), 0.5, 900);
+  const camera = new THREE.PerspectiveCamera(
+    45,
+    Math.max(1, width) / Math.max(1, height),
+    0.5,
+    1100,
+  );
 
-  const target = new THREE.Vector3(0, 0, -25);
-  let radius = 190;
-  let theta = 0.62; // Orbit angle around Y
-  let phi = 0.92; // Polar angle from +Y
+  // Current interpolated state
+  const target = new THREE.Vector3(0, 10, 0);
+  let radius = DEFAULT_VALLEY_RADIUS;
+  let theta = DEFAULT_VALLEY_THETA;
+  let phi = DEFAULT_VALLEY_PHI;
 
+  // Damped goal state
+  const goalTarget = target.clone();
+  let goalRadius = radius;
+  let goalTheta = theta;
+  let goalPhi = phi;
+
+  // Dynamic Sector Bookmark poses updated from FactionView
+  const bookmarks: Record<SectorBookmark, CameraBookmarkPose> = {
+    friendly: {
+      target: new THREE.Vector3(0, 10, -76),
+      radius: 112,
+      theta: Math.PI - 0.24,
+      phi: 0.88,
+    },
+    valley: {
+      target: new THREE.Vector3(0, 10, 0),
+      radius: DEFAULT_VALLEY_RADIUS,
+      theta: DEFAULT_VALLEY_THETA,
+      phi: DEFAULT_VALLEY_PHI,
+    },
+    target: {
+      target: new THREE.Vector3(0, 10, 72),
+      radius: 132,
+      theta: Math.PI - 0.22,
+      phi: 0.86,
+    },
+  };
+
+  let latestView: FactionView | null = null;
   let isDragging = false;
   let lastPointerX = 0;
   let lastPointerY = 0;
+  let lastEmittedYaw = Number.NaN;
 
   const updateCameraTransform = (): void => {
     const sinPhi = Math.sin(phi);
@@ -37,12 +120,30 @@ export function createCameraRig(
     camera.lookAt(target);
     camera.getWorldDirection(FORWARD_SCRATCH);
     const yawRad = Math.atan2(FORWARD_SCRATCH.x, -FORWARD_SCRATCH.z);
-    onYawChange(yawRad);
+    if (!Number.isFinite(lastEmittedYaw) || Math.abs(yawRad - lastEmittedYaw) > 1e-4) {
+      lastEmittedYaw = yawRad;
+      onYawChange(yawRad);
+    }
+  };
+
+  const snapGoalToCurrent = (): void => {
+    goalTarget.copy(target);
+    goalRadius = radius;
+    goalTheta = theta;
+    goalPhi = phi;
   };
 
   const onPointerDown = (event: PointerEvent): void => {
-    const isOrbitButton = event.button === 2 || (event.button === 0 && event.altKey);
-    if (!isOrbitButton) return;
+    const isExplicitOrbit = event.button === 2 || (event.button === 0 && event.altKey);
+    const isOffDioramaOrbit =
+      event.button === 0 &&
+      !event.altKey &&
+      options.isOffDiorama !== undefined &&
+      options.isOffDiorama(event.clientX, event.clientY);
+
+    if (!isExplicitOrbit && !isOffDioramaOrbit) return;
+
+    snapGoalToCurrent();
     isDragging = true;
     lastPointerX = event.clientX;
     lastPointerY = event.clientY;
@@ -56,7 +157,9 @@ export function createCameraRig(
     lastPointerY = event.clientY;
 
     theta -= dx * 0.006;
-    phi = Math.max(0.28, Math.min(1.38, phi - dy * 0.005));
+    phi = Math.max(MIN_PHI, Math.min(MAX_PHI, phi - dy * 0.005));
+    goalTheta = theta;
+    goalPhi = phi;
     updateCameraTransform();
   };
 
@@ -66,7 +169,8 @@ export function createCameraRig(
 
   const onWheel = (event: WheelEvent): void => {
     event.preventDefault();
-    radius = Math.max(60, Math.min(340, radius + event.deltaY * 0.18));
+    goalRadius = Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, goalRadius + event.deltaY * 0.18));
+    radius = goalRadius;
     updateCameraTransform();
   };
 
@@ -85,23 +189,113 @@ export function createCameraRig(
   return {
     camera,
 
-    focus(focusTarget: CameraFocusTarget): void {
-      if (focusTarget.kind === 'bookmark') {
-        if (focusTarget.bookmark === 'friendly') {
-          target.set(0, 0, -75);
-          radius = 95;
-        } else if (focusTarget.bookmark === 'target') {
-          target.set(0, 0, 55);
-          radius = 120;
-        } else {
-          target.set(0, 0, -15);
-          radius = 195;
+    syncFromView(view: FactionView): void {
+      const firstSync = latestView === null;
+      latestView = view;
+
+      const meanY = computeMeanTerrainY(view.terrain.heights);
+      bookmarks.valley.target.set(0, meanY, 0);
+
+      const aliveFriendly = view.friendlyUnits.filter((u) => !u.destroyed);
+      if (aliveFriendly.length > 0) {
+        let sx = 0;
+        let sy = 0;
+        let sz = 0;
+        for (const u of aliveFriendly) {
+          sx += u.position.x;
+          sy += u.position.y;
+          sz += u.position.z;
         }
-        updateCameraTransform();
-      } else if (focusTarget.kind === 'world_point') {
-        target.set(focusTarget.position.x, 0, focusTarget.position.z);
+        bookmarks.friendly.target.set(
+          sx / aliveFriendly.length,
+          sy / aliveFriendly.length,
+          sz / aliveFriendly.length,
+        );
+      }
+
+      if (view.intel.originZones.length > 0) {
+        const latestOrigin = view.intel.originZones[view.intel.originZones.length - 1]!;
+        bookmarks.target.target.set(latestOrigin.center.x, meanY, latestOrigin.center.z);
+      } else if (view.intel.deploymentZone) {
+        bookmarks.target.target.set(
+          view.intel.deploymentZone.center.x,
+          meanY,
+          view.intel.deploymentZone.center.z,
+        );
+      } else {
+        bookmarks.target.target.set(0, meanY, 72);
+      }
+
+      if (firstSync) {
+        target.copy(bookmarks.valley.target);
+        goalTarget.copy(bookmarks.valley.target);
         updateCameraTransform();
       }
+    },
+
+    focus(focusTarget: CameraFocusTarget): void {
+      if (focusTarget.kind === 'bookmark') {
+        const pose = bookmarks[focusTarget.bookmark];
+        goalTarget.copy(pose.target);
+        goalRadius = pose.radius;
+        goalTheta = pose.theta;
+        goalPhi = pose.phi;
+      } else if (focusTarget.kind === 'world_point') {
+        goalTarget.set(focusTarget.position.x, target.y, focusTarget.position.z);
+      } else if (focusTarget.kind === 'unit' && latestView) {
+        const u = latestView.friendlyUnits.find((item) => item.id === focusTarget.unitId);
+        if (u) {
+          goalTarget.set(u.position.x, u.position.y, u.position.z);
+          goalRadius = Math.min(goalRadius, 105);
+        }
+      } else if (focusTarget.kind === 'intel' && latestView) {
+        const dz = latestView.intel.deploymentZone;
+        if (dz && dz.id === focusTarget.intelId) {
+          goalTarget.set(dz.center.x, bookmarks.target.target.y, dz.center.z);
+          goalRadius = 132;
+        } else {
+          const oz = latestView.intel.originZones.find((z) => z.id === focusTarget.intelId);
+          if (oz) {
+            goalTarget.set(oz.center.x, bookmarks.target.target.y, oz.center.z);
+            goalRadius = 115;
+          } else {
+            const ic = latestView.intel.impactContacts.find((c) => c.id === focusTarget.intelId);
+            if (ic) {
+              goalTarget.set(ic.position.x, ic.position.y, ic.position.z);
+              goalRadius = 95;
+            }
+          }
+        }
+      }
+    },
+
+    tick(dtSec: number): void {
+      if (isDragging || dtSec <= 0) return;
+
+      const dTheta = wrapAngleDelta(goalTheta - theta);
+      const dPhi = goalPhi - phi;
+      const dRadius = goalRadius - radius;
+      const dTargetSq = target.distanceToSquared(goalTarget);
+
+      if (
+        dTargetSq < 1e-4 &&
+        Math.abs(dRadius) < 1e-3 &&
+        Math.abs(dTheta) < 1e-4 &&
+        Math.abs(dPhi) < 1e-4
+      ) {
+        return;
+      }
+
+      const alpha = 1 - Math.exp(-DAMPING_RATE * dtSec);
+      target.lerp(goalTarget, alpha);
+      radius += dRadius * alpha;
+      theta += dTheta * alpha;
+      phi += dPhi * alpha;
+      updateCameraTransform();
+    },
+
+    cancelTransition(): void {
+      snapGoalToCurrent();
     },
 
     resize(nextWidth: number, nextHeight: number): void {
