@@ -14,6 +14,18 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
+### REST-only environments
+
+Some agent sandboxes (e.g. Claude Code on the web) allow only `gh api` (REST), and refuse `gh issue` / `gh pr` and GraphQL. Use these equivalents there (`R=repos/NullCoderException/counter-battery`):
+
+- Read: `gh api $R/issues/<n>` and `gh api $R/issues/<n>/comments`
+- List: `gh api "$R/issues?state=open&labels=ready-for-agent&per_page=100"` (results include PRs; drop entries with a `pull_request` key)
+- Create: `gh api $R/issues -f title="..." -f body="..." -f "labels[]=..."`
+- Comment: `gh api $R/issues/<n>/comments -f body="..."`
+- Labels: `gh api $R/issues/<n>/labels -f "labels[]=..."` / `gh api -X DELETE $R/issues/<n>/labels/<name>`
+- Close: `gh api -X PATCH $R/issues/<n> -f state=closed -f state_reason=completed`
+- Sub-issues: `gh api $R/issues/<parent>/sub_issues`; blockers: `gh api $R/issues/<n>/dependencies/blocked_by`
+
 ## Pull requests as a triage surface
 
 **PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_

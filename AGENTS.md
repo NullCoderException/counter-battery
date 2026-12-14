@@ -1,5 +1,23 @@
 # Counter-Battery
 
+Browser-based 3D turn-based artillery duel (Vite + strict TypeScript + vanilla Three.js + DOM/CSS HUD + Vitest).
+
+## Sources of truth
+
+- **Spec**: GitHub issue #20 (`Spec: Counter-Battery v1 MVP`). Its sub-issues (#31–#40) are the vertical tracer-bullet tickets, chained with native GitHub blocking edges.
+- **Domain language**: `GLOSSARY.md`. **Decisions**: `docs/adr/` (ADR-0001 fog of war, ADR-0002 manual counter-battery, ADR-0003 module seams).
+- `DESIGN.md` is a superseded historical draft. Do not implement from it.
+
+## Picking up work
+
+Take the first open sub-issue of #20 that is labelled `ready-for-agent`, has no open blockers, and has no assignee. #20 itself is the parent spec, not a ticket to implement in one go.
+
+## Commands
+
+- `npm ci` to install, `npm run dev` to run locally.
+- `npm run typecheck`, `npm test`, `npm run build` before opening a PR.
+- `npm run check:seams` runs only the ADR-0003 import-seam guardrail (`sim`, `render`, `ui`, `app`, `contracts`). Never weaken it to make a change pass.
+
 ## Git & PR workflow
 
 - **Conventional Commits**: Use [Conventional Commits](https://www.conventionalcommits.org/) for all commit messages (e.g., `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, with an optional scope like `feat(sim): ...`).
