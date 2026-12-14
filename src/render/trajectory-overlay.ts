@@ -1,0 +1,273 @@
+import * as THREE from 'three';
+import type { AimPreviewResult, Vec3 } from '../contracts/sim';
+
+export interface TrajectoryOverlayInput {
+  readonly preview: AimPreviewResult | null;
+  readonly showPreview: boolean;
+  readonly showGhostArc: boolean;
+  readonly ghostArcPoints: readonly Vec3[] | null;
+}
+
+export interface TrajectoryOverlayHandle {
+  readonly group: THREE.Group;
+  readonly arcLine: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  readonly reticleGroup: THREE.Group;
+  readonly clipMarker: THREE.Group;
+  readonly ghostLine: THREE.Line<THREE.BufferGeometry, THREE.LineDashedMaterial>;
+  update(input: TrajectoryOverlayInput): void;
+  dispose(): void;
+}
+
+const SAFE_ARC_COLOR = '#fde68a';
+const SAFE_RETICLE_COLOR = '#fef3c7';
+const RISK_COLOR = '#f87171';
+const GHOST_COLOR = '#cbd5e1';
+
+function writePointsToGeometry(geometry: THREE.BufferGeometry, points: readonly Vec3[], yLift: number): void {
+  const coords = new Float32Array(points.length * 3);
+  for (let i = 0; i < points.length; i += 1) {
+    const pt = points[i]!;
+    coords[i * 3] = pt.x;
+    coords[i * 3 + 1] = pt.y + yLift;
+    coords[i * 3 + 2] = pt.z;
+  }
+  geometry.setAttribute('position', new THREE.BufferAttribute(coords, 3));
+  geometry.computeBoundingSphere();
+}
+
+export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
+  const group = new THREE.Group();
+  group.name = 'trajectory-overlay-group';
+
+  // 1. Live wind-uncorrected gravity parabola arc
+  const arcGeo = new THREE.BufferGeometry();
+  const arcMat = new THREE.LineBasicMaterial({
+    color: SAFE_ARC_COLOR,
+    transparent: true,
+    opacity: 0.92,
+  });
+  const arcLine = new THREE.Line(arcGeo, arcMat);
+  arcLine.name = 'aim-preview-arc';
+  arcLine.frustumCulled = false;
+  arcLine.renderOrder = 10;
+  arcLine.visible = false;
+  group.add(arcLine);
+
+  // 2. Tight Howitzer landing reticle + optional MLRS Salvo dispersion ring
+  const reticleGroup = new THREE.Group();
+  reticleGroup.name = 'aim-landing-reticle';
+  reticleGroup.visible = false;
+
+  const reticleMat = new THREE.MeshBasicMaterial({
+    color: SAFE_RETICLE_COLOR,
+    transparent: true,
+    opacity: 0.9,
+    side: THREE.DoubleSide,
+  });
+  const outerRingGeo = new THREE.RingGeometry(1.15, 1.65, 28);
+  outerRingGeo.rotateX(-Math.PI / 2);
+  const outerRing = new THREE.Mesh(outerRingGeo, reticleMat);
+  outerRing.renderOrder = 11;
+  reticleGroup.add(outerRing);
+
+  const centerDotGeo = new THREE.CircleGeometry(0.28, 12);
+  centerDotGeo.rotateX(-Math.PI / 2);
+  const centerDot = new THREE.Mesh(centerDotGeo, reticleMat);
+  centerDot.renderOrder = 11;
+  reticleGroup.add(centerDot);
+
+  const ticksPositions = new Float32Array([
+    -2.5, 0, 0, -1.7, 0, 0,
+    1.7, 0, 0, 2.5, 0, 0,
+    0, 0, -2.5, 0, 0, -1.7,
+    0, 0, 1.7, 0, 0, 2.5,
+  ]);
+  const ticksGeo = new THREE.BufferGeometry();
+  ticksGeo.setAttribute('position', new THREE.BufferAttribute(ticksPositions, 3));
+  const ticksMat = new THREE.LineBasicMaterial({
+    color: SAFE_RETICLE_COLOR,
+    transparent: true,
+    opacity: 0.9,
+  });
+  const ticks = new THREE.LineSegments(ticksGeo, ticksMat);
+  ticks.renderOrder = 11;
+  reticleGroup.add(ticks);
+
+  const salvoRingGeo = new THREE.RingGeometry(0.95, 1.0, 40);
+  salvoRingGeo.rotateX(-Math.PI / 2);
+  const salvoRingMat = new THREE.MeshBasicMaterial({
+    color: SAFE_ARC_COLOR,
+    transparent: true,
+    opacity: 0.42,
+    side: THREE.DoubleSide,
+  });
+  const salvoRing = new THREE.Mesh(salvoRingGeo, salvoRingMat);
+  salvoRing.visible = false;
+  salvoRing.renderOrder = 10;
+  reticleGroup.add(salvoRing);
+
+  group.add(reticleGroup);
+
+  // 3. Clip Risk warning marker (red X + ring at ridge clip or friendly splash point)
+  const clipMarker = new THREE.Group();
+  clipMarker.name = 'clip-risk-marker';
+  clipMarker.visible = false;
+
+  const clipRingGeo = new THREE.RingGeometry(1.5, 2.1, 24);
+  clipRingGeo.rotateX(-Math.PI / 2);
+  const clipMat = new THREE.MeshBasicMaterial({
+    color: RISK_COLOR,
+    transparent: true,
+    opacity: 0.9,
+    side: THREE.DoubleSide,
+  });
+  const clipRing = new THREE.Mesh(clipRingGeo, clipMat);
+  clipRing.renderOrder = 12;
+  clipMarker.add(clipRing);
+
+  const crossPositions = new Float32Array([
+    -1.6, 0, -1.6, 1.6, 0, 1.6,
+    -1.6, 0, 1.6, 1.6, 0, -1.6,
+  ]);
+  const crossGeo = new THREE.BufferGeometry();
+  crossGeo.setAttribute('position', new THREE.BufferAttribute(crossPositions, 3));
+  const crossMat = new THREE.LineBasicMaterial({
+    color: RISK_COLOR,
+    transparent: true,
+    opacity: 0.95,
+  });
+  const crossLines = new THREE.LineSegments(crossGeo, crossMat);
+  crossLines.renderOrder = 12;
+  clipMarker.add(crossLines);
+  group.add(clipMarker);
+
+  // 4. Faint dotted ghost arc of active Unit's previous firing solution
+  const ghostGeo = new THREE.BufferGeometry();
+  const ghostMat = new THREE.LineDashedMaterial({
+    color: GHOST_COLOR,
+    dashSize: 1.6,
+    gapSize: 1.4,
+    transparent: true,
+    opacity: 0.44,
+  });
+  const ghostLine = new THREE.Line(ghostGeo, ghostMat);
+  ghostLine.name = 'previous-shot-ghost-arc';
+  ghostLine.frustumCulled = false;
+  ghostLine.renderOrder = 8;
+  ghostLine.visible = false;
+  group.add(ghostLine);
+
+  const ghostReticleGeo = new THREE.RingGeometry(0.9, 1.3, 24);
+  ghostReticleGeo.rotateX(-Math.PI / 2);
+  const ghostReticleMat = new THREE.MeshBasicMaterial({
+    color: GHOST_COLOR,
+    transparent: true,
+    opacity: 0.35,
+    side: THREE.DoubleSide,
+  });
+  const ghostReticle = new THREE.Mesh(ghostReticleGeo, ghostReticleMat);
+  ghostReticle.visible = false;
+  ghostReticle.renderOrder = 8;
+  group.add(ghostReticle);
+
+  return {
+    group,
+    arcLine,
+    reticleGroup,
+    clipMarker,
+    ghostLine,
+
+    update(input: TrajectoryOverlayInput): void {
+      const hasLivePreview =
+        input.showPreview && input.preview !== null && input.preview.points.length >= 2;
+      const hasGhost =
+        input.showPreview &&
+        input.showGhostArc &&
+        input.ghostArcPoints !== null &&
+        input.ghostArcPoints.length >= 2;
+
+      group.visible = hasLivePreview || hasGhost;
+
+      if (hasLivePreview && input.preview) {
+        const preview = input.preview;
+        arcLine.visible = true;
+        writePointsToGeometry(arcGeo, preview.points, 0.14);
+
+        const isRisk = preview.clipRisk.hasRisk;
+        arcMat.color.set(isRisk ? RISK_COLOR : SAFE_ARC_COLOR);
+        reticleMat.color.set(isRisk ? RISK_COLOR : SAFE_RETICLE_COLOR);
+        ticksMat.color.set(isRisk ? RISK_COLOR : SAFE_RETICLE_COLOR);
+        salvoRingMat.color.set(isRisk ? RISK_COLOR : SAFE_ARC_COLOR);
+
+        if (preview.landingPoint && !preview.outOfBounds) {
+          reticleGroup.visible = true;
+          reticleGroup.position.set(
+            preview.landingPoint.x,
+            preview.landingPoint.y + 0.16,
+            preview.landingPoint.z,
+          );
+          if (
+            preview.salvoDispersionRadiusMeters !== null &&
+            preview.salvoDispersionRadiusMeters > 0
+          ) {
+            salvoRing.visible = true;
+            salvoRing.scale.setScalar(preview.salvoDispersionRadiusMeters);
+          } else {
+            salvoRing.visible = false;
+          }
+        } else {
+          reticleGroup.visible = false;
+          salvoRing.visible = false;
+        }
+
+        if (isRisk && preview.clipRisk.clipPoint) {
+          clipMarker.visible = true;
+          clipMarker.position.set(
+            preview.clipRisk.clipPoint.x,
+            preview.clipRisk.clipPoint.y + 0.35,
+            preview.clipRisk.clipPoint.z,
+          );
+        } else {
+          clipMarker.visible = false;
+        }
+      } else {
+        arcLine.visible = false;
+        reticleGroup.visible = false;
+        clipMarker.visible = false;
+      }
+
+      if (hasGhost && input.ghostArcPoints) {
+        ghostLine.visible = true;
+        writePointsToGeometry(ghostGeo, input.ghostArcPoints, 0.1);
+        ghostLine.computeLineDistances();
+
+        const lastPt = input.ghostArcPoints[input.ghostArcPoints.length - 1]!;
+        ghostReticle.visible = true;
+        ghostReticle.position.set(lastPt.x, lastPt.y + 0.12, lastPt.z);
+      } else {
+        ghostLine.visible = false;
+        ghostReticle.visible = false;
+      }
+    },
+
+    dispose(): void {
+      arcGeo.dispose();
+      arcMat.dispose();
+      outerRingGeo.dispose();
+      centerDotGeo.dispose();
+      reticleMat.dispose();
+      ticksGeo.dispose();
+      ticksMat.dispose();
+      salvoRingGeo.dispose();
+      salvoRingMat.dispose();
+      clipRingGeo.dispose();
+      clipMat.dispose();
+      crossGeo.dispose();
+      crossMat.dispose();
+      ghostGeo.dispose();
+      ghostMat.dispose();
+      ghostReticleGeo.dispose();
+      ghostReticleMat.dispose();
+    },
+  };
+}
