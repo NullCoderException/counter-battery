@@ -32,6 +32,14 @@ _Avoid_: AP, Action Points, fuel, MP, stamina
 Moving a unit using its movement budget—particularly after firing to vacate a compromised firing position.
 _Avoid_: Dash, retreat, evade, relocate
 
+**Fire Action**:
+A unit's single allowed weapon discharge per turn (one Howitzer shell or one MLRS Salvo), consuming the turn's firing allowance and emitting a Radar Signature even if shots land out of bounds.
+_Avoid_: Attack, shoot action, firing charge
+
+**Battery Annihilation**:
+The v1 win condition where all Units in an opposing Battery reach `0 HP` (simultaneous last-Unit destruction on both sides results in a Draw).
+_Avoid_: Wipeout, elimination, team kill
+
 **Reload Cooldown**:
 The one-turn firing restriction placed on an MLRS after firing, during which it may still scoot while reloading passively.
 _Avoid_: Recharge, lockout, wait turns
@@ -49,7 +57,7 @@ An opposing unit's direct visual state—**Hidden** while alive (never directly 
 _Avoid_: Spotted state, stealth status
 
 **Battlefield Intel**:
-An indirect, point-in-time clue about opposing unit location—such as a Deployment Zone, Origin Zone, or Impact Contact—that never tracks live unit movement.
+An indirect, point-in-time clue about opposing unit location—such as a Deployment Zone, Origin Zone, or Impact Contact—that never tracks live unit movement and visibly ages across opposing turns (**Fresh** `0`, **Aging** `1–2`, **Stale** `3+`).
 _Avoid_: Vision, unit tracking, spotted marker
 
 **Deployment Zone**:
@@ -85,5 +93,5 @@ The circular, randomly offset Battlefield Intel area plotted on the opposing Fac
 _Avoid_: Radar ping, radar blip, blast circle, enemy marker
 
 **Counter-Battery Lock**:
-The progressive tightening of a Unit's Origin Zone radius across consecutive shots when it fires again without scooting clear of its previous firing position.
-_Avoid_: Lock-on, triangulation stack, camping penalty
+The progressive tightening of a Unit's Origin Zone radius across three Lock Levels (`L1` 100%, `L2` 65%, `L3` 40%) on consecutive shots when it fires again without scooting past its friendly scoot-clearance ring (`≥ 50%` of its Movement Budget from its prior firing coordinate, indicated as `Lock Reset ✓`).
+_Avoid_: Lock-on, triangulation stack, camping penalty, Scoot Clear

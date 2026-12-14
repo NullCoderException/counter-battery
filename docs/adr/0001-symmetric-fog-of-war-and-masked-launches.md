@@ -4,7 +4,7 @@ status: accepted
 
 # Symmetric Fog of War and Masked Launch Origins
 
-Both the human player and the AI consume the same filtered **Faction View** (full terrain, craters, wind, friendly units, destroyed opposing wrecks, and **Battlefield Intel** only—never living opposing unit coordinates), and the renderer hides opposing muzzle flashes and launch-origin flight segments so incoming fire is only visible in mid-to-terminal descent.
+Both the human player and the AI consume the same filtered **Faction View** (full terrain, craters, wind, friendly units, destroyed opposing wrecks, and **Battlefield Intel** only—never living opposing unit coordinates), and the renderer hides opposing muzzle flashes and launch/mid-flight trajectory segments so incoming fire is visible only during its final terminal descent window.
 
 ## Considered Options
 
@@ -15,5 +15,5 @@ Both the human player and the AI consume the same filtered **Faction View** (ful
 ## Consequences
 
 - `src/sim/` must project a strict per-side **Faction View** and pass only that view to AI decision logic, keeping the simulation cleanly ready if Local Hotseat 2P or networked multiplayer is added post-v1.
-- `src/render/` must clip or withhold opposing projectile launch segments and muzzle flashes under Fog of War, revealing incoming fire only after launch masking clears.
-- Splash and direct hit feedback anchor to the impact/crater coordinate (with no floating HP bar on hidden units), preventing grazing splash damage from snapping onto an opposing unit's hidden hull.
+- `src/render/` must clip or withhold opposing projectile launch and mid-flight segments (including apex) and muzzle flashes under **Fog of War**, revealing incoming fire only during its terminal descent window so coarse incoming direction reads naturally without exposing midpoint launch range.
+- **Splash** and direct hit feedback against **Hidden** opposing **Units** anchor strictly to the impact/crater coordinate using coarse qualitative hit bands (`Direct Hit`, `Heavy Splash`, `Light Splash`) with no exact enemy damage numbers and no floating enemy HP bar—preventing **MLRS** **Salvo** trilateration, exact enemy HP counting, or visual snapping onto a hidden hull.

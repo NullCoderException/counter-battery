@@ -1,6 +1,6 @@
 # Counter-Battery (Working Title) — Initial Design Doc
 
-> **Status:** Rough Draft v0.1 — ready to refine, stress-test, and turn into a milestone plan.
+> **Status:** Historical Draft (Superseded) — Do not use this document as an implementation reference. It has been superseded by [Issue #20 (Spec: Counter-Battery v1 MVP)](https://github.com/NullCoderException/counter-battery/issues/20), [`GLOSSARY.md`](./GLOSSARY.md), and the accepted ADRs in [`docs/adr/`](./docs/adr/). Note in particular that v1 uses `src/contracts/` (not `src/sim/types.ts`), Player vs. AI only, manual counter-battery radar, and cuts `Recon / Decoy` from v1 scope.
 
 ## 1. Elevator Pitch
 A 3D turn-based modern artillery duel built with **Three.js**. It takes the timeless satisfaction of classic artillery games (angle, power, wind, destructible terrain) and adds a modern tactical twist: **MLRS salvos, counter-battery radar, and shoot-and-scoot positioning**. Firing big weapons wins ground, but every shot lights you up on enemy radar—forcing a constant gamble between firepower and staying hidden.
