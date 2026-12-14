@@ -63,3 +63,15 @@ _Avoid_: Hit reveal, spotted unit
 **Faction View**:
 The symmetric, filtered snapshot of battlefield state visible to one side—full terrain, friendly units, destroyed opposing wrecks, and that side's Battlefield Intel—consumed identically by the human player and the AI.
 _Avoid_: Fog state, AI view, player state
+
+**Salvo**:
+A ripple-fired burst of multiple MLRS rockets launched from a single aim solution with angular dispersion, resolving impacts and terrain deformation chronologically.
+_Avoid_: Barrage, volley, burst, spread shot
+
+**Crater**:
+A permanent terrain depression with a raised rim carved by an impact, increasing Movement Budget cost across disturbed ground and capable of making slopes steep enough to leave a Unit Pinned.
+_Avoid_: Hole, pit, blast mark, terrain dent
+
+**Splash**:
+Area-of-effect blast damage radiating outward from an impact point with radial distance falloff, distinct from a direct hull hit.
+_Avoid_: AoE, blast radius, shrapnel
