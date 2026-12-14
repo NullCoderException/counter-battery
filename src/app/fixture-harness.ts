@@ -30,6 +30,17 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
   }
 
   switch (name) {
+    case 'two-unit-battery':
+      return {
+        name,
+        matchConfig: {
+          seed: 35,
+          difficulty: DEFAULT_DIFFICULTY_PRESET,
+          flatTerrain: true,
+        },
+        initialAim: DEFAULT_WALKING_SKELETON_AIM,
+        autoFireOnMount: false,
+      };
     case 'walking-skeleton-crater':
       return {
         name,

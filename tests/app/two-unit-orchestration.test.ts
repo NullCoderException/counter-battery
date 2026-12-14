@@ -1,0 +1,261 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import type {
+  CameraFocusTarget,
+  DioramaRenderer,
+  InteractionState,
+  PlaybackCue,
+  RendererCallbacks,
+} from '../../src/contracts/client';
+import {
+  UNIT_PROFILES,
+  type FactionView,
+  type ResolutionTimeline,
+  type UnitDestroyedEvent,
+} from '../../src/contracts/sim';
+import { bootstrapApp, type AppShellHandle } from '../../src/app';
+
+interface DeferredTimelineCall {
+  readonly timeline: ResolutionTimeline;
+  readonly onCue: (cue: PlaybackCue) => void;
+  resolve(): void;
+}
+
+class StubDioramaRenderer implements DioramaRenderer {
+  callbacks: RendererCallbacks | null = null;
+  readonly syncCalls: Array<{ view: FactionView; interaction: InteractionState }> = [];
+  readonly pendingTimelines: DeferredTimelineCall[] = [];
+
+  mount(_container: HTMLElement, _initialView: FactionView, callbacks: RendererCallbacks): void {
+    this.callbacks = callbacks;
+  }
+
+  syncView(view: FactionView, interactionState: InteractionState): void {
+    this.syncCalls.push({ view, interaction: interactionState });
+  }
+
+  playTimeline(timeline: ResolutionTimeline, onCue: (cue: PlaybackCue) => void): Promise<void> {
+    return new Promise<void>((resolve) => {
+      this.pendingTimelines.push({ timeline, onCue, resolve });
+    });
+  }
+
+  focusCamera(_target: CameraFocusTarget): void {}
+  cancelCinematic(): void {}
+  dispose(): void {}
+}
+
+async function flushMicrotasks(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
+function powerForFlatRangeAt45(unitClass: 'howitzer' | 'mlrs', rangeMeters: number): number {
+  const profile = UNIT_PROFILES[unitClass];
+  const speed = Math.sqrt(rangeMeters * 20);
+  return (
+    ((speed - profile.minMuzzleSpeedMetersPerSec) /
+      (profile.maxMuzzleSpeedMetersPerSec - profile.minMuzzleSpeedMetersPerSec)) *
+    100
+  );
+}
+
+describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub renderer)', () => {
+  let app: AppShellHandle | null = null;
+  let dioramaRoot: HTMLDivElement | null = null;
+  let hudRoot: HTMLDivElement | null = null;
+
+  afterEach(() => {
+    app?.dispose();
+    app = null;
+    dioramaRoot?.remove();
+    hudRoot?.remove();
+    dioramaRoot = null;
+    hudRoot = null;
+  });
+
+  function setupApp(search = '?fixture=two-unit-battery'): {
+    stub: StubDioramaRenderer;
+    hudRoot: HTMLDivElement;
+  } {
+    dioramaRoot = document.createElement('div');
+    hudRoot = document.createElement('div');
+    document.body.append(dioramaRoot, hudRoot);
+    const stub = new StubDioramaRenderer();
+    app = bootstrapApp(dioramaRoot, hudRoot, { renderer: stub, search });
+    return { stub, hudRoot };
+  }
+
+  function setInputValue(root: HTMLElement, field: 'azimuth' | 'elevation' | 'power', value: number): void {
+    const input = root.querySelector<HTMLInputElement>(`[data-hud-input="${field}"]`)!;
+    input.value = String(value);
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  async function drainTimelines(stub: StubDioramaRenderer): Promise<void> {
+    await flushMicrotasks();
+    while (stub.pendingTimelines.length > 0) {
+      const next = stub.pendingTimelines.shift()!;
+      for (const evt of next.timeline.events) {
+        if (evt.type === 'unit_destroyed') {
+          next.onCue({
+            type: 'unit_destroyed',
+            timeSec: evt.timeSec,
+            wreck: (evt as UnitDestroyedEvent).wreck,
+          });
+        } else if (evt.type === 'ai_held_fire') {
+          next.onCue({
+            type: 'ai_held_fire',
+            timeSec: evt.timeSec,
+            durationSec: evt.durationSec,
+          });
+        }
+      }
+      next.resolve();
+      await flushMicrotasks();
+    }
+  }
+
+  it('switches pre-Activation preview via card click, 3D hull click, and Tab (suppressed in inputs), then locks Activation and dims sibling to inspectable Standby', async () => {
+    const { stub, hudRoot: root } = setupApp();
+
+    const howitzerCard = root.querySelector<HTMLButtonElement>('[data-unit-card="player-howitzer"]')!;
+    const mlrsCard = root.querySelector<HTMLButtonElement>('[data-unit-card="player-mlrs"]')!;
+    expect(howitzerCard).not.toBeNull();
+    expect(mlrsCard).not.toBeNull();
+
+    expect(root.querySelector('[data-unit-hp="player-howitzer"]')?.textContent).toBe('100 / 100 HP');
+    expect(root.querySelector('[data-unit-hp="player-mlrs"]')?.textContent).toBe('70 / 70 HP');
+    expect(howitzerCard.dataset.unitSelected).toBe('true');
+
+    // 1. Card click switches preview to MLRS
+    mlrsCard.click();
+    expect(mlrsCard.dataset.unitSelected).toBe('true');
+    expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.selectedUnitId).toBe('player-mlrs');
+
+    // 2. 3D hull click switches preview back to Howitzer
+    stub.callbacks!.onUnitClick('player-howitzer');
+    expect(howitzerCard.dataset.unitSelected).toBe('true');
+    expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.selectedUnitId).toBe('player-howitzer');
+
+    // 3. Tab keypress switches preview to MLRS
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(mlrsCard.dataset.unitSelected).toBe('true');
+
+    // 4. Tab inside a focused numeric input does NOT hijack selection
+    const azInput = root.querySelector<HTMLInputElement>('[data-hud-input="azimuth"]')!;
+    azInput.focus();
+    azInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(mlrsCard.dataset.unitSelected).toBe('true');
+    azInput.blur();
+
+    // 5. Switch back via Tab to Howitzer and Fire -> locks Activation
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(howitzerCard.dataset.unitSelected).toBe('true');
+
+    const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
+    fireBtn.click();
+    await drainTimelines(stub);
+
+    expect(howitzerCard.dataset.unitState).toBe('active');
+    expect(mlrsCard.dataset.unitState).toBe('standby');
+    expect(root.querySelector('[data-unit-badge="player-mlrs"]')?.textContent).toBe('Standby');
+
+    // 6. Sibling card in Standby remains clickable/inspectable, with Fire disabled and STANDBY status
+    mlrsCard.click();
+    expect(mlrsCard.dataset.unitSelected).toBe('true');
+    expect(mlrsCard.dataset.unitState).toBe('standby');
+    expect(fireBtn.disabled).toBe(true);
+    expect(root.querySelector('[data-hud-fire-status="true"]')?.textContent).toBe('STANDBY');
+  });
+
+  it('annihilates the opposing Battery to open the Match-End modal, toggles Inspect Battlefield / Show Summary pill, and starts a New Match', async () => {
+    const { stub, hudRoot: root } = setupApp();
+
+    const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
+    const endTurnBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="end-turn"]')!;
+    const modal = root.querySelector<HTMLElement>('[data-match-end-modal="true"]')!;
+    const showSummaryPill = root.querySelector<HTMLButtonElement>('[data-hud-action="show-summary"]')!;
+
+    expect(modal.hidden).toBe(true);
+    expect(showSummaryPill.hidden).toBe(true);
+
+    // Default player-howitzer at (-26, -80):
+    // Shot 1 & 2 -> ai-mlrs at (-26, 68): az = 180°, range = 148 m (60 + 60 >= 70 HP -> destroyed on Turn 2!)
+    const powerToAiMlrs = powerForFlatRangeAt45('howitzer', 148);
+    // Shot 3 & 4 -> ai-howitzer at (26, 80): dx = 52, dz = 160 -> az = atan2(52, -160) = 161.995°, range = 168.238 m
+    const azToAiHowitzer = (Math.atan2(52, -160) * 180) / Math.PI;
+    const powerToAiHowitzer = powerForFlatRangeAt45('howitzer', Math.hypot(52, 160));
+
+    // Turn 1: hit ai-mlrs (70 -> 10 HP)
+    setInputValue(root, 'azimuth', 180);
+    setInputValue(root, 'elevation', 45);
+    setInputValue(root, 'power', powerToAiMlrs);
+    fireBtn.click();
+    await drainTimelines(stub);
+    endTurnBtn.click();
+    await drainTimelines(stub);
+
+    // Turn 2: destroy ai-mlrs (10 -> 0 HP -> wreck + destroyed toast!)
+    setInputValue(root, 'azimuth', 180);
+    setInputValue(root, 'elevation', 45);
+    setInputValue(root, 'power', powerToAiMlrs);
+    fireBtn.click();
+    await drainTimelines(stub);
+    expect(root.textContent).toContain('Enemy MLRS Destroyed!');
+    endTurnBtn.click();
+    await drainTimelines(stub);
+
+    // Turn 3: hit ai-howitzer (100 -> 40 HP)
+    setInputValue(root, 'azimuth', azToAiHowitzer);
+    setInputValue(root, 'elevation', 45);
+    setInputValue(root, 'power', powerToAiHowitzer);
+    fireBtn.click();
+    await drainTimelines(stub);
+    endTurnBtn.click();
+    await drainTimelines(stub);
+
+    // Turn 4: destroy ai-howitzer -> Battery Annihilation Victory!
+    setInputValue(root, 'azimuth', azToAiHowitzer);
+    setInputValue(root, 'elevation', 45);
+    setInputValue(root, 'power', powerToAiHowitzer);
+    fireBtn.click();
+    await drainTimelines(stub);
+
+    expect(modal.hidden).toBe(false);
+    expect(modal.dataset.matchResult).toBe('victory');
+    expect(root.querySelector('[data-match-end-title="true"]')?.textContent).toBe('Victory');
+    expect(root.querySelector('[data-match-stat="turns"]')?.textContent).toBe('4');
+    expect(root.querySelector('[data-match-stat="shots"]')?.textContent).toBe('4');
+    expect(root.querySelector('[data-match-stat="hits"]')?.textContent).toBe('4');
+    expect(root.querySelector('[data-match-stat="craters"]')?.textContent).toBe('4');
+    expect(root.querySelector('[data-match-stat="survivors"]')?.textContent).toContain('Howitzer (100/100 HP)');
+    expect(root.querySelector('[data-match-stat="survivors"]')?.textContent).toContain('MLRS (70/70 HP)');
+    const initialSeedText = root.querySelector('[data-match-stat="seed"]')?.textContent;
+    expect(initialSeedText).toBeTruthy();
+
+    // Inspect Battlefield hides modal and reveals Show Summary pill
+    const inspectBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="inspect-battlefield"]')!;
+    inspectBtn.click();
+    expect(modal.hidden).toBe(true);
+    expect(showSummaryPill.hidden).toBe(false);
+    expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.inspectingBattlefield).toBe(true);
+
+    // Show Summary pill reopens modal
+    showSummaryPill.click();
+    expect(modal.hidden).toBe(false);
+    expect(showSummaryPill.hidden).toBe(true);
+
+    // New Match resets the game with a fresh seed and hides modal
+    const newMatchBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="new-match"]')!;
+    newMatchBtn.click();
+    expect(modal.hidden).toBe(true);
+    expect(showSummaryPill.hidden).toBe(true);
+    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 1 · PLAYER');
+    const latestView = stub.syncCalls[stub.syncCalls.length - 1]!.view;
+    expect(latestView.matchOutcome).toBeNull();
+    expect(latestView.destroyedWrecks).toEqual([]);
+    expect(String(latestView.seed)).not.toBe(initialSeedText);
+  });
+});
