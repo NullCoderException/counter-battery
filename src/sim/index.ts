@@ -15,18 +15,15 @@ import type {
   SampleScootPathFn,
   SolveAimForTargetFn,
 } from '../contracts/sim';
+import { computeAimPreview } from './ballistics';
+import { createMatchEngine, restoreMatchEngine } from './engine';
 
-export const createMatch: CreateMatchFn = (_config) => {
-  throw new Error('MatchEngine.createMatch is not yet implemented (see issue #32).');
-};
+export const createMatch: CreateMatchFn = (config) => createMatchEngine(config);
 
-export const restoreMatch: RestoreMatchFn = (_snapshot) => {
-  throw new Error('MatchEngine.restoreMatch is not yet implemented (see issue #32).');
-};
+export const restoreMatch: RestoreMatchFn = (snapshot) => restoreMatchEngine(snapshot);
 
-export const previewAim: PreviewAimFn = (_view, _unitId, _aim) => {
-  throw new Error('previewAim is not yet implemented (see issue #32).');
-};
+export const previewAim: PreviewAimFn = (view, unitId, aim) =>
+  computeAimPreview(view, unitId, aim);
 
 export const solveAimForTarget: SolveAimForTargetFn = (_view, _unitId, _targetWorldPos, _elevationDeg) => {
   throw new Error('solveAimForTarget is not yet implemented (see issue #34).');

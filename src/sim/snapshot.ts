@@ -1,0 +1,199 @@
+import {
+  type CounterBatteryLockLevel,
+  type DifficultyPreset,
+  type FactionSide,
+  type JsonObject,
+  type JsonValue,
+  type MatchSnapshot,
+  type TerrainArchetype,
+  type UnitClass,
+  type UnitId,
+  type Vec2,
+  type WindVector,
+} from '../contracts/sim';
+import { restorePrng, type Prng } from './prng';
+import { GRID_VERTICES } from './terrain';
+
+export interface InternalUnit {
+  readonly id: UnitId;
+  readonly side: FactionSide;
+  readonly unitClass: UnitClass;
+  x: number;
+  z: number;
+  hp: number;
+  remainingBudgetMeters: number;
+  reloadCooldownTurns: number;
+  isPinned: boolean;
+  fireActionSpent: boolean;
+  counterBatteryLockLevel: CounterBatteryLockLevel;
+  lastFiredPosition: Vec2 | null;
+}
+
+export interface InternalMatchState {
+  readonly seed: number;
+  readonly difficulty: DifficultyPreset;
+  readonly archetype: TerrainArchetype;
+  readonly prng: Prng;
+  turnNumber: number;
+  activeSide: FactionSide;
+  activatedUnitId: UnitId | null;
+  wind: WindVector;
+  previousWind: WindVector | null;
+  readonly initialHeights: Float32Array;
+  readonly heights: Float32Array;
+  readonly units: InternalUnit[];
+  playerShotsFired: number;
+  playerHits: number;
+  aiShotsFired: number;
+  aiHits: number;
+  cratersCarved: number;
+  nextProjectileSeq: number;
+}
+
+export const ZERO_WIND: WindVector = { x: 0, z: 0, speed: 0, headingDeg: 0 };
+
+function serializeWind(wind: WindVector): JsonObject {
+  return {
+    x: wind.x,
+    z: wind.z,
+    speed: wind.speed,
+    headingDeg: wind.headingDeg,
+  };
+}
+
+function serializeUnit(unit: InternalUnit): JsonObject {
+  return {
+    id: unit.id,
+    side: unit.side,
+    unitClass: unit.unitClass,
+    x: unit.x,
+    z: unit.z,
+    hp: unit.hp,
+    remainingBudgetMeters: unit.remainingBudgetMeters,
+    reloadCooldownTurns: unit.reloadCooldownTurns,
+    isPinned: unit.isPinned,
+    fireActionSpent: unit.fireActionSpent,
+    counterBatteryLockLevel: unit.counterBatteryLockLevel,
+    lastFiredPosition: unit.lastFiredPosition
+      ? { x: unit.lastFiredPosition.x, z: unit.lastFiredPosition.z }
+      : null,
+  };
+}
+
+function isJsonObject(value: JsonValue | undefined): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readNumberArray(value: JsonValue | undefined, expectedLength: number): Float32Array {
+  if (!Array.isArray(value) || value.length !== expectedLength) {
+    throw new Error(`Invalid snapshot heightmap length (expected ${expectedLength}).`);
+  }
+  const out = new Float32Array(expectedLength);
+  for (let i = 0; i < expectedLength; i += 1) {
+    const item = value[i];
+    if (typeof item !== 'number' || !Number.isFinite(item)) {
+      throw new Error(`Invalid heightmap entry at index ${i}.`);
+    }
+    out[i] = item;
+  }
+  return out;
+}
+
+function readWind(value: JsonValue | undefined): WindVector {
+  if (!isJsonObject(value)) return { ...ZERO_WIND };
+  const x = typeof value.x === 'number' ? value.x : 0;
+  const z = typeof value.z === 'number' ? value.z : 0;
+  const speed = typeof value.speed === 'number' ? value.speed : 0;
+  const headingDeg = typeof value.headingDeg === 'number' ? value.headingDeg : 0;
+  return { x, z, speed, headingDeg };
+}
+
+function readUnits(value: JsonValue | undefined): InternalUnit[] {
+  if (!Array.isArray(value)) {
+    throw new Error('Invalid snapshot units array.');
+  }
+  return value.map((item) => {
+    if (!isJsonObject(item)) {
+      throw new Error('Invalid snapshot unit entry.');
+    }
+    const lastFired = isJsonObject(item.lastFiredPosition)
+      ? {
+          x: Number(item.lastFiredPosition.x),
+          z: Number(item.lastFiredPosition.z),
+        }
+      : null;
+    const lockRaw = Number(item.counterBatteryLockLevel);
+    const counterBatteryLockLevel: CounterBatteryLockLevel =
+      lockRaw === 2 ? 2 : lockRaw === 3 ? 3 : 1;
+    return {
+      id: String(item.id),
+      side: item.side === 'ai' ? 'ai' : 'player',
+      unitClass: item.unitClass === 'mlrs' ? 'mlrs' : 'howitzer',
+      x: Number(item.x),
+      z: Number(item.z),
+      hp: Number(item.hp),
+      remainingBudgetMeters: Number(item.remainingBudgetMeters),
+      reloadCooldownTurns: Number(item.reloadCooldownTurns),
+      isPinned: Boolean(item.isPinned),
+      fireActionSpent: Boolean(item.fireActionSpent),
+      counterBatteryLockLevel,
+      lastFiredPosition: lastFired,
+    };
+  });
+}
+
+export function serializeMatchState(state: InternalMatchState): MatchSnapshot {
+  return {
+    version: 1,
+    seed: state.seed,
+    difficulty: state.difficulty,
+    archetype: state.archetype,
+    prngState: state.prng.getState(),
+    state: {
+      turnNumber: state.turnNumber,
+      activeSide: state.activeSide,
+      activatedUnitId: state.activatedUnitId,
+      wind: serializeWind(state.wind),
+      previousWind: state.previousWind ? serializeWind(state.previousWind) : null,
+      initialHeights: Array.from(state.initialHeights),
+      heights: Array.from(state.heights),
+      units: state.units.map(serializeUnit),
+      playerShotsFired: state.playerShotsFired,
+      playerHits: state.playerHits,
+      aiShotsFired: state.aiShotsFired,
+      aiHits: state.aiHits,
+      cratersCarved: state.cratersCarved,
+      nextProjectileSeq: state.nextProjectileSeq,
+    },
+  };
+}
+
+export function deserializeMatchState(snapshot: MatchSnapshot): InternalMatchState {
+  const expectedVertices = GRID_VERTICES * GRID_VERTICES;
+  const raw = snapshot.state;
+  const initialHeights = readNumberArray(raw.initialHeights, expectedVertices);
+  const heights = readNumberArray(raw.heights, expectedVertices);
+  const units = readUnits(raw.units);
+  const previousWind = raw.previousWind ? readWind(raw.previousWind) : null;
+
+  return {
+    seed: snapshot.seed,
+    difficulty: snapshot.difficulty,
+    archetype: snapshot.archetype,
+    prng: restorePrng(snapshot.prngState),
+    turnNumber: typeof raw.turnNumber === 'number' ? raw.turnNumber : 1,
+    activeSide: raw.activeSide === 'ai' ? 'ai' : 'player',
+    activatedUnitId: typeof raw.activatedUnitId === 'string' ? raw.activatedUnitId : null,
+    wind: readWind(raw.wind),
+    previousWind,
+    initialHeights,
+    heights,
+    units,
+    playerShotsFired: typeof raw.playerShotsFired === 'number' ? raw.playerShotsFired : 0,
+    playerHits: typeof raw.playerHits === 'number' ? raw.playerHits : 0,
+    aiShotsFired: typeof raw.aiShotsFired === 'number' ? raw.aiShotsFired : 0,
+    aiHits: typeof raw.aiHits === 'number' ? raw.aiHits : 0,
+    cratersCarved: typeof raw.cratersCarved === 'number' ? raw.cratersCarved : 0,
+    nextProjectileSeq: typeof raw.nextProjectileSeq === 'number' ? raw.nextProjectileSeq : 1,
+  };
+}
