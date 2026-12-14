@@ -11,6 +11,9 @@ A 3D turn-based modern artillery duel built with **Three.js**, featuring shoot-a
 ```sh
 npm ci
 npm run dev        # local dev server
+npm run typecheck  # strict TypeScript checks (app + sim)
 npm test           # Vitest (includes the architecture seam guardrail)
 npm run build      # typecheck + production build
 ```
+
+GitHub Actions CI (`.github/workflows/ci.yml`) runs `typecheck`, `test`, and `build` on every PR and push to `main`; CI must be green before merge.
