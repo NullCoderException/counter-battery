@@ -49,7 +49,7 @@ An opposing unit's direct visual state—**Hidden** while alive (never directly 
 _Avoid_: Spotted state, stealth status
 
 **Battlefield Intel**:
-An indirect, point-in-time clue about opposing unit location—such as a Deployment Zone, Impact Contact, or counter-battery radar ping—that never tracks live unit movement.
+An indirect, point-in-time clue about opposing unit location—such as a Deployment Zone, Origin Zone, or Impact Contact—that never tracks live unit movement.
 _Avoid_: Vision, unit tracking, spotted marker
 
 **Deployment Zone**:
@@ -75,3 +75,15 @@ _Avoid_: Hole, pit, blast mark, terrain dent
 **Splash**:
 Area-of-effect blast damage radiating outward from an impact point with radial distance falloff, distinct from a direct hull hit.
 _Avoid_: AoE, blast radius, shrapnel
+
+**Radar Signature**:
+The weapon-specific detectability emitted when a Unit fires—low for a Howitzer and high for an MLRS—which sets the base radius of the resulting Origin Zone.
+_Avoid_: Noise, loudness, heat, detection level
+
+**Origin Zone**:
+The circular, randomly offset Battlefield Intel area plotted on the opposing Faction View when a Unit fires, guaranteed to contain its true launch coordinate and tagged by firing Unit class.
+_Avoid_: Radar ping, radar blip, blast circle, enemy marker
+
+**Counter-Battery Lock**:
+The progressive tightening of a Unit's Origin Zone radius across consecutive shots when it fires again without scooting clear of its previous firing position.
+_Avoid_: Lock-on, triangulation stack, camping penalty
