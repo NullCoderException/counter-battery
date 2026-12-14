@@ -11,13 +11,25 @@
 }
 
 .cb-hud-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: start;
   gap: 12px;
 }
 
+.cb-hud-top-center {
+  justify-self: center;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cb-hud-top-right {
+  justify-self: end;
+}
+
 .cb-hud-status {
+  justify-self: start;
   pointer-events: auto;
   padding: 8px 14px;
   border-radius: 8px;
@@ -30,9 +42,124 @@
   backdrop-filter: blur(8px);
 }
 
+.cb-wind-compass {
+  justify-self: center;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 6px 8px;
+  border-radius: 10px;
+  background: rgba(14, 19, 27, 0.86);
+  border: 1px solid rgba(114, 152, 189, 0.38);
+  backdrop-filter: blur(10px);
+  color: #e6edf3;
+}
+
+.cb-wind-compass__dial {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: radial-gradient(circle at center, rgba(30, 41, 59, 0.9), rgba(11, 16, 24, 0.95));
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  flex-shrink: 0;
+}
+
+.cb-wind-compass__north-ring {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cb-wind-compass__north-label {
+  position: absolute;
+  top: 1px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+  line-height: 1;
+}
+
+.cb-wind-compass__arrow {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.cb-wind-compass__arrow-head {
+  position: absolute;
+  top: 7px;
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 8px solid #38bdf8;
+}
+
+.cb-wind-compass__arrow-shaft {
+  width: 2px;
+  height: 16px;
+  margin-top: 4px;
+  border-radius: 1px;
+  background: linear-gradient(to top, rgba(56, 189, 248, 0.25), #38bdf8);
+}
+
+.cb-wind-compass__telemetry {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cb-wind-compass__top-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.cb-wind-compass__speed {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f1f5f9;
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-wind-compass__badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #bae6fd;
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-wind-compass__badge[data-highlighted='true'] {
+  background: rgba(245, 158, 11, 0.24);
+  border-color: rgba(251, 191, 36, 0.85);
+  color: #fde68a;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.35);
+}
+
+.cb-wind-compass__delta {
+  font-size: 10px;
+  font-weight: 600;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
 .cb-hud-toasts {
   position: fixed;
-  top: 16px;
+  top: 74px;
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -258,6 +385,120 @@
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: #8fb8de;
+}
+
+.cb-aim-presets {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cb-aim-preset-pill {
+  height: 24px;
+  border-radius: 999px;
+  border: 1px solid rgba(114, 152, 189, 0.3);
+  background: rgba(15, 23, 36, 0.8);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.cb-aim-preset-pill:hover:not(:disabled) {
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #f8fafc;
+}
+
+.cb-aim-preset-pill[data-active='true'] {
+  background: rgba(245, 158, 11, 0.22);
+  border-color: rgba(251, 191, 36, 0.8);
+  color: #fde68a;
+}
+
+.cb-aim-preset-pill:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.cb-aim-prev {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(8, 12, 18, 0.65);
+  border: 1px solid rgba(114, 152, 189, 0.22);
+}
+
+.cb-aim-prev__readout {
+  font-size: 11px;
+  font-weight: 600;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cb-aim-prev__actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.cb-aim-mini-btn {
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(114, 152, 189, 0.32);
+  background: rgba(30, 41, 59, 0.85);
+  color: #cbd5e1;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.cb-aim-mini-btn:hover:not(:disabled) {
+  background: rgba(51, 65, 85, 0.95);
+  color: #f8fafc;
+}
+
+.cb-aim-mini-btn[data-active='true'] {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.75);
+  color: #bae6fd;
+}
+
+.cb-aim-mini-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.cb-clip-risk {
+  padding: 5px 10px;
+  border-radius: 6px;
+  background: rgba(153, 27, 27, 0.42);
+  border: 1px solid rgba(248, 113, 113, 0.75);
+  color: #fecaca;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.cb-btn--fire[data-clip-risk='true'] {
+  background: #dc2626;
+  border-color: #f87171;
+  color: #fef2f2;
+}
+
+.cb-btn--fire[data-clip-risk='true']:hover:not(:disabled) {
+  background: #ef4444;
 }
 
 .cb-fire-dock__fields {
@@ -501,10 +742,6 @@
 /* Sector Bookmarks top-strip cluster (#33) */
 .cb-bookmark-strip {
   pointer-events: auto;
-  position: absolute;
-  top: 16px;
-  left: 50%;
-  transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
   gap: 4px;

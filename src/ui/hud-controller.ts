@@ -4,6 +4,7 @@ import { createBookmarkStrip } from './bookmark-strip';
 import { createFireControlDock } from './fire-control-dock';
 import { createMatchEndModal } from './match-end-modal';
 import { createStatusBanner } from './status-banner';
+import { createWindCompass } from './wind-compass';
 
 export function createHudController(
   container: HTMLElement,
@@ -17,8 +18,14 @@ export function createHudController(
   topRow.className = 'cb-hud-top';
 
   const statusBanner = createStatusBanner();
+  const topCenter = document.createElement('div');
+  topCenter.className = 'cb-hud-top-center';
   const bookmarkStrip = createBookmarkStrip(handlers);
-  topRow.append(statusBanner.bannerEl, bookmarkStrip.element);
+  const windCompass = createWindCompass();
+  topCenter.append(bookmarkStrip.element, windCompass.element);
+  const topRightSpacer = document.createElement('div');
+  topRightSpacer.className = 'cb-hud-top-right';
+  topRow.append(statusBanner.bannerEl, topCenter, topRightSpacer);
 
   const bottomRow = document.createElement('div');
   bottomRow.className = 'cb-hud-bottom';
@@ -41,6 +48,7 @@ export function createHudController(
   return {
     update(hudState: HudState): void {
       statusBanner.update(hudState);
+      windCompass.update(hudState);
       batteryCards.update(hudState);
       fireDock.update(hudState);
       matchEndModal.update(hudState);
@@ -52,6 +60,7 @@ export function createHudController(
 
     dispose(): void {
       statusBanner.dispose();
+      windCompass.dispose();
       batteryCards.dispose();
       bookmarkStrip.dispose();
       fireDock.dispose();
