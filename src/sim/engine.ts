@@ -47,6 +47,7 @@ import {
   type InternalMatchState,
   type InternalUnit,
 } from './snapshot';
+import { generateFairBattlefield } from './spawn-validator';
 import { createFlatHeightmap, sampleHeight } from './terrain';
 
 function buildFriendlyUnitView(unit: InternalUnit, heights: Float32Array): FriendlyUnitView {
@@ -117,7 +118,12 @@ function projectFactionView(state: InternalMatchState, side: FactionSide): Facti
     opposingUnits,
     destroyedWrecks: buildDestroyedWrecks(state.units, state.heights, state.turnNumber),
     intel: {
-      deploymentZone: null,
+      deploymentZone: state.deploymentZones[side]
+        ? {
+            ...state.deploymentZones[side]!,
+            center: { ...state.deploymentZones[side]!.center },
+          }
+        : null,
       originZones: [],
       impactContacts: [],
     },
@@ -430,14 +436,87 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
   };
 }
 
+function makeUnit(
+  id: string,
+  side: FactionSide,
+  unitClass: 'howitzer' | 'mlrs',
+  x: number,
+  z: number,
+): InternalUnit {
+  const profile = UNIT_PROFILES[unitClass];
+  return {
+    id,
+    side,
+    unitClass,
+    x,
+    z,
+    hp: profile.maxHp,
+    remainingBudgetMeters: profile.movementBudgetMeters,
+    reloadCooldownTurns: 0,
+    isPinned: false,
+    fireActionSpent: false,
+    counterBatteryLockLevel: 1,
+    lastFiredPosition: null,
+    destroyedOnTurn: null,
+  };
+}
+
 export function createMatchEngine(config: MatchConfig): MatchEngine {
   const seed = normalizeSeed(config.seed);
   const difficulty = config.difficulty ?? DEFAULT_DIFFICULTY_PRESET;
-  const archetype: TerrainArchetype = config.flatTerrain ? 'flat' : (config.archetype ?? 'flat');
   const prng = createPrng(seed);
-  const initialHeights = createFlatHeightmap();
-  const heights = new Float32Array(initialHeights);
 
+  let archetype: TerrainArchetype;
+  let initialHeights: Float32Array;
+  let units: InternalUnit[];
+  let deploymentZones: InternalMatchState['deploymentZones'];
+
+  if (config.flatTerrain) {
+    archetype = 'flat';
+    initialHeights = createFlatHeightmap();
+    units = createDefaultBatteryUnits();
+    deploymentZones = { player: null, ai: null };
+  } else {
+    const battlefield = generateFairBattlefield(seed, config.archetype);
+    archetype = battlefield.archetype;
+    initialHeights = battlefield.heights;
+    units = [
+      makeUnit(
+        'player-howitzer',
+        'player',
+        'howitzer',
+        battlefield.playerSpawns.howitzer.x,
+        battlefield.playerSpawns.howitzer.z,
+      ),
+      makeUnit(
+        'player-mlrs',
+        'player',
+        'mlrs',
+        battlefield.playerSpawns.mlrs.x,
+        battlefield.playerSpawns.mlrs.z,
+      ),
+      makeUnit(
+        'ai-howitzer',
+        'ai',
+        'howitzer',
+        battlefield.aiSpawns.howitzer.x,
+        battlefield.aiSpawns.howitzer.z,
+      ),
+      makeUnit(
+        'ai-mlrs',
+        'ai',
+        'mlrs',
+        battlefield.aiSpawns.mlrs.x,
+        battlefield.aiSpawns.mlrs.z,
+      ),
+    ];
+    deploymentZones = {
+      player: battlefield.playerDeploymentZone,
+      ai: battlefield.aiDeploymentZone,
+    };
+  }
+
+  const heights = new Float32Array(initialHeights);
   const state: InternalMatchState = {
     seed,
     difficulty,
@@ -450,7 +529,8 @@ export function createMatchEngine(config: MatchConfig): MatchEngine {
     previousWind: null,
     initialHeights,
     heights,
-    units: createDefaultBatteryUnits(),
+    units,
+    deploymentZones,
     playerShotsFired: 0,
     playerHits: 0,
     aiShotsFired: 0,

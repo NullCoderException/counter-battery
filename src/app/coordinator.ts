@@ -277,6 +277,17 @@ export function createAppCoordinator(
     if (event.key === 'Tab') {
       event.preventDefault();
       cycleUnitSelection();
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === '1') {
+      handlers.onFocusBookmark('friendly');
+    } else if (event.key === '2') {
+      handlers.onFocusBookmark('valley');
+    } else if (event.key === '3') {
+      handlers.onFocusBookmark('target');
+    } else if (event.key === 'Escape') {
+      renderer.cancelCinematic();
     }
   };
 
