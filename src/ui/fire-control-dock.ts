@@ -163,14 +163,39 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
     update(hudState: HudState): void {
       latestState = hudState;
       const isPlayback = hudState.playbackPhase !== 'idle';
-      const isPlayerIdle = !isPlayback && hudState.activeSide === 'player';
+      const isMatchOver = hudState.matchOutcome !== null;
+      const isPlayerIdle = !isPlayback && !isMatchOver && hudState.activeSide === 'player';
+      const selectedUnit =
+        hudState.friendlyUnits.find((u) => u.id === hudState.selectedUnitId) ?? null;
+      const isStandby =
+        selectedUnit !== null &&
+        !selectedUnit.destroyed &&
+        hudState.activatedUnitId !== null &&
+        hudState.activatedUnitId !== selectedUnit.id;
+      const canAdjustAim = isPlayerIdle && selectedUnit !== null && !selectedUnit.destroyed && !isStandby;
+
+      titleEl.textContent = selectedUnit
+        ? selectedUnit.unitClass === 'mlrs'
+          ? 'Fire Control · MLRS Rocket'
+          : 'Fire Control · 155mm Howitzer'
+        : 'Fire Control';
 
       dock.dataset.playbackActive = isPlayback ? 'true' : 'false';
-      statusEl.textContent = isPlayback
-        ? 'RESOLVING'
-        : hudState.canFire
-          ? 'READY'
-          : 'FIRED';
+      if (isMatchOver) {
+        statusEl.textContent = 'MATCH OVER';
+      } else if (isPlayback) {
+        statusEl.textContent = 'RESOLVING';
+      } else if (selectedUnit?.destroyed) {
+        statusEl.textContent = 'DESTROYED';
+      } else if (isStandby) {
+        statusEl.textContent = 'STANDBY';
+      } else if (selectedUnit && selectedUnit.reloadCooldownTurns > 0) {
+        statusEl.textContent = 'RELOADING';
+      } else if (hudState.clipRisk?.hasRisk) {
+        statusEl.textContent = 'CLIP RISK';
+      } else {
+        statusEl.textContent = hudState.canFire ? 'READY' : 'FIRED';
+      }
 
       const syncInput = (input: HTMLInputElement, value: number): void => {
         const formatted = formatAimNumber(value);
@@ -183,9 +208,9 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
       syncInput(elevationField.refs.input, hudState.draftAim.elevationDeg);
       syncInput(powerField.refs.input, hudState.draftAim.powerPct);
 
-      setFieldDisabled(azimuthField.refs, !isPlayerIdle);
-      setFieldDisabled(elevationField.refs, !isPlayerIdle);
-      setFieldDisabled(powerField.refs, !isPlayerIdle);
+      setFieldDisabled(azimuthField.refs, !canAdjustAim);
+      setFieldDisabled(elevationField.refs, !canAdjustAim);
+      setFieldDisabled(powerField.refs, !canAdjustAim);
 
       fireBtn.disabled = !isPlayerIdle || !hudState.canFire;
       endTurnBtn.disabled = !isPlayerIdle;
