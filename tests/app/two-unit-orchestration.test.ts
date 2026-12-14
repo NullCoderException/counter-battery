@@ -51,14 +51,35 @@ async function flushMicrotasks(): Promise<void> {
   await Promise.resolve();
 }
 
-function powerForFlatRangeAt45(unitClass: 'howitzer' | 'mlrs', rangeMeters: number): number {
+function solveWindCompensatedFlatAimAt45(
+  unitClass: 'howitzer' | 'mlrs',
+  fromX: number,
+  fromZ: number,
+  toX: number,
+  toZ: number,
+  wind: { readonly x: number; readonly z: number },
+): { azimuthDeg: number; powerPct: number } {
   const profile = UNIT_PROFILES[unitClass];
-  const speed = Math.sqrt(rangeMeters * 20);
-  return (
-    ((speed - profile.minMuzzleSpeedMetersPerSec) /
+  const ax = wind.x * profile.windSensitivity;
+  const az = wind.z * profile.windSensitivity;
+  const dx = toX - fromX;
+  const dz = toZ - fromZ;
+
+  let effDx = dx;
+  let effDz = dz;
+  let v = Math.sqrt(Math.hypot(dx, dz) * 20);
+  for (let i = 0; i < 8; i += 1) {
+    const t = (Math.SQRT2 * v) / 20;
+    effDx = dx - 0.5 * ax * t * t;
+    effDz = dz - 0.5 * az * t * t;
+    v = Math.sqrt(Math.hypot(effDx, effDz) * 20);
+  }
+  const azimuthDeg = ((Math.atan2(effDx, -effDz) * 180) / Math.PI + 360) % 360;
+  const powerPct =
+    ((v - profile.minMuzzleSpeedMetersPerSec) /
       (profile.maxMuzzleSpeedMetersPerSec - profile.minMuzzleSpeedMetersPerSec)) *
-    100
-  );
+    100;
+  return { azimuthDeg, powerPct };
 }
 
 describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub renderer)', () => {
@@ -181,47 +202,42 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     expect(modal.hidden).toBe(true);
     expect(showSummaryPill.hidden).toBe(true);
 
-    // Default player-howitzer at (-26, -80):
-    // Shot 1 & 2 -> ai-mlrs at (-26, 68): az = 180°, range = 148 m (60 + 60 >= 70 HP -> destroyed on Turn 2!)
-    const powerToAiMlrs = powerForFlatRangeAt45('howitzer', 148);
-    // Shot 3 & 4 -> ai-howitzer at (26, 80): dx = 52, dz = 160 -> az = atan2(52, -160) = 161.995°, range = 168.238 m
-    const azToAiHowitzer = (Math.atan2(52, -160) * 180) / Math.PI;
-    const powerToAiHowitzer = powerForFlatRangeAt45('howitzer', Math.hypot(52, 160));
+    const aimAndFireAt = async (targetX: number, targetZ: number): Promise<void> => {
+      const latestView = stub.syncCalls[stub.syncCalls.length - 1]!.view;
+      const shooter = latestView.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+      const solved = solveWindCompensatedFlatAimAt45(
+        'howitzer',
+        shooter.position.x,
+        shooter.position.z,
+        targetX,
+        targetZ,
+        latestView.wind,
+      );
+      setInputValue(root, 'azimuth', solved.azimuthDeg);
+      setInputValue(root, 'elevation', 45);
+      setInputValue(root, 'power', solved.powerPct);
+      fireBtn.click();
+      await drainTimelines(stub);
+    };
 
-    // Turn 1: hit ai-mlrs (70 -> 10 HP)
-    setInputValue(root, 'azimuth', 180);
-    setInputValue(root, 'elevation', 45);
-    setInputValue(root, 'power', powerToAiMlrs);
-    fireBtn.click();
-    await drainTimelines(stub);
+    // Turn 1: hit ai-mlrs at (-26, 68) (70 -> 10 HP)
+    await aimAndFireAt(-26, 68);
     endTurnBtn.click();
     await drainTimelines(stub);
 
     // Turn 2: destroy ai-mlrs (10 -> 0 HP -> wreck + destroyed toast!)
-    setInputValue(root, 'azimuth', 180);
-    setInputValue(root, 'elevation', 45);
-    setInputValue(root, 'power', powerToAiMlrs);
-    fireBtn.click();
-    await drainTimelines(stub);
+    await aimAndFireAt(-26, 68);
     expect(root.textContent).toContain('Enemy MLRS Destroyed!');
     endTurnBtn.click();
     await drainTimelines(stub);
 
-    // Turn 3: hit ai-howitzer (100 -> 40 HP)
-    setInputValue(root, 'azimuth', azToAiHowitzer);
-    setInputValue(root, 'elevation', 45);
-    setInputValue(root, 'power', powerToAiHowitzer);
-    fireBtn.click();
-    await drainTimelines(stub);
+    // Turn 3: hit ai-howitzer at (26, 80) (100 -> 40 HP)
+    await aimAndFireAt(26, 80);
     endTurnBtn.click();
     await drainTimelines(stub);
 
     // Turn 4: destroy ai-howitzer -> Battery Annihilation Victory!
-    setInputValue(root, 'azimuth', azToAiHowitzer);
-    setInputValue(root, 'elevation', 45);
-    setInputValue(root, 'power', powerToAiHowitzer);
-    fireBtn.click();
-    await drainTimelines(stub);
+    await aimAndFireAt(26, 80);
 
     expect(modal.hidden).toBe(false);
     expect(modal.dataset.matchResult).toBe('victory');
