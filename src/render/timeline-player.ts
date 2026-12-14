@@ -3,8 +3,10 @@ import {
   BALLISTICS_CONFIG,
   type AiHeldFireEvent,
   type CraterPatch,
+  type DestroyedWreckView,
   type ProjectileImpactedEvent,
   type ResolutionTimeline,
+  type UnitDestroyedEvent,
   type Vec3,
   type VisibleProjectileLaunchedEvent,
 } from '../contracts/sim';
@@ -14,6 +16,7 @@ export interface TimelineVisualHooks {
   onShellVisibility(visible: boolean): void;
   onApplyCraterPatch(patch: CraterPatch): void;
   onImpactEffect(position: Vec3): void;
+  onUnitDestroyed?: (wreck: DestroyedWreckView) => void;
 }
 
 export interface TimelinePlayer {
@@ -28,8 +31,10 @@ interface ActivePlayback {
   readonly resolve: () => void;
   readonly launches: VisibleProjectileLaunchedEvent[];
   readonly impacts: ProjectileImpactedEvent[];
+  readonly destroyedEvents: UnitDestroyedEvent[];
   readonly heldFires: AiHeldFireEvent[];
   readonly appliedImpactIds: Set<string>;
+  readonly emittedDestroyedIndices: Set<number>;
   readonly emittedHeldFireIndices: Set<number>;
   elapsedSec: number;
 }
@@ -106,6 +111,20 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
       }
     }
 
+    for (let i = 0; i < playback.destroyedEvents.length; i += 1) {
+      if (playback.emittedDestroyedIndices.has(i)) continue;
+      const evt = playback.destroyedEvents[i]!;
+      if (t >= evt.timeSec) {
+        playback.emittedDestroyedIndices.add(i);
+        hooks.onUnitDestroyed?.(evt.wreck);
+        playback.onCue({
+          type: 'unit_destroyed',
+          timeSec: evt.timeSec,
+          wreck: evt.wreck,
+        });
+      }
+    }
+
     return t >= playback.timeline.durationSec;
   };
 
@@ -125,6 +144,9 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
       const impacts = timeline.events.filter(
         (e): e is ProjectileImpactedEvent => e.type === 'projectile_impacted',
       );
+      const destroyedEvents = timeline.events.filter(
+        (e): e is UnitDestroyedEvent => e.type === 'unit_destroyed',
+      );
       const heldFires = timeline.events.filter(
         (e): e is AiHeldFireEvent => e.type === 'ai_held_fire',
       );
@@ -136,8 +158,10 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
           resolve,
           launches,
           impacts,
+          destroyedEvents,
           heldFires,
           appliedImpactIds: new Set<string>(),
+          emittedDestroyedIndices: new Set<number>(),
           emittedHeldFireIndices: new Set<number>(),
           elapsedSec: 0,
         };

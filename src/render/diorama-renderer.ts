@@ -6,7 +6,13 @@ import type {
   PlaybackCue,
   RendererCallbacks,
 } from '../contracts/client';
-import type { FactionView, ResolutionTimeline } from '../contracts/sim';
+import type {
+  CraterPatch,
+  DestroyedWreckView,
+  FactionView,
+  ResolutionTimeline,
+  TerrainView,
+} from '../contracts/sim';
 import { createCameraRig, type CameraRigHandle } from './camera-rig';
 import {
   createAimPreviewVisual,
@@ -18,7 +24,8 @@ import {
 } from './projectile-mesh';
 import { createTerrainMesh, type TerrainMeshHandle } from './terrain-mesh';
 import { createTimelinePlayer, type TimelinePlayer } from './timeline-player';
-import { createHowitzerMesh, type HowitzerMeshHandle } from './unit-mesh';
+import { createUnitMesh, type UnitMeshHandle } from './unit-mesh';
+import { createWreckMesh, type WreckMeshHandle } from './wreck-mesh';
 
 export function buildDioramaRenderer(): DioramaRenderer {
   let scene: THREE.Scene | null = null;
@@ -29,7 +36,11 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let aimPreviewVisual: AimPreviewVisualHandle | null = null;
   let impactFlash: ImpactFlashHandle | null = null;
   let timelinePlayer: TimelinePlayer | null = null;
-  const unitMeshes = new Map<string, HowitzerMeshHandle>();
+  const unitMeshes = new Map<string, UnitMeshHandle>();
+  const wreckMeshes = new Map<string, WreckMeshHandle>();
+  let liveTerrain: TerrainView | null = null;
+  let liveHeights: Float32Array | null = null;
+  let cleanupPointerPicking: (() => void) | null = null;
 
   let hostContainer: HTMLElement | null = null;
   let rafId: number | null = null;
@@ -52,6 +63,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
 
       timelinePlayer?.tick(dtSec);
       impactFlash?.tick(dtSec);
+      for (const wreck of wreckMeshes.values()) {
+        wreck.tick(dtSec);
+      }
 
       if (webglRenderer && scene && cameraRig) {
         webglRenderer.render(scene, cameraRig.camera);
@@ -61,20 +75,88 @@ export function buildDioramaRenderer(): DioramaRenderer {
     rafId = requestAnimationFrame(frame);
   };
 
+  const cloneTerrainSnapshot = (terrain: TerrainView): void => {
+    liveHeights = new Float32Array(terrain.heights);
+    liveTerrain = {
+      ...terrain,
+      heights: liveHeights,
+    };
+  };
+
+  const applyPatchToLiveTerrain = (patch: CraterPatch): void => {
+    if (!liveTerrain || !liveHeights) return;
+    const cols = liveTerrain.gridVertices;
+    const { minIx, maxIx, minIz, maxIz } = patch.dirtyRect;
+    const patchCols = maxIx - minIx + 1;
+    for (let iz = minIz; iz <= maxIz; iz += 1) {
+      const gridRow = iz * cols;
+      const patchRow = (iz - minIz) * patchCols;
+      for (let ix = minIx; ix <= maxIx; ix += 1) {
+        liveHeights[gridRow + ix] = patch.heights[patchRow + (ix - minIx)] ?? 0;
+      }
+    }
+    for (const handle of unitMeshes.values()) {
+      handle.settleOnTerrain(liveTerrain);
+    }
+    for (const wreck of wreckMeshes.values()) {
+      wreck.settleOnTerrain(liveTerrain);
+    }
+  };
+
+  const upsertWreckMesh = (wreck: DestroyedWreckView): void => {
+    if (!scene) return;
+    let handle = wreckMeshes.get(wreck.id);
+    if (!handle) {
+      handle = createWreckMesh(wreck, liveTerrain);
+      wreckMeshes.set(wreck.id, handle);
+      scene.add(handle.group);
+    } else {
+      handle.update(wreck, liveTerrain);
+    }
+    const livingUnit = unitMeshes.get(wreck.id);
+    if (livingUnit) {
+      livingUnit.group.visible = false;
+    }
+  };
+
+  const syncWreckMeshes = (view: FactionView): void => {
+    if (!scene) return;
+    const seenIds = new Set<string>();
+    for (const wreck of view.destroyedWrecks) {
+      seenIds.add(wreck.id);
+      upsertWreckMesh(wreck);
+    }
+    for (const [id, handle] of wreckMeshes.entries()) {
+      if (!seenIds.has(id)) {
+        scene.remove(handle.group);
+        handle.dispose();
+        wreckMeshes.delete(id);
+      }
+    }
+  };
+
   const syncUnitMeshes = (view: FactionView, interactionState: InteractionState | null): void => {
     if (!scene) return;
     const seenIds = new Set<string>();
     for (const unit of view.friendlyUnits) {
       seenIds.add(unit.id);
       let handle = unitMeshes.get(unit.id);
+      if (handle && handle.unitClass !== unit.unitClass) {
+        scene.remove(handle.group);
+        handle.dispose();
+        unitMeshes.delete(unit.id);
+        handle = undefined;
+      }
       if (!handle) {
-        handle = createHowitzerMesh(unit.id);
+        handle = createUnitMesh(unit.id, unit.unitClass);
         unitMeshes.set(unit.id, handle);
         scene.add(handle.group);
       }
       const isSelected = interactionState?.selectedUnitId === unit.id;
+      const isStandby =
+        view.activatedUnitId !== null && view.activatedUnitId !== unit.id && !unit.destroyed;
       const aim = isSelected ? interactionState.draftAim : null;
-      handle.update(unit, aim, isSelected);
+      handle.update(unit, aim, isSelected, isStandby, liveTerrain ?? view.terrain);
     }
 
     for (const [id, handle] of unitMeshes.entries()) {
@@ -143,14 +225,75 @@ export function buildDioramaRenderer(): DioramaRenderer {
       impactFlash = createImpactFlashVisual();
       scene.add(impactFlash.group);
 
+      cloneTerrainSnapshot(initialView.terrain);
+
       timelinePlayer = createTimelinePlayer({
         onShellPose: (pos, vel) => shellVisual?.setPose(pos, vel),
         onShellVisibility: (visible) => shellVisual?.setVisible(visible),
-        onApplyCraterPatch: (patch) => terrainMesh?.applyCraterPatch(patch),
+        onApplyCraterPatch: (patch) => {
+          terrainMesh?.applyCraterPatch(patch);
+          applyPatchToLiveTerrain(patch);
+        },
         onImpactEffect: (pos) => impactFlash?.trigger(pos),
+        onUnitDestroyed: (wreck) => upsertWreckMesh(wreck),
       });
 
       syncUnitMeshes(initialView, null);
+      syncWreckMeshes(initialView);
+
+      // 3D hull click raycasting for friendly Unit preview switching
+      const raycaster = new THREE.Raycaster();
+      const pointerNdc = new THREE.Vector2();
+      let downX = 0;
+      let downY = 0;
+      let trackingLeftClick = false;
+      const domEl = webglRenderer.domElement;
+
+      const onPointerDown = (event: PointerEvent): void => {
+        if (event.button === 0 && !event.altKey) {
+          trackingLeftClick = true;
+          downX = event.clientX;
+          downY = event.clientY;
+        }
+      };
+
+      const onPointerUp = (event: PointerEvent): void => {
+        if (!trackingLeftClick || event.button !== 0 || !cameraRig) return;
+        trackingLeftClick = false;
+        if (Math.hypot(event.clientX - downX, event.clientY - downY) > 6) return;
+
+        const rect = domEl.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        pointerNdc.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+        pointerNdc.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(pointerNdc, cameraRig.camera);
+
+        const visibleUnitGroups: THREE.Object3D[] = [];
+        for (const handle of unitMeshes.values()) {
+          if (handle.group.visible) {
+            visibleUnitGroups.push(handle.group);
+          }
+        }
+        const hits = raycaster.intersectObjects(visibleUnitGroups, true);
+        const firstHit = hits[0];
+        if (firstHit) {
+          let cursor: THREE.Object3D | null = firstHit.object;
+          while (cursor) {
+            if (typeof cursor.userData.unitId === 'string') {
+              callbacks.onUnitClick(cursor.userData.unitId);
+              return;
+            }
+            cursor = cursor.parent;
+          }
+        }
+      };
+
+      domEl.addEventListener('pointerdown', onPointerDown);
+      domEl.addEventListener('pointerup', onPointerUp);
+      cleanupPointerPicking = () => {
+        domEl.removeEventListener('pointerdown', onPointerDown);
+        domEl.removeEventListener('pointerup', onPointerUp);
+      };
 
       if (typeof ResizeObserver !== 'undefined') {
         resizeObserver = new ResizeObserver(handleResize);
@@ -162,10 +305,14 @@ export function buildDioramaRenderer(): DioramaRenderer {
     },
 
     syncView(view: FactionView, interactionState: InteractionState): void {
+      cloneTerrainSnapshot(view.terrain);
       terrainMesh?.syncFromTerrainView(view.terrain);
       syncUnitMeshes(view, interactionState);
+      syncWreckMeshes(view);
       const showPreview =
-        interactionState.playbackPhase === 'idle' && interactionState.mode === 'aim';
+        interactionState.playbackPhase === 'idle' &&
+        interactionState.mode === 'aim' &&
+        view.matchOutcome === null;
       aimPreviewVisual?.update(interactionState.aimPreview, showPreview);
     },
 
@@ -197,10 +344,20 @@ export function buildDioramaRenderer(): DioramaRenderer {
       timelinePlayer?.cancel();
       timelinePlayer = null;
 
+      cleanupPointerPicking?.();
+      cleanupPointerPicking = null;
+
       for (const handle of unitMeshes.values()) {
         handle.dispose();
       }
       unitMeshes.clear();
+
+      for (const handle of wreckMeshes.values()) {
+        handle.dispose();
+      }
+      wreckMeshes.clear();
+      liveTerrain = null;
+      liveHeights = null;
 
       terrainMesh?.dispose();
       terrainMesh = null;
