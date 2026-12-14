@@ -4,14 +4,17 @@ import type {
   DioramaRenderer,
   InteractionState,
   PlaybackCue,
+  PointerModifiers,
   RendererCallbacks,
 } from '../contracts/client';
-import type {
-  CraterPatch,
-  DestroyedWreckView,
-  FactionView,
-  ResolutionTimeline,
-  TerrainView,
+import {
+  BALLISTICS_CONFIG,
+  type CraterPatch,
+  type DestroyedWreckView,
+  type FactionView,
+  type ResolutionTimeline,
+  type TerrainView,
+  type Vec3,
 } from '../contracts/sim';
 import { createCameraRig, type CameraRigHandle } from './camera-rig';
 import {
@@ -19,16 +22,16 @@ import {
   type DeploymentZoneOverlayHandle,
 } from './deployment-zone-overlay';
 import {
-  createAimPreviewVisual,
   createHowitzerShellMesh,
   createImpactFlashVisual,
-  type AimPreviewVisualHandle,
   type HowitzerShellHandle,
   type ImpactFlashHandle,
 } from './projectile-mesh';
 import { createTerrainMesh, type TerrainMeshHandle } from './terrain-mesh';
 import { createTimelinePlayer, type TimelinePlayer } from './timeline-player';
+import { createTrajectoryOverlay, type TrajectoryOverlayHandle } from './trajectory-overlay';
 import { createUnitMesh, type UnitMeshHandle } from './unit-mesh';
+import { createWindStreaks, type WindStreaksHandle } from './wind-streaks';
 import { createWreckMesh, type WreckMeshHandle } from './wreck-mesh';
 
 export function buildDioramaRenderer(): DioramaRenderer {
@@ -38,7 +41,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let terrainMesh: TerrainMeshHandle | null = null;
   let deploymentZoneOverlay: DeploymentZoneOverlayHandle | null = null;
   let shellVisual: HowitzerShellHandle | null = null;
-  let aimPreviewVisual: AimPreviewVisualHandle | null = null;
+  let trajectoryOverlay: TrajectoryOverlayHandle | null = null;
+  let windStreaks: WindStreaksHandle | null = null;
   let impactFlash: ImpactFlashHandle | null = null;
   let timelinePlayer: TimelinePlayer | null = null;
   const unitMeshes = new Map<string, UnitMeshHandle>();
@@ -47,12 +51,14 @@ export function buildDioramaRenderer(): DioramaRenderer {
   const pointerNdc = new THREE.Vector2();
   let liveTerrain: TerrainView | null = null;
   let liveHeights: Float32Array | null = null;
-  let cleanupPointerPicking: (() => void) | null = null;
 
   let hostContainer: HTMLElement | null = null;
   let rafId: number | null = null;
   let lastFrameMs = 0;
   let resizeObserver: ResizeObserver | null = null;
+  let disposePointerAim: (() => void) | null = null;
+  let latestView: FactionView | null = null;
+  let latestInteraction: InteractionState | null = null;
 
   const handleResize = (): void => {
     if (!hostContainer || !webglRenderer || !cameraRig) return;
@@ -71,6 +77,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       timelinePlayer?.tick(dtSec);
       impactFlash?.tick(dtSec);
       cameraRig?.tick(dtSec);
+      windStreaks?.tick(dtSec);
       for (const wreck of wreckMeshes.values()) {
         wreck.tick(dtSec);
       }
@@ -246,8 +253,12 @@ export function buildDioramaRenderer(): DioramaRenderer {
       shellVisual = createHowitzerShellMesh();
       scene.add(shellVisual.group);
 
-      aimPreviewVisual = createAimPreviewVisual();
-      scene.add(aimPreviewVisual.group);
+      trajectoryOverlay = createTrajectoryOverlay();
+      scene.add(trajectoryOverlay.group);
+
+      windStreaks = createWindStreaks();
+      windStreaks.updateWind(initialView.wind);
+      scene.add(windStreaks.group);
 
       impactFlash = createImpactFlashVisual();
       scene.add(impactFlash.group);
@@ -265,59 +276,153 @@ export function buildDioramaRenderer(): DioramaRenderer {
         onUnitDestroyed: (wreck) => upsertWreckMesh(wreck),
       });
 
+      latestView = initialView;
       syncUnitMeshes(initialView, null);
       syncWreckMeshes(initialView);
 
-      // 3D hull click raycasting for friendly Unit preview switching
-      let downX = 0;
-      let downY = 0;
-      let trackingLeftClick = false;
+      // Unified 3D pointer picking: unit hull click selects Unit, LMB drag aims on terrain, Shift+LMB bends elevation
       const domEl = webglRenderer.domElement;
+      let isTerrainDragging = false;
+      let isShiftBending = false;
+      let dragAnchor: Vec3 | null = null;
+      let shiftStartY = 0;
+      let shiftStartElDeg = 45;
 
-      const onPointerDown = (event: PointerEvent): void => {
-        if (event.button === 0 && !event.altKey) {
-          trackingLeftClick = true;
-          downX = event.clientX;
-          downY = event.clientY;
-        }
-      };
+      const toModifiers = (event: PointerEvent): PointerModifiers => ({
+        shiftKey: event.shiftKey,
+        altKey: event.altKey,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+      });
 
-      const onPointerUp = (event: PointerEvent): void => {
-        if (!trackingLeftClick || event.button !== 0 || !cameraRig) return;
-        trackingLeftClick = false;
-        if (Math.hypot(event.clientX - downX, event.clientY - downY) > 6) return;
-
+      const setRayFromEvent = (event: PointerEvent): boolean => {
+        if (!cameraRig) return false;
         const rect = domEl.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) return;
+        if (rect.width <= 0 || rect.height <= 0) return false;
         pointerNdc.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
         pointerNdc.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(pointerNdc, cameraRig.camera);
+        return true;
+      };
 
-        const visibleUnitGroups: THREE.Object3D[] = [];
+      const pickTerrain = (event: PointerEvent): Vec3 | null => {
+        if (!terrainMesh || !setRayFromEvent(event)) return null;
+        const hits = raycaster.intersectObject(terrainMesh.mesh, false);
+        const first = hits[0];
+        if (!first) return null;
+        return { x: first.point.x, y: first.point.y, z: first.point.z };
+      };
+
+      const pickUnitId = (event: PointerEvent): string | null => {
+        if (!setRayFromEvent(event) || unitMeshes.size === 0) return null;
+        const groups: THREE.Object3D[] = [];
         for (const handle of unitMeshes.values()) {
-          if (handle.group.visible) {
-            visibleUnitGroups.push(handle.group);
+          if (handle.group.visible) groups.push(handle.group);
+        }
+        const hits = raycaster.intersectObjects(groups, true);
+        if (hits.length === 0) return null;
+        let obj: THREE.Object3D | null = hits[0]!.object;
+        while (obj) {
+          if (typeof obj.userData?.unitId === 'string') {
+            return obj.userData.unitId;
+          }
+          obj = obj.parent;
+        }
+        return null;
+      };
+
+      const emitShiftBend = (event: PointerEvent): void => {
+        if (!dragAnchor || !latestView) return;
+        const selectedId = latestInteraction?.selectedUnitId ?? latestView.friendlyUnits[0]?.id ?? null;
+        const unit = latestView.friendlyUnits.find((u) => u.id === selectedId) ?? null;
+        if (!unit) return;
+        const dyPx = shiftStartY - event.clientY;
+        const nextElDeg = Math.max(
+          BALLISTICS_CONFIG.minElevationDeg,
+          Math.min(BALLISTICS_CONFIG.maxElevationDeg, shiftStartElDeg + dyPx * 0.25),
+        );
+        const horizDist = Math.max(
+          10,
+          Math.hypot(dragAnchor.x - unit.position.x, dragAnchor.z - unit.position.z),
+        );
+        const deltaY = dragAnchor.y - unit.position.y;
+        const virtualY =
+          unit.position.y +
+          0.25 * deltaY +
+          0.25 * horizDist * Math.tan((nextElDeg * Math.PI) / 180);
+        callbacks.onTerrainClick(
+          { x: dragAnchor.x, y: virtualY, z: dragAnchor.z },
+          { ...toModifiers(event), shiftKey: true },
+        );
+      };
+
+      const onPointerDown = (event: PointerEvent): void => {
+        if (event.button !== 0 || event.altKey) return;
+        if (!event.shiftKey) {
+          const hitUnitId = pickUnitId(event);
+          if (hitUnitId) {
+            callbacks.onUnitClick(hitUnitId);
+            return;
           }
         }
-        const hits = raycaster.intersectObjects(visibleUnitGroups, true);
-        const firstHit = hits[0];
-        if (firstHit) {
-          let cursor: THREE.Object3D | null = firstHit.object;
-          while (cursor) {
-            if (typeof cursor.userData.unitId === 'string') {
-              callbacks.onUnitClick(cursor.userData.unitId);
-              return;
-            }
-            cursor = cursor.parent;
+        if (event.shiftKey) {
+          const fallbackAnchor =
+            dragAnchor ?? latestInteraction?.aimPreview?.landingPoint ?? pickTerrain(event);
+          if (!fallbackAnchor) return;
+          dragAnchor = fallbackAnchor;
+          isShiftBending = true;
+          shiftStartY = event.clientY;
+          shiftStartElDeg = latestInteraction?.draftAim.elevationDeg ?? 45;
+          return;
+        }
+        const terrainHit = pickTerrain(event);
+        if (!terrainHit) return;
+        isTerrainDragging = true;
+        dragAnchor = terrainHit;
+        callbacks.onTerrainClick(terrainHit, toModifiers(event));
+      };
+
+      const onPointerMove = (event: PointerEvent): void => {
+        if (isShiftBending) {
+          if (!event.shiftKey && isTerrainDragging) {
+            isShiftBending = false;
+          } else {
+            emitShiftBend(event);
+            return;
           }
+        }
+        if (isTerrainDragging) {
+          if (event.shiftKey) {
+            isShiftBending = true;
+            shiftStartY = event.clientY;
+            shiftStartElDeg = latestInteraction?.draftAim.elevationDeg ?? 45;
+            emitShiftBend(event);
+            return;
+          }
+          const terrainHit = pickTerrain(event);
+          if (terrainHit) {
+            dragAnchor = terrainHit;
+            callbacks.onTerrainClick(terrainHit, toModifiers(event));
+          }
+          return;
+        }
+        if (event.target === domEl) {
+          callbacks.onTerrainHover(pickTerrain(event));
         }
       };
 
+      const onPointerUp = (): void => {
+        isTerrainDragging = false;
+        isShiftBending = false;
+      };
+
       domEl.addEventListener('pointerdown', onPointerDown);
-      domEl.addEventListener('pointerup', onPointerUp);
-      cleanupPointerPicking = () => {
+      window.addEventListener('pointermove', onPointerMove);
+      window.addEventListener('pointerup', onPointerUp);
+      disposePointerAim = () => {
         domEl.removeEventListener('pointerdown', onPointerDown);
-        domEl.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointermove', onPointerMove);
+        window.removeEventListener('pointerup', onPointerUp);
       };
 
       if (typeof ResizeObserver !== 'undefined') {
@@ -331,24 +436,37 @@ export function buildDioramaRenderer(): DioramaRenderer {
 
     syncView(view: FactionView, interactionState: InteractionState): void {
       cloneTerrainSnapshot(view.terrain);
+      latestView = view;
+      latestInteraction = interactionState;
       terrainMesh?.syncFromTerrainView(view.terrain);
       terrainMesh?.setDeploymentZone(view.intel.deploymentZone);
       deploymentZoneOverlay?.sync(view.intel.deploymentZone, view.terrain);
       cameraRig?.syncFromView(view);
       syncUnitMeshes(view, interactionState);
       syncWreckMeshes(view);
+      windStreaks?.updateWind(view.wind);
       const showPreview =
         interactionState.playbackPhase === 'idle' &&
         interactionState.mode === 'aim' &&
         view.matchOutcome === null;
-      aimPreviewVisual?.update(interactionState.aimPreview, showPreview);
+      trajectoryOverlay?.update({
+        preview: interactionState.aimPreview,
+        showPreview,
+        showGhostArc: interactionState.showGhostArc,
+        ghostArcPoints: interactionState.ghostArcPoints,
+      });
     },
 
     playTimeline(timeline: ResolutionTimeline, onCue: (cue: PlaybackCue) => void): Promise<void> {
       if (!timelinePlayer) {
         return Promise.resolve();
       }
-      aimPreviewVisual?.update(null, false);
+      trajectoryOverlay?.update({
+        preview: null,
+        showPreview: false,
+        showGhostArc: false,
+        ghostArcPoints: null,
+      });
       return timelinePlayer.play(timeline, onCue);
     },
 
@@ -368,12 +486,11 @@ export function buildDioramaRenderer(): DioramaRenderer {
       window.removeEventListener('resize', handleResize);
       resizeObserver?.disconnect();
       resizeObserver = null;
+      disposePointerAim?.();
+      disposePointerAim = null;
 
       timelinePlayer?.cancel();
       timelinePlayer = null;
-
-      cleanupPointerPicking?.();
-      cleanupPointerPicking = null;
 
       for (const handle of unitMeshes.values()) {
         handle.dispose();
@@ -393,10 +510,14 @@ export function buildDioramaRenderer(): DioramaRenderer {
       deploymentZoneOverlay = null;
       shellVisual?.dispose();
       shellVisual = null;
-      aimPreviewVisual?.dispose();
-      aimPreviewVisual = null;
+      trajectoryOverlay?.dispose();
+      trajectoryOverlay = null;
+      windStreaks?.dispose();
+      windStreaks = null;
       impactFlash?.dispose();
       impactFlash = null;
+      latestView = null;
+      latestInteraction = null;
 
       cameraRig?.dispose();
       cameraRig = null;

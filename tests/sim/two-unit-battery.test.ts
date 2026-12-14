@@ -159,6 +159,8 @@ function createCombatFixture(
     ...snap,
     state: {
       ...snap.state,
+      wind: { x: 0, z: 0, speed: 0, headingDeg: 0 },
+      previousWind: null,
       ...(heights
         ? { initialHeights: Array.from(heights), heights: Array.from(heights) }
         : {}),

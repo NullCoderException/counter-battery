@@ -93,8 +93,15 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
       const expectedRange =
         (c.expectedSpeed * c.expectedSpeed * Math.sin(2 * elRad)) /
         BALLISTICS_CONFIG.gravityMetersPerSecSq;
-      const expectedX = unit.position.x + c.expectedDir.x * expectedRange;
-      const expectedZ = unit.position.z + c.expectedDir.z * expectedRange;
+      const windFactor = UNIT_PROFILES.howitzer.windSensitivity;
+      const expectedX =
+        unit.position.x +
+        c.expectedDir.x * expectedRange +
+        0.5 * initialView.wind.x * windFactor * expectedFlightTime * expectedFlightTime;
+      const expectedZ =
+        unit.position.z +
+        c.expectedDir.z * expectedRange +
+        0.5 * initialView.wind.z * windFactor * expectedFlightTime * expectedFlightTime;
       const inBounds = Math.abs(expectedX) <= 128 && Math.abs(expectedZ) <= 128;
 
       expect(impact.outOfBounds).toBe(!inBounds);
@@ -108,7 +115,16 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
   });
 
   it('matches previewAim landing point with zero-wind fire impact and rejects invalid aims or double-firing', () => {
-    const engine = createMatch({ seed: 32, flatTerrain: true });
+    const baseSnapshot = createMatch({ seed: 32, flatTerrain: true }).exportSnapshot();
+    const zeroWindSnapshot: MatchSnapshot = {
+      ...baseSnapshot,
+      state: {
+        ...baseSnapshot.state,
+        wind: { x: 0, z: 0, speed: 0, headingDeg: 0 },
+        previousWind: null,
+      },
+    };
+    const engine = restoreMatch(zeroWindSnapshot);
     const view = engine.getFactionView('player');
     const unit = view.friendlyUnits[0]!;
 

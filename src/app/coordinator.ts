@@ -16,6 +16,12 @@ import {
 import { createDioramaRenderer } from '../render';
 import { createMatch, previewAim } from '../sim';
 import { mountHud } from '../ui';
+import {
+  attachAimKeyboardController,
+  matchArcPreset,
+  resolveArcPresetAim,
+  resolveTerrainAimInteraction,
+} from './aim-input';
 import { resolveFixture } from './fixture-harness';
 import {
   createInitialSessionState,
@@ -53,6 +59,7 @@ export function createAppCoordinator(
 
   let currentView: FactionView = engine.getFactionView('player');
   let session: ClientSessionState = createInitialSessionState(currentView, fixture.initialAim);
+  let pinnedGroundTarget: { readonly x: number; readonly y: number; readonly z: number } | null = null;
   let disposed = false;
 
   const isTextInputFocused = (target: EventTarget | null): boolean => {
@@ -122,17 +129,15 @@ export function createAppCoordinator(
       return;
     }
 
-    const preview = computeCurrentAimPreview();
+    const preview = previewAim(currentView, unitId, aim);
     session = {
       ...session,
       playbackPhase: 'player_flight',
       confirmingHoldFire: false,
-      lastShotByUnit: preview
-        ? {
-            ...session.lastShotByUnit,
-            [unitId]: { aim: { ...aim }, previewPoints: preview.points },
-          }
-        : session.lastShotByUnit,
+      lastShotByUnit: {
+        ...session.lastShotByUnit,
+        [unitId]: { aim: { ...aim }, previewPoints: preview.points },
+      },
     };
 
     // Lock HUD during playback; DEFER authoritative renderer.syncView until playTimeline resolves (ADR-0003).
@@ -206,29 +211,83 @@ export function createAppCoordinator(
     syncAll();
   };
 
+  const canAdjustSelectedUnitAim = (): boolean => {
+    if (
+      disposed ||
+      session.playbackPhase !== 'idle' ||
+      currentView.activeSide !== 'player' ||
+      currentView.matchOutcome !== null ||
+      !session.selectedUnitId
+    ) {
+      return false;
+    }
+    const selected = currentView.friendlyUnits.find((u) => u.id === session.selectedUnitId) ?? null;
+    if (!selected || selected.destroyed) return false;
+    const isStandby =
+      currentView.activatedUnitId !== null && currentView.activatedUnitId !== selected.id;
+    return !isStandby;
+  };
+
   const handlers: HudHandlers = {
     onSelectUnit: (unitId) => {
-      if (disposed || session.playbackPhase !== 'idle') return;
+      if (disposed || session.playbackPhase !== 'idle' || currentView.matchOutcome !== null) return;
+      pinnedGroundTarget = null;
       session = { ...session, selectedUnitId: unitId, confirmingHoldFire: false };
       syncAll();
     },
     onSetMode: (mode) => {
-      if (disposed || session.playbackPhase !== 'idle') return;
+      if (disposed || session.playbackPhase !== 'idle' || currentView.matchOutcome !== null) return;
       session = { ...session, mode, confirmingHoldFire: false };
       syncAll();
     },
     onChangeAim: (patch) => {
-      if (disposed || session.playbackPhase !== 'idle') return;
+      if (!canAdjustSelectedUnitAim()) return;
+      pinnedGroundTarget = null;
+      const nextAim = normalizeDraftAim(session.draftAim, patch);
       session = {
         ...session,
-        draftAim: normalizeDraftAim(session.draftAim, patch),
+        draftAim: nextAim,
+        arcPreset: matchArcPreset(nextAim.elevationDeg),
         confirmingHoldFire: false,
       };
       syncAll();
     },
-    onSelectArcPreset: () => {},
-    onLoadLastShot: () => {},
-    onToggleGhostArc: () => {},
+    onSelectArcPreset: (preset) => {
+      if (!canAdjustSelectedUnitAim()) return;
+      const nextAim = resolveArcPresetAim(
+        currentView,
+        session.selectedUnitId,
+        session.draftAim,
+        preset,
+        pinnedGroundTarget,
+      );
+      session = {
+        ...session,
+        draftAim: nextAim,
+        arcPreset: preset,
+        confirmingHoldFire: false,
+      };
+      syncAll();
+    },
+    onLoadLastShot: () => {
+      if (!canAdjustSelectedUnitAim() || !session.selectedUnitId) return;
+      const lastShot = session.lastShotByUnit[session.selectedUnitId];
+      if (!lastShot) return;
+      pinnedGroundTarget = null;
+      const nextAim = normalizeDraftAim(session.draftAim, lastShot.aim);
+      session = {
+        ...session,
+        draftAim: nextAim,
+        arcPreset: matchArcPreset(nextAim.elevationDeg),
+        confirmingHoldFire: false,
+      };
+      syncAll();
+    },
+    onToggleGhostArc: () => {
+      if (disposed) return;
+      session = { ...session, showGhostArc: !session.showGhostArc };
+      syncAll();
+    },
     onFire: () => {
       void runFire();
     },
@@ -249,6 +308,7 @@ export function createAppCoordinator(
         difficulty,
         seed: nextSeed,
       });
+      pinnedGroundTarget = null;
       currentView = engine.getFactionView('player');
       session = createInitialSessionState(currentView, fixture.initialAim);
       syncAll();
@@ -302,7 +362,27 @@ export function createAppCoordinator(
       if (disposed) return;
       session = { ...session, hoveredTerrainPoint: worldPos };
     },
-    onTerrainClick: () => {},
+    onTerrainClick: (worldPos, modifiers) => {
+      if (!canAdjustSelectedUnitAim() || session.mode !== 'aim' || !session.selectedUnitId) {
+        return;
+      }
+      const update = resolveTerrainAimInteraction(
+        currentView,
+        session.selectedUnitId,
+        session.draftAim,
+        worldPos,
+        modifiers,
+      );
+      if (!update) return;
+      pinnedGroundTarget = update.groundTarget;
+      session = {
+        ...session,
+        draftAim: update.draftAim,
+        arcPreset: update.arcPreset,
+        confirmingHoldFire: false,
+      };
+      syncAll();
+    },
     onUnitClick: (unitId) => {
       handlers.onSelectUnit(unitId);
     },
@@ -311,6 +391,15 @@ export function createAppCoordinator(
       session = { ...session, cameraYawRad: yawRad };
       updateHudOnly();
     },
+  });
+
+  const keyboard = attachAimKeyboardController({
+    isAimNudgeAllowed: () => canAdjustSelectedUnitAim() && session.mode === 'aim',
+    getDraftAim: () => session.draftAim,
+    onNudgeAim: (patch) => handlers.onChangeAim(patch),
+    onFire: () => handlers.onFire(),
+    onLoadLastShot: () => handlers.onLoadLastShot(),
+    onToggleGhostArc: () => handlers.onToggleGhostArc(),
   });
 
   syncAll();
@@ -329,6 +418,7 @@ export function createAppCoordinator(
       if (typeof window !== 'undefined') {
         window.removeEventListener('keydown', onWindowKeyDown);
       }
+      keyboard.dispose();
       hud.dispose();
       renderer.dispose();
     },

@@ -10,6 +10,7 @@ import {
   type Vec2,
   type Vec3,
 } from '../contracts/sim';
+import { evaluatePreviewClipRisk } from './aiming';
 import {
   intersectSegmentWithCylinder,
   isPointInsideCylinder,
@@ -487,29 +488,7 @@ export function computeAimPreview(
     points.push(i === sampleCount ? impact.position : evaluateParabola(origin, v0, accel, t));
   }
 
-  let friendlySplash = false;
-  if (!impact.outOfBounds) {
-    for (const friendly of view.friendlyUnits) {
-      if (friendly.destroyed) continue;
-      const dist = Math.hypot(
-        impact.position.x - friendly.position.x,
-        impact.position.y - friendly.position.y,
-        impact.position.z - friendly.position.z,
-      );
-      if (dist <= profile.splashRadiusMeters) {
-        friendlySplash = true;
-        break;
-      }
-    }
-  }
-
-  const clipRisk: ClipRiskInfo = {
-    hasRisk: friendlySplash,
-    reason: friendlySplash ? 'friendly_splash' : 'none',
-    terrainClip: false,
-    friendlySplash,
-    clipPoint: friendlySplash ? impact.position : null,
-  };
+  const clipRisk = evaluatePreviewClipRisk(view, unit, origin, v0, impact);
 
   return {
     points,
