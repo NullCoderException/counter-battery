@@ -28,6 +28,7 @@ import {
 } from './fog-of-war';
 import { createPrng, normalizeSeed } from './prng';
 import { advanceSideReloadCooldownsOnTurnEnd, resolveFireSalvo } from './salvo';
+import { refreshPinnedStates, resolveScootMove } from './scoot';
 import {
   deserializeMatchState,
   serializeMatchState,
@@ -138,6 +139,7 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
         }
 
         const timeline = resolveFireSalvo(state, unit, command.aim, 'player');
+        refreshPinnedStates(state);
 
         return {
           ok: true,
@@ -161,18 +163,15 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
           message: 'Another unit is already activated this turn.',
         };
       }
-      if (moveUnit.isPinned) {
-        return {
-          ok: false,
-          code: 'unit_pinned',
-          message: 'Unit is pinned by impassable slopes and cannot move.',
-        };
+      const moveRes = resolveScootMove(state, moveUnit, command.destination, 'player');
+      if (!moveRes.ok) {
+        return moveRes;
       }
 
       return {
-        ok: false,
-        code: 'unreachable_destination',
-        message: 'Scoot movement is scheduled for a downstream slice (issue #37).',
+        ok: true,
+        timeline: moveRes.timeline,
+        view: projectFactionView(state, 'player'),
       };
     },
 
@@ -383,9 +382,12 @@ export function createMatchEngine(config: MatchConfig): MatchEngine {
     nextIntelSeq: 1,
   };
 
+  refreshPinnedStates(state);
   return buildEngineFromState(state);
 }
 
 export function restoreMatchEngine(snapshot: MatchSnapshot): MatchEngine {
-  return buildEngineFromState(deserializeMatchState(snapshot));
+  const state = deserializeMatchState(snapshot);
+  refreshPinnedStates(state);
+  return buildEngineFromState(state);
 }
