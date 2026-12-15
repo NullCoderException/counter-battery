@@ -71,6 +71,7 @@ const scratchHeapIdx = new Int32Array(TOTAL_CELLS * 2);
 const scratchHeapDist = new Float32Array(TOTAL_CELLS * 2);
 const scratchSteep = new Uint8Array(TOTAL_CELLS);
 const scratchBlocked = new Uint8Array(TOTAL_CELLS);
+const scratchImpassable = new Uint8Array(TOTAL_CELLS);
 const scratchVisited = new Uint8Array(TOTAL_CELLS);
 const scratchQueue = new Int32Array(TOTAL_CELLS);
 const TOTAL_VERTS = GRID_VERTICES * GRID_VERTICES;
@@ -420,22 +421,22 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
   const winWidth = winMaxIx - winMinIx + 1;
   const winHeight = winMaxIz - winMinIz + 1;
 
-  // Populate rough, steep, obstacle, and cell center heights strictly inside the bounded search window
+  // Populate rough, steep, and cell center heights strictly inside the bounded search window
   const steepMinIx = Math.max(PLAYABLE_MIN_CELL, winMinIx - 1);
   const steepMaxIx = Math.min(PLAYABLE_MAX_CELL, winMaxIx + 1);
   const steepMinIz = Math.max(PLAYABLE_MIN_CELL, winMinIz - 1);
   const steepMaxIz = Math.min(PLAYABLE_MAX_CELL, winMaxIz + 1);
   let steepCountInWindow = 0;
-  const hasObstacles = obstacles.length > 0;
+  let roughCountInWindow = 0;
   const roughThresh = ROUGH_THRESHOLD - 1e-6;
+  const slopeTanLimit = MAX_TRAVERSABLE_TAN_SQ + SLOPE_EPS;
 
   for (let iz = steepMinIz; iz <= steepMaxIz; iz += 1) {
-    const row = iz * GRID_CELLS;
+    const row = iz << 7;
     const vRow0 = iz * GRID_VERTICES;
     const vRow1 = vRow0 + GRID_VERTICES;
-    const cz = -HALF_WORLD + (iz + 0.5) * CELL_SIZE;
     for (let ix = steepMinIx; ix <= steepMaxIx; ix += 1) {
-      const idx = row + ix;
+      const idx = row | ix;
       const ha = heights[vRow0 + ix]!;
       const hd = heights[vRow0 + ix + 1]!;
       const hb = heights[vRow1 + ix]!;
@@ -446,6 +447,7 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
       const initY = 0.5 * (initialHeights[vRow0 + ix + 1]! + initialHeights[vRow1 + ix]!);
       if (Math.abs(curY - initY) >= roughThresh) {
         roughMask[idx] = 1;
+        roughCountInWindow += 1;
       }
 
       const dx1 = hd - ha;
@@ -454,18 +456,40 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
       const dx2 = hc - hb;
       const dz2 = hc - hd;
       const g2Sq = (dx2 * dx2 + dz2 * dz2) * INV_CELL_SQ;
-      const steep = (g1Sq > g2Sq ? g1Sq : g2Sq) > MAX_TRAVERSABLE_TAN_SQ + SLOPE_EPS ? 1 : 0;
+      const steep = (g1Sq > g2Sq ? g1Sq : g2Sq) > slopeTanLimit ? 1 : 0;
       scratchSteep[idx] = steep;
+      scratchImpassable[idx] = steep;
       if (steep === 1) steepCountInWindow += 1;
 
-      if (hasObstacles && idx !== startIdx) {
-        const cx = -HALF_WORLD + (ix + 0.5) * CELL_SIZE;
-        scratchBlocked[idx] = collidesWithObstacles(cx, cz, obstacles) ? 1 : 0;
-      } else {
-        scratchBlocked[idx] = 0;
-      }
       scratchDist[idx] = Number.POSITIVE_INFINITY;
       scratchParent[idx] = -1;
+    }
+  }
+
+  // Stamp obstacle collision footprints in O(obstacles * 7x7) instead of scanning every cell
+  const obsCellRad = Math.ceil(MIN_CLEARANCE / CELL_SIZE);
+  for (let oi = 0; oi < obstacles.length; oi += 1) {
+    const obs = obstacles[oi]!;
+    const oix = worldToCellCoord(obs.x);
+    const oiz = worldToCellCoord(obs.z);
+    const oMinIx = Math.max(steepMinIx, oix - obsCellRad);
+    const oMaxIx = Math.min(steepMaxIx, oix + obsCellRad);
+    const oMinIz = Math.max(steepMinIz, oiz - obsCellRad);
+    const oMaxIz = Math.min(steepMaxIz, oiz + obsCellRad);
+    for (let iz = oMinIz; iz <= oMaxIz; iz += 1) {
+      const cz = -HALF_WORLD + (iz + 0.5) * CELL_SIZE;
+      const dz = cz - obs.z;
+      const dzSq = dz * dz;
+      const row = iz << 7;
+      for (let ix = oMinIx; ix <= oMaxIx; ix += 1) {
+        const idx = row | ix;
+        if (idx === startIdx) continue;
+        const cx = -HALF_WORLD + (ix + 0.5) * CELL_SIZE;
+        const dx = cx - obs.x;
+        if (dx * dx + dzSq < MIN_CLEARANCE_SQ - 1e-5) {
+          scratchImpassable[idx] = 1;
+        }
+      }
     }
   }
 
@@ -484,17 +508,10 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
     ) {
       continue;
     }
-    const nIdx = niz * GRID_CELLS + nix;
-    if (scratchSteep[nIdx] === 1 || scratchBlocked[nIdx] === 1) continue;
+    const nIdx = (niz << 7) | nix;
+    if (scratchImpassable[nIdx] === 1) continue;
     if (IS_DIAG_8[d] === 1) {
-      const o1 = startIz * GRID_CELLS + nix;
-      const o2 = niz * GRID_CELLS + startIx;
-      if (
-        scratchSteep[o1] === 1 ||
-        scratchBlocked[o1] === 1 ||
-        scratchSteep[o2] === 1 ||
-        scratchBlocked[o2] === 1
-      ) {
+      if (scratchImpassable[(startIz << 7) | nix] === 1 || scratchImpassable[(niz << 7) | startIx] === 1) {
         continue;
       }
     }
@@ -512,52 +529,35 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
   scratchDist[startIdx] = 0;
 
   if (!isPinned && budget > 0) {
-    let heapSize = 0;
-    const push = (idx: number, dist: number): void => {
-      let i = heapSize;
-      heapSize += 1;
-      scratchHeapIdx[i] = idx;
-      scratchHeapDist[i] = dist;
-      while (i > 0) {
-        const p = (i - 1) >> 1;
-        if (scratchHeapDist[p]! <= scratchHeapDist[i]!) break;
-        const ti = scratchHeapIdx[p]!;
-        const td = scratchHeapDist[p]!;
-        scratchHeapIdx[p] = scratchHeapIdx[i]!;
-        scratchHeapDist[p] = scratchHeapDist[i]!;
-        scratchHeapIdx[i] = ti;
-        scratchHeapDist[i] = td;
-        i = p;
-      }
-    };
+    let heapSize = 1;
+    scratchHeapIdx[0] = startIdx;
+    scratchHeapDist[0] = 0;
 
     const budgetLimit = budget + BUDGET_EPS;
-    const slopeTanLimit = MAX_TRAVERSABLE_TAN_SQ + SLOPE_EPS;
-    push(startIdx, 0);
+    const hasRough = roughCountInWindow > 0;
 
     while (heapSize > 0) {
-      const curIdx = scratchHeapIdx[0]!;
-      const poppedDist = scratchHeapDist[0]!;
+      const curIdx: number = scratchHeapIdx[0]!;
+      const poppedDist: number = scratchHeapDist[0]!;
       heapSize -= 1;
       if (heapSize > 0) {
-        scratchHeapIdx[0] = scratchHeapIdx[heapSize]!;
-        scratchHeapDist[0] = scratchHeapDist[heapSize]!;
+        const lastIdx = scratchHeapIdx[heapSize]!;
+        const lastDist = scratchHeapDist[heapSize]!;
         let i = 0;
-        while (true) {
-          const l = i * 2 + 1;
-          const r = l + 1;
-          let smallest = i;
-          if (l < heapSize && scratchHeapDist[l]! < scratchHeapDist[smallest]!) smallest = l;
-          if (r < heapSize && scratchHeapDist[r]! < scratchHeapDist[smallest]!) smallest = r;
-          if (smallest === i) break;
-          const ti = scratchHeapIdx[smallest]!;
-          const td = scratchHeapDist[smallest]!;
-          scratchHeapIdx[smallest] = scratchHeapIdx[i]!;
-          scratchHeapDist[smallest] = scratchHeapDist[i]!;
-          scratchHeapIdx[i] = ti;
-          scratchHeapDist[i] = td;
-          i = smallest;
+        const halfHeap = heapSize >> 1;
+        while (i < halfHeap) {
+          let child = (i << 1) + 1;
+          const right = child + 1;
+          if (right < heapSize && scratchHeapDist[right]! < scratchHeapDist[child]!) {
+            child = right;
+          }
+          if (lastDist <= scratchHeapDist[child]!) break;
+          scratchHeapIdx[i] = scratchHeapIdx[child]!;
+          scratchHeapDist[i] = scratchHeapDist[child]!;
+          i = child;
         }
+        scratchHeapIdx[i] = lastIdx;
+        scratchHeapDist[i] = lastDist;
       }
 
       if (poppedDist > scratchDist[curIdx]! + 1e-9 || poppedDist > budgetLimit) continue;
@@ -569,26 +569,17 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
       const cx = isStart ? origin.x : -HALF_WORLD + (cix + 0.5) * CELL_SIZE;
       const cz = isStart ? origin.z : -HALF_WORLD + (ciz + 0.5) * CELL_SIZE;
       const cy = isStart ? originY : scratchCellY[curIdx]!;
-      const cMult = roughMask[curIdx] === 1 ? ROUGH_MULT : 1.0;
+      const cMult = hasRough && roughMask[curIdx] === 1 ? ROUGH_MULT : 1.0;
 
       for (let d = 0; d < 8; d += 1) {
-        const dx = DX_8[d]!;
-        const dz = DZ_8[d]!;
-        const nix = cix + dx;
-        const niz = ciz + dz;
+        const nix = cix + DX_8[d]!;
+        const niz = ciz + DZ_8[d]!;
         if (nix < winMinIx || nix > winMaxIx || niz < winMinIz || niz > winMaxIz) continue;
         const nIdx = (niz << 7) | nix;
-        if (scratchSteep[nIdx] === 1 || scratchBlocked[nIdx] === 1) continue;
+        if (scratchImpassable[nIdx] === 1) continue;
 
         if (IS_DIAG_8[d] === 1) {
-          const o1 = (ciz << 7) | nix;
-          const o2 = (niz << 7) | cix;
-          if (
-            scratchSteep[o1] === 1 ||
-            scratchBlocked[o1] === 1 ||
-            scratchSteep[o2] === 1 ||
-            scratchBlocked[o2] === 1
-          ) {
+          if (scratchImpassable[(ciz << 7) | nix] === 1 || scratchImpassable[(niz << 7) | cix] === 1) {
             continue;
           }
         }
@@ -602,23 +593,37 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
           const horizSq = ddx * ddx + ddz * ddz;
           if (dy !== 0 && dy * dy > slopeTanLimit * horizSq) continue;
           dist3d = Math.sqrt(horizSq + dy * dy);
+        } else if (dy === 0) {
+          dist3d = HORIZ_DIST_8[d]!;
         } else {
-          if (dy === 0) {
-            dist3d = HORIZ_DIST_8[d]!;
-          } else {
-            const horizSq = HORIZ_SQ_8[d]!;
-            if (dy * dy > slopeTanLimit * horizSq) continue;
-            dist3d = Math.sqrt(horizSq + dy * dy);
-          }
+          const horizSq = HORIZ_SQ_8[d]!;
+          if (dy * dy > slopeTanLimit * horizSq) continue;
+          dist3d = Math.sqrt(horizSq + dy * dy);
         }
 
-        const nMult = roughMask[nIdx] === 1 ? ROUGH_MULT : 1.0;
-        const nextDist = poppedDist + dist3d * 0.5 * (cMult + nMult);
+        let nextDist: number;
+        if (hasRough) {
+          const nMult = roughMask[nIdx] === 1 ? ROUGH_MULT : 1.0;
+          nextDist = poppedDist + dist3d * 0.5 * (cMult + nMult);
+        } else {
+          nextDist = poppedDist + dist3d;
+        }
+
         if (nextDist <= searchLimit && nextDist + 1e-9 < scratchDist[nIdx]!) {
           scratchDist[nIdx] = nextDist;
           scratchParent[nIdx] = curIdx;
           if (nextDist <= budgetLimit) {
-            push(nIdx, nextDist);
+            let hi = heapSize;
+            heapSize += 1;
+            while (hi > 0) {
+              const p = (hi - 1) >> 1;
+              if (scratchHeapDist[p]! <= nextDist) break;
+              scratchHeapIdx[hi] = scratchHeapIdx[p]!;
+              scratchHeapDist[hi] = scratchHeapDist[p]!;
+              hi = p;
+            }
+            scratchHeapIdx[hi] = nIdx;
+            scratchHeapDist[hi] = nextDist;
           }
         }
       }
