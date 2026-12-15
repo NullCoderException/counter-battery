@@ -88,7 +88,7 @@ export function projectInteractionState(
 function getStatusPillText(phase: PlaybackPhase): string | null {
   switch (phase) {
     case 'player_flight':
-      return 'Shell In Flight…';
+      return 'Drag or [Esc] to free camera';
     case 'ai_turn':
       return 'Enemy Turn';
     case 'ai_incoming':

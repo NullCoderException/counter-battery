@@ -24,9 +24,8 @@ export function createStatusBanner(): StatusBannerView {
     toastRegionEl,
 
     update(hudState: HudState): void {
-      bannerEl.textContent =
-        hudState.statusPillText ??
-        `Turn ${hudState.turnNumber} · ${hudState.activeSide.toUpperCase()}`;
+      // Playback status pills render in the collapsed bottom-dock pill (hud-controller).
+      bannerEl.textContent = `Turn ${hudState.turnNumber} · ${hudState.activeSide.toUpperCase()}`;
     },
 
     pushToast(toast: HudToast): void {

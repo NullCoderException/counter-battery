@@ -149,7 +149,9 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
           if (unit.reloadCooldownTurns > 0) {
             const pill = document.createElement('span');
             pill.className = 'cb-unit-pill cb-unit-pill--warn';
-            pill.textContent = `RELOAD (${unit.reloadCooldownTurns})`;
+            const turns = unit.reloadCooldownTurns;
+            pill.textContent = `Reloading · ${turns} ${turns === 1 ? 'turn' : 'turns'}`;
+            pill.dataset.unitReloading = unit.id;
             refs.pills.appendChild(pill);
           }
           if (unit.isPinned) {

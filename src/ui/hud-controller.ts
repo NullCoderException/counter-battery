@@ -29,6 +29,15 @@ export function createHudController(
 
   const bottomRow = document.createElement('div');
   bottomRow.className = 'cb-hud-bottom';
+  bottomRow.dataset.hudBottom = 'true';
+  bottomRow.dataset.playbackActive = 'false';
+
+  // Compact ADR-0001-safe status pill left behind when the bottom docks collapse during playback.
+  const playbackPill = document.createElement('div');
+  playbackPill.className = 'cb-hud-playback-pill';
+  playbackPill.dataset.hudPlaybackPill = 'true';
+  playbackPill.setAttribute('role', 'status');
+  playbackPill.hidden = true;
 
   const batteryCards = createBatteryCards(handlers);
   const fireDock = createFireControlDock(handlers);
@@ -40,6 +49,7 @@ export function createHudController(
     topRow,
     statusBanner.toastRegionEl,
     matchEndModal.showSummaryPillEl,
+    playbackPill,
     bottomRow,
     matchEndModal.modalEl,
   );
@@ -52,6 +62,12 @@ export function createHudController(
       batteryCards.update(hudState);
       fireDock.update(hudState);
       matchEndModal.update(hudState);
+
+      const isPlayback = hudState.playbackPhase !== 'idle';
+      bottomRow.dataset.playbackActive = isPlayback ? 'true' : 'false';
+      const pillText = isPlayback ? hudState.statusPillText : null;
+      playbackPill.hidden = pillText === null;
+      playbackPill.textContent = pillText ?? '';
     },
 
     pushToast(toast: HudToast): void {
