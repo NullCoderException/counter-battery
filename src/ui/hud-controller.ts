@@ -5,6 +5,7 @@ import { createFireControlDock } from './fire-control-dock';
 import { createHotkeyOverlay } from './hotkey-overlay';
 import { createIntelFeed } from './intel-feed';
 import { createMatchEndModal } from './match-end-modal';
+import { createMatchStartModal } from './match-start-modal';
 import { createStatusBanner } from './status-banner';
 import { createWindCompass } from './wind-compass';
 
@@ -20,6 +21,11 @@ export function createHudController(
   topRow.className = 'cb-hud-top';
 
   const statusBanner = createStatusBanner();
+  const matchStartModal = createMatchStartModal(handlers);
+  const topLeft = document.createElement('div');
+  topLeft.className = 'cb-hud-top-left';
+  topLeft.append(statusBanner.bannerEl, matchStartModal.difficultyPillEl);
+
   const topCenter = document.createElement('div');
   topCenter.className = 'cb-hud-top-center';
   const bookmarkStrip = createBookmarkStrip(handlers);
@@ -30,7 +36,7 @@ export function createHudController(
   const intelFeed = createIntelFeed(handlers);
   const hotkeyOverlay = createHotkeyOverlay(handlers);
   topRight.append(intelFeed.element, hotkeyOverlay.triggerBtnEl);
-  topRow.append(statusBanner.bannerEl, topCenter, topRight);
+  topRow.append(topLeft, topCenter, topRight);
 
   const bottomRow = document.createElement('div');
   bottomRow.className = 'cb-hud-bottom';
@@ -57,6 +63,7 @@ export function createHudController(
     playbackPill,
     bottomRow,
     hotkeyOverlay.overlayEl,
+    matchStartModal.modalEl,
     matchEndModal.modalEl,
   );
   container.appendChild(root);
@@ -69,6 +76,7 @@ export function createHudController(
       batteryCards.update(hudState);
       fireDock.update(hudState);
       hotkeyOverlay.update(hudState);
+      matchStartModal.update(hudState);
       matchEndModal.update(hudState);
 
       const isPlayback = hudState.playbackPhase !== 'idle';
@@ -91,6 +99,7 @@ export function createHudController(
       bookmarkStrip.dispose();
       fireDock.dispose();
       hotkeyOverlay.dispose();
+      matchStartModal.dispose();
       matchEndModal.dispose();
       root.remove();
     },

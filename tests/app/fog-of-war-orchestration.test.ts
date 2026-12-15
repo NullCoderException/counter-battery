@@ -12,10 +12,12 @@ import {
   type FactionView,
   type ImpactContactPlottedEvent,
   type MaskedProjectileLaunchedEvent,
+  type MatchEngine,
   type ResolutionTimeline,
   type UnitDestroyedEvent,
 } from '../../src/contracts/sim';
 import { bootstrapApp, type AppShellHandle } from '../../src/app';
+import { createMatch } from '../../src/sim';
 
 interface DeferredTimelineCall {
   readonly timeline: ResolutionTimeline;
@@ -99,12 +101,12 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
     hudRoot = null;
   });
 
-  function setupApp(search: string): { stub: StubDioramaRenderer; hudRoot: HTMLDivElement } {
+  function setupApp(search: string, engine?: MatchEngine): { stub: StubDioramaRenderer; hudRoot: HTMLDivElement } {
     dioramaRoot = document.createElement('div');
     hudRoot = document.createElement('div');
     document.body.append(dioramaRoot, hudRoot);
     const stub = new StubDioramaRenderer();
-    app = bootstrapApp(dioramaRoot, hudRoot, { renderer: stub, search });
+    app = bootstrapApp(dioramaRoot, hudRoot, { renderer: stub, search, ...(engine ? { engine } : {}) });
     return { stub, hudRoot };
   }
 
@@ -115,7 +117,8 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
   }
 
   it('triggers qualitative Impact Contact toast via onCue (never exact enemy damage), updates Enemy Battery & Intel strip with click-to-focus, and clears contact on Destroyed reveal', async () => {
-    const { stub, hudRoot: root } = setupApp('?fixture=two-unit-battery');
+    const engine = createMatch({ seed: 35, flatTerrain: true });
+    const { stub, hudRoot: root } = setupApp('?fixture=two-unit-battery', engine);
 
     const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
     const endTurnBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="end-turn"]')!;
@@ -178,11 +181,19 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
       await flushMicrotasks();
     }
 
-    // Direct hit on ai-howitzer (26, 80) finishes off remaining HP (was <= 70 -> 60 dmg direct? Do 2nd shot if needed)
-    const fireDirectAt = async (tx: number, tz: number) => {
+    // Direct hit on ai-howitzer at its live (post-Scoot) position finishes off remaining HP
+    const fireDirectAtAiHowitzer = async () => {
       const v = stub.syncCalls[stub.syncCalls.length - 1]!.view;
       const u = v.friendlyUnits.find((item) => item.id === 'player-howitzer')!;
-      const solved = solveWindCompensatedFlatAimAt45('howitzer', u.position.x, u.position.z, tx, tz, v.wind);
+      const aiHow = engine.getFactionView('ai').friendlyUnits.find((item) => item.id === 'ai-howitzer')!;
+      const solved = solveWindCompensatedFlatAimAt45(
+        'howitzer',
+        u.position.x,
+        u.position.z,
+        aiHow.position.x,
+        aiHow.position.z,
+        v.wind,
+      );
       setInputValue(root, 'azimuth', solved.azimuthDeg);
       setInputValue(root, 'elevation', 45);
       setInputValue(root, 'power', solved.powerPct);
@@ -198,7 +209,7 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
       await flushMicrotasks();
     };
 
-    await fireDirectAt(26, 80);
+    await fireDirectAtAiHowitzer();
     if (root.querySelector<HTMLButtonElement>('[data-enemy-unit="ai-howitzer"]')?.dataset.enemyVisibility !== 'destroyed') {
       endTurnBtn.click();
       await flushMicrotasks();
@@ -206,7 +217,7 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
         stub.pendingTimelines.shift()!.resolve();
         await flushMicrotasks();
       }
-      await fireDirectAt(26, 80);
+      await fireDirectAtAiHowitzer();
     }
 
     const destroyedSlot = root.querySelector<HTMLButtonElement>('[data-enemy-unit="ai-howitzer"]')!;

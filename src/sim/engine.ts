@@ -16,6 +16,13 @@ import {
   type TimelineEvent,
   type TurnEndedEvent,
 } from '../contracts/sim';
+import {
+  chooseAiScootDestination,
+  createEmptyAiMemory,
+  planAiTurnFromView,
+  recordAiEmptyProbe,
+  recordAiScootDirection,
+} from './ai-commander';
 import { isValidAim } from './ballistics';
 import {
   createDefaultBatteryUnits,
@@ -23,7 +30,6 @@ import {
 } from './combat';
 import {
   ageObserverIntelOnOpposingTurnEnd,
-  chooseFairAiFireFromView,
   projectFactionView,
 } from './fog-of-war';
 import { createPrng, normalizeSeed } from './prng';
@@ -189,15 +195,86 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
 
       const preset = AI_DIFFICULTY_PRESETS[state.difficulty];
       const aiView = projectFactionView(state, 'ai');
-      const aiShot = chooseFairAiFireFromView(aiView, state.prng);
+      const plan = planAiTurnFromView(aiView, state.aiMemory, state.prng);
 
-      if (aiShot !== null) {
-        const aiUnit = state.units.find((u) => u.id === aiShot.unitId && u.side === 'ai');
-        if (aiUnit && aiUnit.hp > 0) {
-          const maskedTimeline = resolveFireSalvo(state, aiUnit, aiShot.aim, 'player', {
+      // Execute silent pre-fire Scoot (or Scoot-Only repositioning) inside sim — NEVER emit UnitMovedEvent to player (ADR-0001)
+      if (plan.unitId !== null && plan.preFireMoveDestination !== null) {
+        const moveUnit = state.units.find((u) => u.id === plan.unitId && u.side === 'ai');
+        if (moveUnit && moveUnit.hp > 0) {
+          const fromPos = { x: moveUnit.x, z: moveUnit.z };
+          const moveRes = resolveScootMove(state, moveUnit, plan.preFireMoveDestination, 'ai');
+          if (moveRes.ok) {
+            recordAiScootDirection(state.aiMemory, moveUnit.id, fromPos, {
+              x: moveUnit.x,
+              z: moveUnit.z,
+            });
+          }
+        }
+      }
+
+      if (plan.kind === 'fire' && plan.unitId !== null && plan.aim !== null) {
+        const aiUnit = state.units.find((u) => u.id === plan.unitId && u.side === 'ai');
+        if (aiUnit && aiUnit.hp > 0 && aiUnit.reloadCooldownTurns === 0 && !aiUnit.fireActionSpent) {
+          const preFireAiView = projectFactionView(state, 'ai');
+          const preContactIds = new Set(preFireAiView.intel.impactContacts.map((c) => c.id));
+          const preWreckIds = new Set(preFireAiView.destroyedWrecks.map((w) => w.id));
+
+          const maskedTimeline = resolveFireSalvo(state, aiUnit, plan.aim, 'player', {
             preFireBeatSec: preset.preFireBeatSec,
           });
           refreshPinnedStates(state);
+
+          // Update AI epistemic memory strictly from AI's own observed FactionView outcomes (ADR-0001)
+          const postFireAiView = projectFactionView(state, 'ai');
+          const confirmedHit =
+            postFireAiView.intel.impactContacts.some((c) => !preContactIds.has(c.id)) ||
+            postFireAiView.destroyedWrecks.some((w) => !preWreckIds.has(w.id));
+
+          if (!confirmedHit) {
+            // Compute centroid of non-OOB landing points from this shot and remember as empty probe
+            let sumX = 0;
+            let sumZ = 0;
+            let count = 0;
+            for (const evt of maskedTimeline.events) {
+              if (evt.type === 'projectile_impacted' && !evt.outOfBounds) {
+                sumX += evt.position.x;
+                sumZ += evt.position.z;
+                count += 1;
+              }
+            }
+            if (count > 0) {
+              recordAiEmptyProbe(
+                state.aiMemory,
+                { x: sumX / count, z: sumZ / count },
+                preset.maxRememberedEmptyProbes,
+              );
+            }
+          }
+
+          // Disciplined own-history post-fire Scoot (silent in simulation, ADR-0001 / ADR-0002)
+          if (evaluateMatchOutcome(state) === null && aiUnit.hp > 0 && !aiUnit.isPinned) {
+            const postFireUnitView = postFireAiView.friendlyUnits.find((u) => u.id === aiUnit.id);
+            if (postFireUnitView) {
+              const postDest = chooseAiScootDestination(
+                postFireAiView,
+                postFireUnitView,
+                state.aiMemory,
+                state.prng,
+                'post_fire',
+              );
+              if (postDest) {
+                const fromPos = { x: aiUnit.x, z: aiUnit.z };
+                const scootRes = resolveScootMove(state, aiUnit, postDest, 'ai');
+                if (scootRes.ok) {
+                  recordAiScootDirection(state.aiMemory, aiUnit.id, fromPos, {
+                    x: aiUnit.x,
+                    z: aiUnit.z,
+                  });
+                }
+              }
+            }
+          }
+
           advanceSideReloadCooldownsOnTurnEnd(state, 'ai');
           ageObserverIntelOnOpposingTurnEnd(state, 'ai');
 
@@ -378,6 +455,7 @@ export function createMatchEngine(config: MatchConfig): MatchEngine {
       player: [],
       ai: [],
     },
+    aiMemory: createEmptyAiMemory(),
     playerShotsFired: 0,
     playerHits: 0,
     aiShotsFired: 0,

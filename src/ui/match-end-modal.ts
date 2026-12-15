@@ -92,7 +92,14 @@ export function createMatchEndModal(handlers: HudHandlers): MatchEndModalView {
   inspectBtn.textContent = 'Inspect Battlefield';
   inspectBtn.addEventListener('click', () => handlers.onToggleInspect());
 
-  actions.append(newMatchBtn, inspectBtn);
+  const setupBtn = document.createElement('button');
+  setupBtn.type = 'button';
+  setupBtn.className = 'cb-btn cb-btn--end-turn';
+  setupBtn.dataset.hudAction = 'change-difficulty';
+  setupBtn.textContent = 'Difficulty & Seed';
+  setupBtn.addEventListener('click', () => handlers.onOpenMatchStart?.());
+
+  actions.append(newMatchBtn, setupBtn, inspectBtn);
   dialog.append(titleEl, subtitleEl, statsGrid, actions);
   modalEl.appendChild(dialog);
 

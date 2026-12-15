@@ -41,6 +41,7 @@ export function normalizeDraftAim(current: AimSolution, patch: Partial<AimSoluti
 export function createInitialSessionState(
   initialView: FactionView,
   initialAim: AimSolution = DEFAULT_WALKING_SKELETON_AIM,
+  matchStartOpen = false,
 ): ClientSessionState {
   const firstUnit = initialView.friendlyUnits.find((u) => !u.destroyed) ?? null;
   return {
@@ -57,7 +58,7 @@ export function createInitialSessionState(
     confirmingHoldFire: false,
     inspectingBattlefield: false,
     hotkeyOverlayOpen: false,
-    matchStartOpen: false,
+    matchStartOpen,
     cameraYawRad: 0,
   };
 }

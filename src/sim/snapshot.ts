@@ -15,6 +15,7 @@ import {
   type Vec3,
   type WindVector,
 } from '../contracts/sim';
+import { createEmptyAiMemory, type AiEpistemicMemory } from './ai-commander';
 import { restorePrng, type Prng } from './prng';
 import { GRID_VERTICES } from './terrain';
 
@@ -80,6 +81,7 @@ export interface InternalMatchState {
     player: InternalImpactContact[];
     ai: InternalImpactContact[];
   };
+  readonly aiMemory: AiEpistemicMemory;
   playerShotsFired: number;
   playerHits: number;
   aiShotsFired: number;
@@ -288,6 +290,44 @@ function readOriginZones(value: JsonValue | undefined): InternalOriginZone[] {
   return out;
 }
 
+function serializeAiMemory(memory: AiEpistemicMemory): JsonObject {
+  const lastScootDirByUnit: Record<string, JsonObject> = {};
+  for (const [unitId, dir] of Object.entries(memory.lastScootDirByUnit)) {
+    lastScootDirByUnit[unitId] = { x: dir.x, z: dir.z };
+  }
+  return {
+    probedEmptySpots: memory.probedEmptySpots.map((pt) => ({ x: pt.x, z: pt.z })),
+    lastScootDirByUnit,
+  };
+}
+
+function readAiMemory(value: JsonValue | undefined): AiEpistemicMemory {
+  if (!isJsonObject(value)) return createEmptyAiMemory();
+  const probedEmptySpots: Vec2[] = [];
+  if (Array.isArray(value.probedEmptySpots)) {
+    for (const item of value.probedEmptySpots) {
+      if (!isJsonObject(item)) continue;
+      const x = Number(item.x);
+      const z = Number(item.z);
+      if (Number.isFinite(x) && Number.isFinite(z)) {
+        probedEmptySpots.push({ x, z });
+      }
+    }
+  }
+  const lastScootDirByUnit: Record<UnitId, Vec2> = {};
+  if (isJsonObject(value.lastScootDirByUnit)) {
+    for (const [unitId, dirVal] of Object.entries(value.lastScootDirByUnit)) {
+      if (!isJsonObject(dirVal)) continue;
+      const x = Number(dirVal.x);
+      const z = Number(dirVal.z);
+      if (Number.isFinite(x) && Number.isFinite(z)) {
+        lastScootDirByUnit[unitId] = { x, z };
+      }
+    }
+  }
+  return { probedEmptySpots, lastScootDirByUnit };
+}
+
 export function serializeMatchState(state: InternalMatchState): MatchSnapshot {
   return {
     version: 1,
@@ -316,6 +356,7 @@ export function serializeMatchState(state: InternalMatchState): MatchSnapshot {
         player: state.impactContacts.player.map(serializeImpactContact),
         ai: state.impactContacts.ai.map(serializeImpactContact),
       },
+      aiMemory: serializeAiMemory(state.aiMemory),
       playerShotsFired: state.playerShotsFired,
       playerHits: state.playerHits,
       aiShotsFired: state.aiShotsFired,
@@ -363,6 +404,7 @@ export function deserializeMatchState(snapshot: MatchSnapshot): InternalMatchSta
       player: rawContacts ? readImpactContacts(rawContacts.player) : [],
       ai: rawContacts ? readImpactContacts(rawContacts.ai) : [],
     },
+    aiMemory: readAiMemory(raw.aiMemory),
     playerShotsFired: typeof raw.playerShotsFired === 'number' ? raw.playerShotsFired : 0,
     playerHits: typeof raw.playerHits === 'number' ? raw.playerHits : 0,
     aiShotsFired: typeof raw.aiShotsFired === 'number' ? raw.aiShotsFired : 0,
