@@ -12,6 +12,7 @@ import {
   type FactionView,
   type MatchConfig,
   type MatchEngine,
+  type ResolutionTimeline,
 } from '../contracts/sim';
 import { createDioramaRenderer } from '../render';
 import { createMatch, previewAim } from '../sim';
@@ -53,7 +54,9 @@ export function createAppCoordinator(
   const search = options.search ?? (typeof window !== 'undefined' ? window.location.search : '');
   const fixture = resolveFixture(search, options.matchConfig);
 
-  let engine: MatchEngine = createMatch(fixture.matchConfig);
+  let engine: MatchEngine = fixture.createEngine
+    ? fixture.createEngine()
+    : createMatch(fixture.matchConfig);
   const renderer: DioramaRenderer = options.renderer ?? createDioramaRenderer();
   const mountHudImpl: MountHudFn = options.mountHudFn ?? mountHud;
 
@@ -93,6 +96,31 @@ export function createAppCoordinator(
     hud.update(projectHudState(currentView, session, preview));
   };
 
+  const emitFriendlyDamageToasts = (timeline: ResolutionTimeline, view: FactionView): void => {
+    const totals = new Map<string, { damage: number; remainingHp: number }>();
+    for (const evt of timeline.events) {
+      if (evt.type !== 'projectile_impacted') continue;
+      for (const report of evt.friendlyDamage) {
+        const prev = totals.get(report.unitId);
+        totals.set(report.unitId, {
+          damage: (prev?.damage ?? 0) + report.damage,
+          remainingHp: report.remainingHp,
+        });
+      }
+    }
+    for (const [unitId, summary] of totals.entries()) {
+      if (summary.damage <= 0) continue;
+      const unit = view.friendlyUnits.find((u) => u.id === unitId);
+      const className = unit?.unitClass === 'mlrs' ? 'MLRS' : 'Howitzer';
+      const maxHp = unit?.maxHp ?? 100;
+      hud.pushToast({
+        message: `Friendly ${className} hit (-${summary.damage} HP · ${summary.remainingHp}/${maxHp} HP)`,
+        tone: 'danger',
+        durationMs: 3000,
+      });
+    }
+  };
+
   const handlePlaybackCue = (cue: PlaybackCue): void => {
     if (disposed) return;
     if (cue.type === 'ai_held_fire') {
@@ -106,13 +134,30 @@ export function createAppCoordinator(
     } else if (cue.type === 'incoming_visible') {
       session = { ...session, playbackPhase: 'ai_incoming' };
       updateHudOnly();
+      hud.pushToast({
+        message: 'Incoming Fire!',
+        tone: 'danger',
+        durationMs: 3000,
+      });
+    } else if (cue.type === 'impact_contact') {
+      const bandLabel =
+        cue.intel.hitBand === 'direct'
+          ? 'Direct Hit!'
+          : cue.intel.hitBand === 'heavy'
+            ? 'Heavy Splash!'
+            : 'Light Splash';
+      hud.pushToast({
+        message: `Impact Contact — ${bandLabel}`,
+        tone: cue.intel.hitBand === 'light' ? 'info' : 'success',
+        durationMs: 3000,
+      });
     } else if (cue.type === 'unit_destroyed') {
       const className = cue.wreck.unitClass === 'howitzer' ? 'Howitzer' : 'MLRS';
       const isEnemy = cue.wreck.side === 'ai';
       hud.pushToast({
         message: isEnemy ? `Enemy ${className} Destroyed!` : `Friendly ${className} Destroyed!`,
         tone: isEnemy ? 'success' : 'danger',
-        durationMs: 3200,
+        durationMs: 3000,
       });
     }
   };
@@ -154,6 +199,7 @@ export function createAppCoordinator(
       inspectingBattlefield: currentView.matchOutcome ? false : session.inspectingBattlefield,
     };
     syncAll();
+    emitFriendlyDamageToasts(result.timeline, currentView);
   };
 
   const runEndTurn = async (): Promise<void> => {
@@ -209,6 +255,7 @@ export function createAppCoordinator(
       confirmingHoldFire: false,
     };
     syncAll();
+    emitFriendlyDamageToasts(aiRes.timeline, currentView);
   };
 
   const canAdjustSelectedUnitAim = (): boolean => {
