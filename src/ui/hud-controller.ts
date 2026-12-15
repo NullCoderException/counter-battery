@@ -2,6 +2,7 @@ import type { HudController, HudHandlers, HudState, HudToast } from '../contract
 import { createBatteryCards } from './battery-cards';
 import { createBookmarkStrip } from './bookmark-strip';
 import { createFireControlDock } from './fire-control-dock';
+import { createHotkeyOverlay } from './hotkey-overlay';
 import { createIntelFeed } from './intel-feed';
 import { createMatchEndModal } from './match-end-modal';
 import { createStatusBanner } from './status-banner';
@@ -27,7 +28,8 @@ export function createHudController(
   const topRight = document.createElement('div');
   topRight.className = 'cb-hud-top-right';
   const intelFeed = createIntelFeed(handlers);
-  topRight.appendChild(intelFeed.element);
+  const hotkeyOverlay = createHotkeyOverlay(handlers);
+  topRight.append(intelFeed.element, hotkeyOverlay.triggerBtnEl);
   topRow.append(statusBanner.bannerEl, topCenter, topRight);
 
   const bottomRow = document.createElement('div');
@@ -54,6 +56,7 @@ export function createHudController(
     matchEndModal.showSummaryPillEl,
     playbackPill,
     bottomRow,
+    hotkeyOverlay.overlayEl,
     matchEndModal.modalEl,
   );
   container.appendChild(root);
@@ -65,6 +68,7 @@ export function createHudController(
       intelFeed.update(hudState);
       batteryCards.update(hudState);
       fireDock.update(hudState);
+      hotkeyOverlay.update(hudState);
       matchEndModal.update(hudState);
 
       const isPlayback = hudState.playbackPhase !== 'idle';
@@ -86,6 +90,7 @@ export function createHudController(
       batteryCards.dispose();
       bookmarkStrip.dispose();
       fireDock.dispose();
+      hotkeyOverlay.dispose();
       matchEndModal.dispose();
       root.remove();
     },

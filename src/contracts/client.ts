@@ -177,6 +177,7 @@ export interface HudHandlers {
   readonly onFocusIntel: (intelId: IntelId) => void;
   readonly onNewMatch: (difficulty: DifficultyPreset, seed?: number | string) => void;
   readonly onToggleInspect: () => void;
+  readonly onToggleHotkeyOverlay?: () => void;
 }
 
 export interface HudController {

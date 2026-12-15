@@ -149,8 +149,15 @@ export function createIntelFeed(handlers: HudHandlers): IntelFeedView {
 
         if (opp.visibility === 'hidden' && originZone) {
           const ozBadge = document.createElement('span');
-          ozBadge.className = 'cb-enemy-slot__meta';
-          ozBadge.textContent = `L${originZone.lockLevel} · ${freshnessLabel(originZone.freshness)}`;
+          ozBadge.className = `cb-enemy-slot__meta cb-enemy-slot__meta--${originZone.freshness}`;
+          ozBadge.dataset.originZoneBadge = originZone.id;
+          ozBadge.dataset.lockLevel = String(originZone.lockLevel);
+          ozBadge.dataset.intelFreshness = originZone.freshness;
+          ozBadge.dataset.intelAge = String(originZone.ageTurns);
+          ozBadge.textContent =
+            originZone.ageTurns > 0
+              ? `L${originZone.lockLevel} · ${freshnessLabel(originZone.freshness)} (${originZone.ageTurns}t)`
+              : `L${originZone.lockLevel} · ${freshnessLabel(originZone.freshness)}`;
           btn.appendChild(ozBadge);
         }
 
@@ -192,9 +199,12 @@ export function createIntelFeed(handlers: HudHandlers): IntelFeedView {
         ozBtn.className = `cb-intel-chip cb-intel-chip--origin cb-intel-chip--${oz.unitClass}`;
         ozBtn.dataset.intelFocus = oz.id;
         ozBtn.dataset.intelKind = 'origin_zone';
+        ozBtn.dataset.lockLevel = String(oz.lockLevel);
+        ozBtn.dataset.intelAge = String(oz.ageTurns);
         ozBtn.dataset.intelFreshness = oz.freshness;
         const clsTag = oz.unitClass === 'howitzer' ? 'HOW' : 'MLRS';
-        ozBtn.textContent = `${clsTag} · L${oz.lockLevel} · ${freshnessLabel(oz.freshness)}`;
+        const ageSuffix = oz.ageTurns > 0 ? ` (${oz.ageTurns}t)` : '';
+        ozBtn.textContent = `${clsTag} · L${oz.lockLevel} · ${freshnessLabel(oz.freshness)}${ageSuffix}`;
         ozBtn.addEventListener('click', () => handlers.onFocusIntel(oz.id));
         indicatorsRow.appendChild(ozBtn);
       }

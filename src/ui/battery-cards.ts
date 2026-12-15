@@ -158,6 +158,35 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
           if (unit.isPinned) {
             refs.pills.appendChild(createPinnedCardPill(unit.id));
           }
+          if (unit.lastFiredPosition !== null) {
+            const lockPill = document.createElement('span');
+            const lockTone =
+              unit.counterBatteryLockLevel === 3
+                ? 'cb-unit-pill--danger'
+                : unit.counterBatteryLockLevel === 2
+                  ? 'cb-unit-pill--warn'
+                  : 'cb-unit-pill--lock-l1';
+            lockPill.className = `cb-unit-pill ${lockTone}`;
+            lockPill.dataset.unitLock = unit.id;
+            lockPill.dataset.unitLockLevel = String(unit.counterBatteryLockLevel);
+            lockPill.textContent = `Lock Lvl ${unit.counterBatteryLockLevel}`;
+            refs.pills.appendChild(lockPill);
+
+            const clearancePill = document.createElement('span');
+            clearancePill.dataset.unitClearance = unit.id;
+            if (unit.lockResetCleared) {
+              clearancePill.className = 'cb-unit-pill cb-unit-pill--success';
+              clearancePill.dataset.unitLockStatus = 'reset';
+              clearancePill.textContent = 'Lock Reset ✓';
+            } else {
+              clearancePill.className = `cb-unit-pill ${
+                unit.counterBatteryLockLevel === 3 ? 'cb-unit-pill--danger' : 'cb-unit-pill--warn'
+              }`;
+              clearancePill.dataset.unitLockStatus = 'exposed';
+              clearancePill.textContent = 'Exposed';
+            }
+            refs.pills.appendChild(clearancePill);
+          }
         }
       }
 
