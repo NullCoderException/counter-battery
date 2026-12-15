@@ -14,9 +14,11 @@ import {
   type ProjectileImpactedEvent,
   type ResolutionTimeline,
   type UnitDestroyedEvent,
+  type UnitMovedEvent,
   type Vec3,
   type VisibleProjectileLaunchedEvent,
 } from '../contracts/sim';
+import { sampleMoveEventPose } from './scoot-overlay';
 
 export interface ActiveProjectileFrame {
   readonly projectileId: string;
@@ -34,6 +36,7 @@ export interface TimelineVisualHooks {
   onImpactEffect(position: Vec3): void;
   onImpactContactPlotted?: (intel: ImpactContactIntel) => void;
   onUnitDestroyed?: (wreck: DestroyedWreckView, clearedImpactContactIds: readonly IntelId[]) => void;
+  onUnitMovePose?: (unitId: string, position: Vec3, headingRad: number) => void;
 }
 
 export interface TimelinePlayOptions {
@@ -65,6 +68,7 @@ interface ActivePlayback {
   readonly originZones: OriginZonePlottedEvent[];
   readonly destroyedEvents: UnitDestroyedEvent[];
   readonly heldFires: AiHeldFireEvent[];
+  readonly moves: UnitMovedEvent[];
   readonly appliedImpactIds: Set<string>;
   readonly emittedContactIndices: Set<number>;
   readonly emittedOriginZoneIndices: Set<number>;
@@ -116,6 +120,13 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
           timeSec: evt.timeSec,
           durationSec: evt.durationSec,
         });
+      }
+    }
+
+    for (const move of playback.moves) {
+      if (t >= move.timeSec) {
+        const pose = sampleMoveEventPose(move, t);
+        hooks.onUnitMovePose?.(move.unitId, pose.position, pose.headingRad);
       }
     }
 
@@ -276,6 +287,9 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
       const heldFires = timeline.events.filter(
         (e): e is AiHeldFireEvent => e.type === 'ai_held_fire',
       );
+      const moves = timeline.events.filter(
+        (e): e is UnitMovedEvent => e.type === 'unit_moved',
+      );
 
       return new Promise<void>((resolve) => {
         const playback: ActivePlayback = {
@@ -289,6 +303,7 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
           originZones,
           destroyedEvents,
           heldFires,
+          moves,
           appliedImpactIds: new Set<string>(),
           emittedContactIndices: new Set<number>(),
           emittedOriginZoneIndices: new Set<number>(),

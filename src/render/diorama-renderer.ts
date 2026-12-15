@@ -32,6 +32,7 @@ import {
   type ProjectileVisualHandle,
 } from './projectile-mesh';
 import { createShotCameraController, type ShotCameraController } from './shot-camera';
+import { createScootOverlay, type ScootOverlayHandle } from './scoot-overlay';
 import { createTerrainMesh, type TerrainMeshHandle } from './terrain-mesh';
 import {
   createTimelinePlayer,
@@ -56,6 +57,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let shotCamera: ShotCameraController | null = null;
   let playbackElapsedSec = 0;
   let trajectoryOverlay: TrajectoryOverlayHandle | null = null;
+  let scootOverlay: ScootOverlayHandle | null = null;
   let windStreaks: WindStreaksHandle | null = null;
   let impactFlash: ImpactFlashHandle | null = null;
   let timelinePlayer: TimelinePlayer | null = null;
@@ -294,6 +296,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
       trajectoryOverlay = createTrajectoryOverlay();
       scene.add(trajectoryOverlay.group);
 
+      scootOverlay = createScootOverlay();
+      scene.add(scootOverlay.group);
+
       windStreaks = createWindStreaks();
       windStreaks.updateWind(initialView.wind);
       scene.add(windStreaks.group);
@@ -346,11 +351,15 @@ export function buildDioramaRenderer(): DioramaRenderer {
             impactContactOverlay?.clearContactsByIds(clearedIds, liveTerrain);
           }
         },
+        onUnitMovePose: (unitId, pos, headingRad) => {
+          unitMeshes.get(unitId)?.setWorldPose(pos, liveTerrain, headingRad);
+        },
       });
 
       latestView = initialView;
       syncUnitMeshes(initialView, null);
       syncWreckMeshes(initialView);
+      scootOverlay.sync(initialView, null);
 
       // Unified 3D pointer picking: unit hull click selects Unit, LMB drag aims on terrain, Shift+LMB bends elevation
       const domEl = webglRenderer.domElement;
@@ -455,8 +464,10 @@ export function buildDioramaRenderer(): DioramaRenderer {
         }
         const terrainHit = pickTerrain(event);
         if (!terrainHit) return;
-        isTerrainDragging = true;
-        dragAnchor = terrainHit;
+        if (latestInteraction?.mode !== 'scoot') {
+          isTerrainDragging = true;
+          dragAnchor = terrainHit;
+        }
         callbacks.onTerrainClick(terrainHit, toModifiers(event));
       };
 
@@ -545,6 +556,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
         showGhostArc: interactionState.showGhostArc,
         ghostArcPoints: interactionState.ghostArcPoints,
       });
+      scootOverlay?.sync(view, interactionState);
     },
 
     playTimeline(timeline: ResolutionTimeline, onCue: (cue: PlaybackCue) => void): Promise<void> {
@@ -567,6 +579,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
         showGhostArc: false,
         ghostArcPoints: null,
       });
+      scootOverlay?.setActiveScootVisible(false);
 
       playbackElapsedSec = 0;
       let extraHoldSec = 0;
@@ -655,6 +668,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
       shotCamera = null;
       trajectoryOverlay?.dispose();
       trajectoryOverlay = null;
+      scootOverlay?.dispose();
+      scootOverlay = null;
       windStreaks?.dispose();
       windStreaks = null;
       impactFlash?.dispose();

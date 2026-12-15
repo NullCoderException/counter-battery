@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AimSolution, FriendlyUnitView, TerrainView, UnitClass } from '../contracts/sim';
+import type { AimSolution, FriendlyUnitView, TerrainView, UnitClass, Vec3 } from '../contracts/sim';
 
 export interface TerrainSurfaceSample {
   readonly y: number;
@@ -22,6 +22,7 @@ export interface UnitMeshHandle {
     terrain?: TerrainView | null,
   ): void;
   settleOnTerrain(terrain: TerrainView): void;
+  setWorldPose(position: Vec3, terrain: TerrainView | null, headingRad?: number): void;
   dispose(): void;
 }
 
@@ -380,17 +381,22 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
   const standbyHullColor = hullMat.color.clone().multiplyScalar(0.68);
   let lastX = 0;
   let lastZ = 0;
+  let chassisHeadingRad = 0;
+  const headingQuat = new THREE.Quaternion();
+  const slopeQuat = new THREE.Quaternion();
 
   const applySlopeAndSettle = (x: number, fallbackY: number, z: number, terrain?: TerrainView | null): void => {
     lastX = x;
     lastZ = z;
+    headingQuat.setFromAxisAngle(WORLD_UP, -chassisHeadingRad);
     if (terrain) {
       const surface = sampleRenderTerrainSurface(terrain, x, z);
       group.position.set(x, surface.y, z);
-      chassisGroup.quaternion.setFromUnitVectors(WORLD_UP, surface.normal);
+      slopeQuat.setFromUnitVectors(WORLD_UP, surface.normal);
+      chassisGroup.quaternion.copy(slopeQuat).multiply(headingQuat);
     } else {
       group.position.set(x, fallbackY, z);
-      chassisGroup.quaternion.identity();
+      chassisGroup.quaternion.copy(headingQuat);
     }
 
     // Keep turret pivot physically anchored to the tilted chassis deck while world-aligned
@@ -442,6 +448,14 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
     settleOnTerrain(terrain: TerrainView): void {
       if (!group.visible) return;
       applySlopeAndSettle(lastX, group.position.y, lastZ, terrain);
+    },
+
+    setWorldPose(position: Vec3, terrain: TerrainView | null, headingRad?: number): void {
+      if (!group.visible) return;
+      if (headingRad !== undefined && Number.isFinite(headingRad)) {
+        chassisHeadingRad = headingRad;
+      }
+      applySlopeAndSettle(position.x, position.y, position.z, terrain);
     },
 
     dispose(): void {
