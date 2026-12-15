@@ -22,13 +22,18 @@ import {
   type DeploymentZoneOverlayHandle,
 } from './deployment-zone-overlay';
 import {
-  createHowitzerShellMesh,
   createImpactFlashVisual,
-  type HowitzerShellHandle,
+  createProjectileVisual,
   type ImpactFlashHandle,
+  type ProjectileVisualHandle,
 } from './projectile-mesh';
+import { createShotCameraController, type ShotCameraController } from './shot-camera';
 import { createTerrainMesh, type TerrainMeshHandle } from './terrain-mesh';
-import { createTimelinePlayer, type TimelinePlayer } from './timeline-player';
+import {
+  createTimelinePlayer,
+  type ActiveProjectileFrame,
+  type TimelinePlayer,
+} from './timeline-player';
 import { createTrajectoryOverlay, type TrajectoryOverlayHandle } from './trajectory-overlay';
 import { createUnitMesh, type UnitMeshHandle } from './unit-mesh';
 import { createWindStreaks, type WindStreaksHandle } from './wind-streaks';
@@ -40,7 +45,11 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let cameraRig: CameraRigHandle | null = null;
   let terrainMesh: TerrainMeshHandle | null = null;
   let deploymentZoneOverlay: DeploymentZoneOverlayHandle | null = null;
-  let shellVisual: HowitzerShellHandle | null = null;
+  let projectileGroup: THREE.Group | null = null;
+  const projectileVisuals = new Map<string, ProjectileVisualHandle>();
+  const activeProjectileIds = new Set<string>();
+  let shotCamera: ShotCameraController | null = null;
+  let playbackElapsedSec = 0;
   let trajectoryOverlay: TrajectoryOverlayHandle | null = null;
   let windStreaks: WindStreaksHandle | null = null;
   let impactFlash: ImpactFlashHandle | null = null;
@@ -75,6 +84,18 @@ export function buildDioramaRenderer(): DioramaRenderer {
       lastFrameMs = nowMs;
 
       timelinePlayer?.tick(dtSec);
+      if (timelinePlayer?.isPlaying()) {
+        playbackElapsedSec += dtSec;
+        const shotSample = shotCamera?.sample(playbackElapsedSec) ?? null;
+        if (shotSample) {
+          cameraRig?.setGoalPose(shotSample.pose, shotSample.dampingRate);
+        }
+      }
+      for (const [id, visual] of projectileVisuals.entries()) {
+        if (!activeProjectileIds.has(id)) {
+          visual.fadeTrail(dtSec);
+        }
+      }
       impactFlash?.tick(dtSec);
       cameraRig?.tick(dtSec);
       windStreaks?.tick(dtSec);
@@ -227,6 +248,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
       deploymentZoneOverlay = createDeploymentZoneOverlay();
       scene.add(deploymentZoneOverlay.group);
 
+      shotCamera = createShotCameraController();
+
       cameraRig = createCameraRig(
         webglRenderer.domElement,
         width,
@@ -244,14 +267,20 @@ export function buildDioramaRenderer(): DioramaRenderer {
             raycaster.setFromCamera(pointerNdc, cameraRig.camera);
             return raycaster.intersectObject(terrainMesh.mesh, false).length === 0;
           },
+          isCinematicActive: () => shotCamera?.isActive() === true,
+          onManualOverride: () => {
+            shotCamera?.overrideToManual();
+            timelinePlayer?.skipHold();
+          },
         },
       );
       cameraRig.syncFromView(initialView);
       terrainMesh.setDeploymentZone(initialView.intel.deploymentZone);
       deploymentZoneOverlay.sync(initialView.intel.deploymentZone, initialView.terrain);
 
-      shellVisual = createHowitzerShellMesh();
-      scene.add(shellVisual.group);
+      projectileGroup = new THREE.Group();
+      projectileGroup.name = 'active-projectiles-group';
+      scene.add(projectileGroup);
 
       trajectoryOverlay = createTrajectoryOverlay();
       scene.add(trajectoryOverlay.group);
@@ -265,9 +294,33 @@ export function buildDioramaRenderer(): DioramaRenderer {
 
       cloneTerrainSnapshot(initialView.terrain);
 
+      const syncProjectilesFrame = (frames: readonly ActiveProjectileFrame[]): void => {
+        activeProjectileIds.clear();
+        for (const frame of frames) {
+          activeProjectileIds.add(frame.projectileId);
+          let visual = projectileVisuals.get(frame.projectileId);
+          if (!visual) {
+            visual = createProjectileVisual(frame.ordnanceType);
+            projectileVisuals.set(frame.projectileId, visual);
+            projectileGroup?.add(visual.group);
+            if (visual.trailObject) {
+              projectileGroup?.add(visual.trailObject);
+            }
+          }
+          visual.setVisible(true);
+          visual.setPose(frame.position, frame.velocity);
+        }
+        for (const [id, visual] of projectileVisuals.entries()) {
+          if (!activeProjectileIds.has(id)) {
+            visual.setVisible(false);
+          }
+        }
+      };
+
       timelinePlayer = createTimelinePlayer({
-        onShellPose: (pos, vel) => shellVisual?.setPose(pos, vel),
-        onShellVisibility: (visible) => shellVisual?.setVisible(visible),
+        onShellPose: () => {},
+        onShellVisibility: () => {},
+        onProjectilesFrame: syncProjectilesFrame,
         onApplyCraterPatch: (patch) => {
           terrainMesh?.applyCraterPatch(patch);
           applyPatchToLiveTerrain(patch);
@@ -356,8 +409,14 @@ export function buildDioramaRenderer(): DioramaRenderer {
         );
       };
 
+      let playbackTapStart: { x: number; y: number } | null = null;
+
       const onPointerDown = (event: PointerEvent): void => {
         if (event.button !== 0 || event.altKey) return;
+        if (timelinePlayer?.isPlaying()) {
+          playbackTapStart = { x: event.clientX, y: event.clientY };
+          return;
+        }
         if (!event.shiftKey) {
           const hitUnitId = pickUnitId(event);
           if (hitUnitId) {
@@ -411,7 +470,18 @@ export function buildDioramaRenderer(): DioramaRenderer {
         }
       };
 
-      const onPointerUp = (): void => {
+      const onPointerUp = (event: PointerEvent): void => {
+        if (playbackTapStart !== null) {
+          const dist = Math.hypot(event.clientX - playbackTapStart.x, event.clientY - playbackTapStart.y);
+          playbackTapStart = null;
+          if (dist < 6 && timelinePlayer?.isPlaying()) {
+            if (timelinePlayer.isInPostHold()) {
+              timelinePlayer.skipHold();
+            } else {
+              timelinePlayer.fastForward();
+            }
+          }
+        }
         isTerrainDragging = false;
         isShiftBending = false;
       };
@@ -461,21 +531,65 @@ export function buildDioramaRenderer(): DioramaRenderer {
       if (!timelinePlayer) {
         return Promise.resolve();
       }
+      for (const visual of projectileVisuals.values()) {
+        projectileGroup?.remove(visual.group);
+        if (visual.trailObject) {
+          projectileGroup?.remove(visual.trailObject);
+        }
+        visual.dispose();
+      }
+      projectileVisuals.clear();
+      activeProjectileIds.clear();
+
       trajectoryOverlay?.update({
         preview: null,
         showPreview: false,
         showGhostArc: false,
         ghostArcPoints: null,
       });
-      return timelinePlayer.play(timeline, onCue);
+
+      playbackElapsedSec = 0;
+      let extraHoldSec = 0;
+      if (shotCamera && cameraRig) {
+        const started = shotCamera.startPlayerShot(
+          timeline,
+          cameraRig.getPose(),
+          cameraRig.camera.fov,
+          cameraRig.camera.aspect,
+        );
+        if (started) {
+          extraHoldSec = shotCamera.getImpactHoldSec();
+          const initialSample = shotCamera.sample(0);
+          if (initialSample) {
+            cameraRig.setGoalPose(initialSample.pose, initialSample.dampingRate);
+          }
+        }
+      }
+
+      return timelinePlayer.play(timeline, onCue, { extraHoldSec }).then(() => {
+        const returnPose = shotCamera?.finishAndGetReturnPose() ?? null;
+        if (returnPose) {
+          cameraRig?.setGoalPose(returnPose);
+        }
+      });
     },
 
     focusCamera(target: CameraFocusTarget): void {
+      shotCamera?.overrideToManual();
       cameraRig?.focus(target);
     },
 
     cancelCinematic(): void {
+      const wasActive = shotCamera?.isActive() === true;
+      shotCamera?.overrideToManual();
       cameraRig?.cancelTransition();
+      if (timelinePlayer?.isPlaying()) {
+        if (wasActive && !timelinePlayer.isInPostHold()) {
+          timelinePlayer.skipHold();
+        } else {
+          timelinePlayer.fastForward();
+        }
+      }
     },
 
     dispose(): void {
@@ -508,8 +622,14 @@ export function buildDioramaRenderer(): DioramaRenderer {
       terrainMesh = null;
       deploymentZoneOverlay?.dispose();
       deploymentZoneOverlay = null;
-      shellVisual?.dispose();
-      shellVisual = null;
+      for (const visual of projectileVisuals.values()) {
+        visual.dispose();
+      }
+      projectileVisuals.clear();
+      activeProjectileIds.clear();
+      projectileGroup = null;
+      shotCamera?.reset();
+      shotCamera = null;
       trajectoryOverlay?.dispose();
       trajectoryOverlay = null;
       windStreaks?.dispose();

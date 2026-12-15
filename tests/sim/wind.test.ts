@@ -5,6 +5,7 @@ import {
   WIND_CONFIG,
   type MatchSnapshot,
   type ProjectileImpactedEvent,
+  type TimelineEvent,
   type TurnEndedEvent,
   type VisibleProjectileLaunchedEvent,
 } from '../../src/contracts/sim';
@@ -189,29 +190,46 @@ describe('Wind simulation and unit wind sensitivity (public src/sim seam)', () =
       (e): e is VisibleProjectileLaunchedEvent =>
         e.type === 'projectile_launched' && e.visibility === 'visible',
     )!;
-    const mlrsLaunch = mlrsFire.timeline.events.find(
+    const mlrsLaunches = mlrsFire.timeline.events.filter(
       (e): e is VisibleProjectileLaunchedEvent =>
         e.type === 'projectile_launched' && e.visibility === 'visible',
-    )!;
+    );
+    expect(mlrsLaunches).toHaveLength(UNIT_PROFILES.mlrs.salvoCount);
     expect(howLaunch.windAccel.x).toBeCloseTo(2.0 * UNIT_PROFILES.howitzer.windSensitivity, 6);
-    expect(mlrsLaunch.windAccel.x).toBeCloseTo(2.0 * UNIT_PROFILES.mlrs.windSensitivity, 6);
+    for (const launch of mlrsLaunches) {
+      expect(launch.windAccel.x).toBeCloseTo(2.0 * UNIT_PROFILES.mlrs.windSensitivity, 6);
+    }
 
-    const howImpact = howFire.timeline.events.find(
-      (e): e is ProjectileImpactedEvent => e.type === 'projectile_impacted',
-    )!;
-    const mlrsImpact = mlrsFire.timeline.events.find(
-      (e): e is ProjectileImpactedEvent => e.type === 'projectile_impacted',
-    )!;
+    const impacts = (events: readonly TimelineEvent[]) =>
+      new Map(
+        events
+          .filter((e): e is ProjectileImpactedEvent => e.type === 'projectile_impacted')
+          .map((e) => [e.projectileId, e] as const),
+      );
+    const howImpact = impacts(howFire.timeline.events).get(howLaunch.projectileId)!;
+    const mlrsImpacts = impacts(mlrsFire.timeline.events);
 
+    // Howitzer (0° spread): drift against the wind-uncorrected preview is exactly 0.5 * a * t².
     const expectedT =
       (2 * targetSpeed * Math.sin((45 * Math.PI) / 180)) / BALLISTICS_CONFIG.gravityMetersPerSecSq;
     const expectedHowDriftX = 0.5 * (2.0 * 1.0) * expectedT * expectedT;
-    const expectedMlrsDriftX = 0.5 * (2.0 * 1.5) * expectedT * expectedT;
-
     const actualHowDriftX = howImpact.position.x - howPreview.landingPoint!.x;
-    const actualMlrsDriftX = mlrsImpact.position.x - mlrsPreview.landingPoint!.x;
     expect(actualHowDriftX).toBeCloseTo(expectedHowDriftX, 2);
-    expect(actualMlrsDriftX).toBeCloseTo(expectedMlrsDriftX, 2);
-    expect(actualMlrsDriftX / actualHowDriftX).toBeCloseTo(1.5, 3);
+
+    // MLRS ripple Salvo carries seeded dispersion, so each rocket is checked against its own
+    // dispersed launch velocity: impact.x = x0 + vx * t + 0.5 * (1.5 * wind) * t².
+    for (const launch of mlrsLaunches) {
+      const impact = mlrsImpacts.get(launch.projectileId)!;
+      const flightT = impact.timeSec - launch.launchTimeSec;
+      // Flight time is measured rather than derived: earlier rockets carve Craters that later
+      // rockets may land in, so it is not exactly 2 * vy / g even on flat terrain.
+      expect(flightT).toBeGreaterThan(0);
+      const windlessX = launch.origin.x + launch.initialVelocity.x * flightT;
+      const actualDriftX = impact.position.x - windlessX;
+      const expectedDriftX = 0.5 * (2.0 * 1.5) * flightT * flightT;
+      expect(actualDriftX).toBeCloseTo(expectedDriftX, 2);
+      // Same flight time under 1.0x sensitivity would drift exactly 1.5x less.
+      expect(actualDriftX / (0.5 * (2.0 * 1.0) * flightT * flightT)).toBeCloseTo(1.5, 3);
+    }
   });
 });

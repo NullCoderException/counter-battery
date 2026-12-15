@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CameraFocusTarget, SectorBookmark } from '../contracts/client';
 import type { FactionView } from '../contracts/sim';
+import type { CameraSphericalPose } from './shot-camera';
 
 export interface CameraBookmarkPose {
   readonly target: THREE.Vector3;
@@ -11,12 +12,16 @@ export interface CameraBookmarkPose {
 
 export interface CameraRigOptions {
   readonly isOffDiorama?: (clientX: number, clientY: number) => boolean;
+  readonly isCinematicActive?: () => boolean;
+  readonly onManualOverride?: () => void;
 }
 
 export interface CameraRigHandle {
   readonly camera: THREE.PerspectiveCamera;
   syncFromView(view: FactionView): void;
   focus(target: CameraFocusTarget): void;
+  getPose(): CameraSphericalPose;
+  setGoalPose(pose: CameraSphericalPose, dampingRate?: number): void;
   tick(dtSec: number): void;
   cancelTransition(): void;
   resize(width: number, height: number): void;
@@ -109,6 +114,7 @@ export function createCameraRig(
   let lastPointerX = 0;
   let lastPointerY = 0;
   let lastEmittedYaw = Number.NaN;
+  let activeDampingRate = DAMPING_RATE;
 
   const updateCameraTransform = (): void => {
     const sinPhi = Math.sin(phi);
@@ -134,15 +140,20 @@ export function createCameraRig(
   };
 
   const onPointerDown = (event: PointerEvent): void => {
+    const cinematicActive = options.isCinematicActive?.() === true;
     const isExplicitOrbit = event.button === 2 || (event.button === 0 && event.altKey);
+    const isCinematicDragOrbit = cinematicActive && event.button === 0;
     const isOffDioramaOrbit =
       event.button === 0 &&
       !event.altKey &&
       options.isOffDiorama !== undefined &&
       options.isOffDiorama(event.clientX, event.clientY);
 
-    if (!isExplicitOrbit && !isOffDioramaOrbit) return;
+    if (!isExplicitOrbit && !isOffDioramaOrbit && !isCinematicDragOrbit) return;
 
+    if (cinematicActive) {
+      options.onManualOverride?.();
+    }
     snapGoalToCurrent();
     isDragging = true;
     lastPointerX = event.clientX;
@@ -169,6 +180,10 @@ export function createCameraRig(
 
   const onWheel = (event: WheelEvent): void => {
     event.preventDefault();
+    if (options.isCinematicActive?.() === true) {
+      options.onManualOverride?.();
+      snapGoalToCurrent();
+    }
     goalRadius = Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, goalRadius + event.deltaY * 0.18));
     radius = goalRadius;
     updateCameraTransform();
@@ -234,6 +249,7 @@ export function createCameraRig(
     },
 
     focus(focusTarget: CameraFocusTarget): void {
+      activeDampingRate = DAMPING_RATE;
       if (focusTarget.kind === 'bookmark') {
         const pose = bookmarks[focusTarget.bookmark];
         goalTarget.copy(pose.target);
@@ -269,6 +285,23 @@ export function createCameraRig(
       }
     },
 
+    getPose(): CameraSphericalPose {
+      return {
+        target: { x: target.x, y: target.y, z: target.z },
+        radius,
+        theta,
+        phi,
+      };
+    },
+
+    setGoalPose(pose: CameraSphericalPose, dampingRate = DAMPING_RATE): void {
+      goalTarget.set(pose.target.x, pose.target.y, pose.target.z);
+      goalRadius = Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, pose.radius));
+      goalTheta = pose.theta;
+      goalPhi = Math.max(MIN_PHI, Math.min(MAX_PHI, pose.phi));
+      activeDampingRate = dampingRate;
+    },
+
     tick(dtSec: number): void {
       if (isDragging || dtSec <= 0) return;
 
@@ -286,7 +319,7 @@ export function createCameraRig(
         return;
       }
 
-      const alpha = 1 - Math.exp(-DAMPING_RATE * dtSec);
+      const alpha = 1 - Math.exp(-activeDampingRate * dtSec);
       target.lerp(goalTarget, alpha);
       radius += dRadius * alpha;
       theta += dTheta * alpha;
@@ -295,6 +328,7 @@ export function createCameraRig(
     },
 
     cancelTransition(): void {
+      activeDampingRate = DAMPING_RATE;
       snapGoalToCurrent();
     },
 

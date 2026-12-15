@@ -346,7 +346,10 @@ export function createAppCoordinator(
       handlers.onFocusBookmark('valley');
     } else if (event.key === '3') {
       handlers.onFocusBookmark('target');
-    } else if (event.key === 'Escape') {
+    } else if (event.key === 'Escape' || event.key === ' ') {
+      // Esc / Space skip the cinematic shot camera and hand control back immediately.
+      if (event.key === ' ' && session.playbackPhase === 'idle') return;
+      if (event.key === ' ') event.preventDefault();
       renderer.cancelCinematic();
     }
   };

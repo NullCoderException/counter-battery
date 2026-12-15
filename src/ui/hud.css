@@ -202,6 +202,40 @@
   justify-content: space-between;
   align-items: flex-end;
   gap: 16px;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+/* Bottom docks collapse smoothly during projectile flight and AI turns (#36). */
+.cb-hud-bottom[data-playback-active='true'] {
+  opacity: 0;
+  transform: translateY(calc(100% + 16px));
+  pointer-events: none;
+}
+
+.cb-hud-bottom[data-playback-active='true'] * {
+  pointer-events: none;
+}
+
+.cb-hud-playback-pill {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgba(14, 19, 27, 0.88);
+  border: 1px solid rgba(114, 152, 189, 0.45);
+  backdrop-filter: blur(10px);
+  color: #cbd5e1;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.cb-hud-playback-pill[hidden] {
+  display: none;
 }
 
 .cb-battery-cards {
