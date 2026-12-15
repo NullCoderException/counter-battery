@@ -12,6 +12,7 @@ export interface TrajectoryOverlayHandle {
   readonly group: THREE.Group;
   readonly arcLine: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   readonly reticleGroup: THREE.Group;
+  readonly salvoRingGroup: THREE.Group;
   readonly clipMarker: THREE.Group;
   readonly ghostLine: THREE.Line<THREE.BufferGeometry, THREE.LineDashedMaterial>;
   update(input: TrajectoryOverlayInput): void;
@@ -93,18 +94,51 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
   ticks.renderOrder = 11;
   reticleGroup.add(ticks);
 
-  const salvoRingGeo = new THREE.RingGeometry(0.95, 1.0, 40);
+  // Translucent MLRS Salvo dispersion footprint (subtle fill disc + crisp outer rim + inner half-ring)
+  const salvoRingGroup = new THREE.Group();
+  salvoRingGroup.name = 'mlrs-salvo-dispersion-ring';
+  salvoRingGroup.visible = false;
+
+  const salvoFillGeo = new THREE.CircleGeometry(0.96, 48);
+  salvoFillGeo.rotateX(-Math.PI / 2);
+  const salvoFillMat = new THREE.MeshBasicMaterial({
+    color: SAFE_ARC_COLOR,
+    transparent: true,
+    opacity: 0.14,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const salvoFill = new THREE.Mesh(salvoFillGeo, salvoFillMat);
+  salvoFill.renderOrder = 9;
+  salvoRingGroup.add(salvoFill);
+
+  const salvoRingGeo = new THREE.RingGeometry(0.94, 1.0, 48);
   salvoRingGeo.rotateX(-Math.PI / 2);
   const salvoRingMat = new THREE.MeshBasicMaterial({
     color: SAFE_ARC_COLOR,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.62,
     side: THREE.DoubleSide,
+    depthWrite: false,
   });
   const salvoRing = new THREE.Mesh(salvoRingGeo, salvoRingMat);
-  salvoRing.visible = false;
   salvoRing.renderOrder = 10;
-  reticleGroup.add(salvoRing);
+  salvoRingGroup.add(salvoRing);
+
+  const salvoInnerRingGeo = new THREE.RingGeometry(0.49, 0.51, 36);
+  salvoInnerRingGeo.rotateX(-Math.PI / 2);
+  const salvoInnerRingMat = new THREE.MeshBasicMaterial({
+    color: SAFE_ARC_COLOR,
+    transparent: true,
+    opacity: 0.28,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const salvoInnerRing = new THREE.Mesh(salvoInnerRingGeo, salvoInnerRingMat);
+  salvoInnerRing.renderOrder = 10;
+  salvoRingGroup.add(salvoInnerRing);
+
+  reticleGroup.add(salvoRingGroup);
 
   group.add(reticleGroup);
 
@@ -174,6 +208,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
     group,
     arcLine,
     reticleGroup,
+    salvoRingGroup,
     clipMarker,
     ghostLine,
 
@@ -197,7 +232,9 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
         arcMat.color.set(isRisk ? RISK_COLOR : SAFE_ARC_COLOR);
         reticleMat.color.set(isRisk ? RISK_COLOR : SAFE_RETICLE_COLOR);
         ticksMat.color.set(isRisk ? RISK_COLOR : SAFE_RETICLE_COLOR);
+        salvoFillMat.color.set(isRisk ? RISK_COLOR : SAFE_ARC_COLOR);
         salvoRingMat.color.set(isRisk ? RISK_COLOR : SAFE_ARC_COLOR);
+        salvoInnerRingMat.color.set(isRisk ? RISK_COLOR : SAFE_ARC_COLOR);
 
         if (preview.landingPoint && !preview.outOfBounds) {
           reticleGroup.visible = true;
@@ -210,14 +247,14 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
             preview.salvoDispersionRadiusMeters !== null &&
             preview.salvoDispersionRadiusMeters > 0
           ) {
-            salvoRing.visible = true;
-            salvoRing.scale.setScalar(preview.salvoDispersionRadiusMeters);
+            salvoRingGroup.visible = true;
+            salvoRingGroup.scale.setScalar(preview.salvoDispersionRadiusMeters);
           } else {
-            salvoRing.visible = false;
+            salvoRingGroup.visible = false;
           }
         } else {
           reticleGroup.visible = false;
-          salvoRing.visible = false;
+          salvoRingGroup.visible = false;
         }
 
         if (isRisk && preview.clipRisk.clipPoint) {
@@ -258,8 +295,12 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
       reticleMat.dispose();
       ticksGeo.dispose();
       ticksMat.dispose();
+      salvoFillGeo.dispose();
+      salvoFillMat.dispose();
       salvoRingGeo.dispose();
       salvoRingMat.dispose();
+      salvoInnerRingGeo.dispose();
+      salvoInnerRingMat.dispose();
       clipRingGeo.dispose();
       clipMat.dispose();
       crossGeo.dispose();

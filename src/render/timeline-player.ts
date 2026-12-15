@@ -4,6 +4,8 @@ import {
   type AiHeldFireEvent,
   type CraterPatch,
   type DestroyedWreckView,
+  type FactionSide,
+  type OrdnanceType,
   type ProjectileImpactedEvent,
   type ResolutionTimeline,
   type UnitDestroyedEvent,
@@ -11,18 +13,39 @@ import {
   type VisibleProjectileLaunchedEvent,
 } from '../contracts/sim';
 
+export interface ActiveProjectileFrame {
+  readonly projectileId: string;
+  readonly ordnanceType: OrdnanceType;
+  readonly shooterSide: FactionSide;
+  readonly position: Vec3;
+  readonly velocity: Vec3;
+}
+
 export interface TimelineVisualHooks {
   onShellPose(position: Vec3, velocity: Vec3): void;
   onShellVisibility(visible: boolean): void;
+  onProjectilesFrame?: (active: readonly ActiveProjectileFrame[], elapsedSec: number) => void;
   onApplyCraterPatch(patch: CraterPatch): void;
   onImpactEffect(position: Vec3): void;
   onUnitDestroyed?: (wreck: DestroyedWreckView) => void;
 }
 
+export interface TimelinePlayOptions {
+  readonly extraHoldSec?: number;
+}
+
 export interface TimelinePlayer {
-  play(timeline: ResolutionTimeline, onCue: (cue: PlaybackCue) => void): Promise<void>;
+  play(
+    timeline: ResolutionTimeline,
+    onCue: (cue: PlaybackCue) => void,
+    options?: TimelinePlayOptions,
+  ): Promise<void>;
   tick(dtSec: number): void;
+  skipHold(): void;
+  fastForward(): void;
   cancel(): void;
+  isPlaying(): boolean;
+  isInPostHold(): boolean;
 }
 
 interface ActivePlayback {
@@ -36,6 +59,7 @@ interface ActivePlayback {
   readonly appliedImpactIds: Set<string>;
   readonly emittedDestroyedIndices: Set<number>;
   readonly emittedHeldFireIndices: Set<number>;
+  extraHoldSec: number;
   elapsedSec: number;
 }
 
@@ -81,19 +105,27 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
       }
     }
 
-    let activeShell: VisibleProjectileLaunchedEvent | null = null;
+    const activeFrames: ActiveProjectileFrame[] = [];
     for (const launch of playback.launches) {
       if (t >= launch.launchTimeSec && t < launch.impactTimeSec) {
-        activeShell = launch;
-        break;
+        const tau = Math.max(0, t - launch.launchTimeSec);
+        const { position, velocity } = evaluateShellState(launch, tau);
+        activeFrames.push({
+          projectileId: launch.projectileId,
+          ordnanceType: launch.ordnanceType,
+          shooterSide: launch.shooterSide,
+          position,
+          velocity,
+        });
       }
     }
 
-    if (activeShell) {
-      const tau = Math.max(0, t - activeShell.launchTimeSec);
-      const { position, velocity } = evaluateShellState(activeShell, tau);
+    hooks.onProjectilesFrame?.(activeFrames, t);
+
+    const primaryShell = activeFrames[0] ?? null;
+    if (primaryShell) {
       hooks.onShellVisibility(true);
-      hooks.onShellPose(position, velocity);
+      hooks.onShellPose(primaryShell.position, primaryShell.velocity);
     } else {
       hooks.onShellVisibility(false);
     }
@@ -125,16 +157,24 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
       }
     }
 
-    return t >= playback.timeline.durationSec;
+    return t >= playback.timeline.durationSec + playback.extraHoldSec;
+  };
+
+  const finishActive = (playback: ActivePlayback): void => {
+    active = null;
+    hooks.onProjectilesFrame?.([], playback.elapsedSec);
+    hooks.onShellVisibility(false);
+    playback.resolve();
   };
 
   return {
-    play(timeline: ResolutionTimeline, onCue: (cue: PlaybackCue) => void): Promise<void> {
+    play(
+      timeline: ResolutionTimeline,
+      onCue: (cue: PlaybackCue) => void,
+      options?: TimelinePlayOptions,
+    ): Promise<void> {
       if (active) {
-        const prev = active;
-        active = null;
-        hooks.onShellVisibility(false);
-        prev.resolve();
+        finishActive(active);
       }
 
       const launches = timeline.events.filter(
@@ -163,6 +203,7 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
           appliedImpactIds: new Set<string>(),
           emittedDestroyedIndices: new Set<number>(),
           emittedHeldFireIndices: new Set<number>(),
+          extraHoldSec: Math.max(0, options?.extraHoldSec ?? 0),
           elapsedSec: 0,
         };
         active = playback;
@@ -170,9 +211,7 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
         // Immediately evaluate t = 0 so instant 0-duration timelines complete cleanly
         const done = processPlaybackAtCurrentTime(playback);
         if (done) {
-          active = null;
-          hooks.onShellVisibility(false);
-          resolve();
+          finishActive(playback);
         }
       });
     },
@@ -182,19 +221,37 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
       active.elapsedSec += Math.max(0, Math.min(dtSec, 0.1));
       const done = processPlaybackAtCurrentTime(active);
       if (done) {
-        const finished = active;
-        active = null;
-        hooks.onShellVisibility(false);
-        finished.resolve();
+        finishActive(active);
       }
+    },
+
+    skipHold(): void {
+      if (!active) return;
+      active.extraHoldSec = 0;
+      if (active.elapsedSec >= active.timeline.durationSec) {
+        finishActive(active);
+      }
+    },
+
+    fastForward(): void {
+      if (!active) return;
+      active.extraHoldSec = 0;
+      active.elapsedSec = active.timeline.durationSec;
+      processPlaybackAtCurrentTime(active);
+      finishActive(active);
     },
 
     cancel(): void {
       if (!active) return;
-      const cancelled = active;
-      active = null;
-      hooks.onShellVisibility(false);
-      cancelled.resolve();
+      finishActive(active);
+    },
+
+    isPlaying(): boolean {
+      return active !== null;
+    },
+
+    isInPostHold(): boolean {
+      return active !== null && active.elapsedSec >= active.timeline.durationSec;
     },
   };
 }

@@ -13,6 +13,7 @@ export interface UnitMeshHandle {
   readonly chassisGroup: THREE.Group;
   readonly turretPivot: THREE.Group;
   readonly weaponPivot: THREE.Group;
+  readonly reloadCueSprite: THREE.Sprite | null;
   update(
     unit: FriendlyUnitView,
     draftAim: AimSolution | null,
@@ -268,6 +269,57 @@ function createMlrsParts(
   return { hullMat, mountOffset: new THREE.Vector3(0, 1.25, 0.85) };
 }
 
+function createReloadCueSprite(): {
+  sprite: THREE.Sprite;
+  texture: THREE.CanvasTexture | null;
+  material: THREE.SpriteMaterial;
+} {
+  let texture: THREE.CanvasTexture | null = null;
+  if (typeof document !== 'undefined') {
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 56;
+    const ctx = canvas.getContext?.('2d') ?? null;
+    if (ctx) {
+      ctx.fillStyle = 'rgba(15, 23, 36, 0.88)';
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.88)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect?.(4, 4, 120, 48, 12);
+      if (!ctx.roundRect) {
+        ctx.rect(4, 4, 120, 48);
+      }
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#fde68a';
+      ctx.font = 'bold 28px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('RLD', 64, 30);
+
+      texture = new THREE.CanvasTexture(canvas);
+      texture.needsUpdate = true;
+    }
+  }
+
+  const material = new THREE.SpriteMaterial({
+    map: texture,
+    color: texture ? '#ffffff' : '#fbbf24',
+    transparent: true,
+    opacity: 0.92,
+    depthTest: false,
+  });
+  const sprite = new THREE.Sprite(material);
+  sprite.name = 'reload-cue-sprite';
+  sprite.userData.label = 'RLD';
+  sprite.position.set(0, 4.1, 0);
+  sprite.scale.set(3.2, 1.4, 1);
+  sprite.renderOrder = 15;
+  sprite.visible = false;
+  return { sprite, texture, material };
+}
+
 export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHandle {
   const group = new THREE.Group();
   group.name = `unit-${unitId}`;
@@ -312,6 +364,16 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
   disposables.geometries.push(ringGeo);
   disposables.materials.push(ringMat);
 
+  let reloadCueSprite: THREE.Sprite | null = null;
+  let reloadCueTexture: THREE.CanvasTexture | null = null;
+  if (unitClass === 'mlrs') {
+    const cue = createReloadCueSprite();
+    reloadCueSprite = cue.sprite;
+    reloadCueTexture = cue.texture;
+    disposables.materials.push(cue.material);
+    group.add(reloadCueSprite);
+  }
+
   tagUnitId(group, unitId);
 
   const baseHullColor = hullMat.color.clone();
@@ -343,6 +405,7 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
     chassisGroup,
     turretPivot,
     weaponPivot,
+    reloadCueSprite,
 
     update(
       unit: FriendlyUnitView,
@@ -359,7 +422,16 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
       ringMat.opacity = isStandby ? 0.45 : 0.8;
       hullMat.color.copy(isStandby ? standbyHullColor : baseHullColor);
 
-      if (draftAim) {
+      const isReloading = !unit.destroyed && unit.reloadCooldownTurns > 0;
+      if (reloadCueSprite) {
+        reloadCueSprite.visible = isReloading;
+      }
+
+      if (isReloading && unitClass === 'mlrs') {
+        // Stow MLRS rocket pod flat along flatbed during Reload Cooldown
+        turretPivot.rotation.y = 0;
+        weaponPivot.rotation.x = 0;
+      } else if (draftAim) {
         // Canonical compass azimuth: 0° = -Z, 90° = +X -> rotation.y = -azRad
         turretPivot.rotation.y = -draftAim.azimuthDeg * DEG_TO_RAD;
         // Positive X rotation pitches -Z weapon axis upward by world-horizontal elevationDeg
@@ -373,6 +445,7 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
     },
 
     dispose(): void {
+      reloadCueTexture?.dispose();
       for (const geo of disposables.geometries) {
         geo.dispose();
       }
