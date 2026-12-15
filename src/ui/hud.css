@@ -967,3 +967,118 @@
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
+
+/* Shoot-and-Scoot mode toggle & contextual Movement Budget panel (#37) */
+.cb-mode-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 3px;
+  border-radius: 7px;
+  background: rgba(8, 12, 18, 0.72);
+  border: 1px solid rgba(114, 152, 189, 0.25);
+}
+
+.cb-mode-btn {
+  height: 26px;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.cb-mode-btn:hover:not(:disabled) {
+  color: #f8fafc;
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.cb-mode-btn[data-active='true'] {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: rgba(56, 189, 248, 0.72);
+  color: #e0f2fe;
+}
+
+.cb-mode-btn[data-hud-mode-btn='scoot'][data-active='true'] {
+  background: rgba(20, 184, 166, 0.24);
+  border-color: rgba(45, 212, 191, 0.78);
+  color: #ccfbf1;
+}
+
+.cb-mode-btn:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.cb-scoot-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(8, 12, 18, 0.75);
+  border: 1px solid rgba(45, 212, 191, 0.34);
+}
+
+.cb-scoot-panel[hidden] {
+  display: none;
+}
+
+.cb-scoot-panel__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+}
+
+.cb-scoot-panel__label {
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #94a3b8;
+}
+
+.cb-scoot-panel__value {
+  font-weight: 700;
+  color: #5eead4;
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-scoot-panel__bar {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.cb-scoot-panel__bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #06b6d4, #2dd4bf);
+  transition: width 0.16s ease;
+}
+
+.cb-scoot-panel__hover {
+  font-size: 11px;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.cb-scoot-panel__hover[data-state='valid'] {
+  color: #7dd3fc;
+}
+
+.cb-scoot-panel__hover[data-state='lock-clear'] {
+  color: #6ee7b7;
+  font-weight: 600;
+}
+
+.cb-scoot-panel__hover[data-state='invalid'],
+.cb-scoot-panel__hover[data-state='pinned'] {
+  color: #fca5a5;
+}

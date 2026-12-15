@@ -15,8 +15,8 @@ import {
   type ResolutionTimeline,
 } from '../contracts/sim';
 import { createDioramaRenderer } from '../render';
-import { createMatch, previewAim } from '../sim';
-import { mountHud } from '../ui';
+import { computeScootField, createMatch, previewAim, sampleScootPath } from '../sim';
+import { mountHud, resolveSmartInteractionMode, type SmartModeTrigger } from '../ui';
 import {
   attachAimKeyboardController,
   matchArcPreset,
@@ -63,6 +63,7 @@ export function createAppCoordinator(
   let currentView: FactionView = engine.getFactionView('player');
   let session: ClientSessionState = createInitialSessionState(currentView, fixture.initialAim);
   let pinnedGroundTarget: { readonly x: number; readonly y: number; readonly z: number } | null = null;
+  let isAnimatingMove = false;
   let disposed = false;
 
   const isTextInputFocused = (target: EventTarget | null): boolean => {
@@ -80,6 +81,57 @@ export function createAppCoordinator(
   const computeCurrentAimPreview = (): AimPreviewResult | null => {
     if (!session.selectedUnitId || session.mode !== 'aim') return null;
     return previewAim(currentView, session.selectedUnitId, session.draftAim);
+  };
+
+  const getSelectedLivingUnit = () =>
+    currentView.friendlyUnits.find((u) => u.id === session.selectedUnitId && !u.destroyed) ?? null;
+
+  const rebuildScootField = (forceRecompute = false): void => {
+    const unit = getSelectedLivingUnit();
+    if (
+      session.mode !== 'scoot' ||
+      !unit ||
+      currentView.matchOutcome !== null ||
+      session.playbackPhase !== 'idle'
+    ) {
+      if (session.cachedScootField !== null || session.hoveredScootPath !== null) {
+        session = { ...session, cachedScootField: null, hoveredScootPath: null };
+      }
+      return;
+    }
+
+    if (
+      !forceRecompute &&
+      session.cachedScootField !== null &&
+      session.cachedScootField.unitId === unit.id &&
+      Math.abs(session.cachedScootField.remainingBudgetMeters - unit.remainingBudgetMeters) < 1e-4 &&
+      Math.abs(session.cachedScootField.origin.x - unit.position.x) < 1e-4 &&
+      Math.abs(session.cachedScootField.origin.z - unit.position.z) < 1e-4
+    ) {
+      return;
+    }
+
+    const field = computeScootField(currentView, unit.id);
+    const hovered =
+      session.hoveredTerrainPoint !== null
+        ? sampleScootPath(field, {
+            x: session.hoveredTerrainPoint.x,
+            z: session.hoveredTerrainPoint.z,
+          })
+        : null;
+    session = { ...session, cachedScootField: field, hoveredScootPath: hovered };
+  };
+
+  const applySmartMode = (trigger: SmartModeTrigger): void => {
+    const unit = getSelectedLivingUnit();
+    const nextMode = resolveSmartInteractionMode(unit, currentView.activatedUnitId, trigger);
+    session = {
+      ...session,
+      mode: nextMode,
+      cachedScootField: null,
+      hoveredScootPath: null,
+    };
+    rebuildScootField(true);
   };
 
   let hud!: HudController;
@@ -163,7 +215,7 @@ export function createAppCoordinator(
   };
 
   const runFire = async (): Promise<void> => {
-    if (disposed || session.playbackPhase !== 'idle' || !session.selectedUnitId) return;
+    if (disposed || isAnimatingMove || session.playbackPhase !== 'idle' || !session.selectedUnitId) return;
 
     const unitId = session.selectedUnitId;
     const aim = session.draftAim;
@@ -197,7 +249,53 @@ export function createAppCoordinator(
       playbackPhase: 'idle',
       confirmingHoldFire: false,
       inspectingBattlefield: currentView.matchOutcome ? false : session.inspectingBattlefield,
+      cachedScootField: null,
+      hoveredScootPath: null,
     };
+    if (currentView.matchOutcome === null) {
+      applySmartMode('post_fire');
+    }
+    syncAll();
+  };
+
+  const runMove = async (worldPos: { readonly x: number; readonly z: number }): Promise<void> => {
+    if (
+      disposed ||
+      isAnimatingMove ||
+      session.playbackPhase !== 'idle' ||
+      currentView.activeSide !== 'player' ||
+      currentView.matchOutcome !== null ||
+      !session.selectedUnitId
+    ) {
+      return;
+    }
+
+    const unitId = session.selectedUnitId;
+    const result = engine.dispatch({
+      type: 'move',
+      unitId,
+      destination: { x: worldPos.x, z: worldPos.z },
+    });
+
+    if (!result.ok) {
+      hud.pushToast({ message: result.message, tone: 'warning', durationMs: 2400 });
+      return;
+    }
+
+    isAnimatingMove = true;
+    session = {
+      ...session,
+      confirmingHoldFire: false,
+      hoveredScootPath: null,
+    };
+
+    // Defer authoritative renderer.syncView until movement timeline completes (ADR-0003).
+    await renderer.playTimeline(result.timeline, handlePlaybackCue);
+    isAnimatingMove = false;
+    if (disposed) return;
+
+    currentView = result.view;
+    applySmartMode('post_move');
     syncAll();
     emitFriendlyDamageToasts(result.timeline, currentView);
   };
@@ -205,6 +303,7 @@ export function createAppCoordinator(
   const runEndTurn = async (): Promise<void> => {
     if (
       disposed ||
+      isAnimatingMove ||
       session.playbackPhase !== 'idle' ||
       currentView.activeSide !== 'player' ||
       currentView.matchOutcome !== null
@@ -253,7 +352,10 @@ export function createAppCoordinator(
           : null,
       playbackPhase: 'idle',
       confirmingHoldFire: false,
+      cachedScootField: null,
+      hoveredScootPath: null,
     };
+    applySmartMode('turn_start');
     syncAll();
     emitFriendlyDamageToasts(aiRes.timeline, currentView);
   };
@@ -277,14 +379,43 @@ export function createAppCoordinator(
 
   const handlers: HudHandlers = {
     onSelectUnit: (unitId) => {
-      if (disposed || session.playbackPhase !== 'idle' || currentView.matchOutcome !== null) return;
+      if (disposed || isAnimatingMove || session.playbackPhase !== 'idle' || currentView.matchOutcome !== null) {
+        return;
+      }
       pinnedGroundTarget = null;
-      session = { ...session, selectedUnitId: unitId, confirmingHoldFire: false };
+      session = {
+        ...session,
+        selectedUnitId: unitId,
+        confirmingHoldFire: false,
+        cachedScootField: null,
+        hoveredScootPath: null,
+      };
+      applySmartMode('select_unit');
       syncAll();
     },
     onSetMode: (mode) => {
-      if (disposed || session.playbackPhase !== 'idle' || currentView.matchOutcome !== null) return;
-      session = { ...session, mode, confirmingHoldFire: false };
+      if (disposed || isAnimatingMove || session.playbackPhase !== 'idle' || currentView.matchOutcome !== null) {
+        return;
+      }
+      if (mode === 'scoot') {
+        const unit = getSelectedLivingUnit();
+        if (!unit) return;
+        if (unit.isPinned) {
+          hud.pushToast({
+            message: 'Unit is Pinned (>32° slopes) and cannot Scoot — Aim & Fire still available.',
+            tone: 'warning',
+            durationMs: 2600,
+          });
+          return;
+        }
+        const isStandby =
+          currentView.activatedUnitId !== null && currentView.activatedUnitId !== unit.id;
+        if (isStandby || unit.remainingBudgetMeters <= 1e-3) {
+          return;
+        }
+      }
+      session = { ...session, mode, confirmingHoldFire: false, hoveredScootPath: null };
+      rebuildScootField(true);
       syncAll();
     },
     onChangeAim: (patch) => {
@@ -393,6 +524,10 @@ export function createAppCoordinator(
       handlers.onFocusBookmark('valley');
     } else if (event.key === '3') {
       handlers.onFocusBookmark('target');
+    } else if (event.key.toLowerCase() === 'm') {
+      if (session.playbackPhase !== 'idle' || isAnimatingMove || currentView.matchOutcome !== null) return;
+      event.preventDefault();
+      handlers.onSetMode(session.mode === 'scoot' ? 'aim' : 'scoot');
     } else if (event.key === 'Escape' || event.key === ' ') {
       // Esc / Space skip the cinematic shot camera and hand control back immediately.
       if (event.key === ' ' && session.playbackPhase === 'idle') return;
@@ -410,9 +545,25 @@ export function createAppCoordinator(
   renderer.mount(dioramaRoot, currentView, {
     onTerrainHover: (worldPos) => {
       if (disposed) return;
+      if (session.mode === 'scoot' && session.cachedScootField && !isAnimatingMove) {
+        const hoveredScootPath = worldPos
+          ? sampleScootPath(session.cachedScootField, { x: worldPos.x, z: worldPos.z })
+          : null;
+        session = {
+          ...session,
+          hoveredTerrainPoint: worldPos,
+          hoveredScootPath,
+        };
+        syncAll();
+        return;
+      }
       session = { ...session, hoveredTerrainPoint: worldPos };
     },
     onTerrainClick: (worldPos, modifiers) => {
+      if (session.mode === 'scoot') {
+        void runMove(worldPos);
+        return;
+      }
       if (!canAdjustSelectedUnitAim() || session.mode !== 'aim' || !session.selectedUnitId) {
         return;
       }

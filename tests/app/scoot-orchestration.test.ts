@@ -1,0 +1,331 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import type {
+  CameraFocusTarget,
+  DioramaRenderer,
+  InteractionState,
+  PlaybackCue,
+  RendererCallbacks,
+} from '../../src/contracts/client';
+import {
+  BATTLEFIELD_CONFIG,
+  UNIT_PROFILES,
+  type FactionView,
+  type MatchConfig,
+  type ResolutionTimeline,
+  type UnitMovedEvent,
+} from '../../src/contracts/sim';
+import { bootstrapApp, type AppShellHandle } from '../../src/app';
+import { createMatch } from '../../src/sim';
+import { mountHud } from '../../src/ui';
+
+interface DeferredTimelineCall {
+  readonly timeline: ResolutionTimeline;
+  readonly onCue: (cue: PlaybackCue) => void;
+  resolve(): void;
+}
+
+class StubDioramaRenderer implements DioramaRenderer {
+  callbacks: RendererCallbacks | null = null;
+  readonly syncCalls: Array<{ view: FactionView; interaction: InteractionState }> = [];
+  readonly pendingTimelines: DeferredTimelineCall[] = [];
+
+  mount(_container: HTMLElement, _initialView: FactionView, callbacks: RendererCallbacks): void {
+    this.callbacks = callbacks;
+  }
+
+  syncView(view: FactionView, interactionState: InteractionState): void {
+    this.syncCalls.push({ view, interaction: interactionState });
+  }
+
+  playTimeline(timeline: ResolutionTimeline, onCue: (cue: PlaybackCue) => void): Promise<void> {
+    return new Promise<void>((resolve) => {
+      this.pendingTimelines.push({ timeline, onCue, resolve });
+    });
+  }
+
+  focusCamera(_target: CameraFocusTarget): void {}
+  cancelCinematic(): void {}
+  dispose(): void {}
+}
+
+async function flushMicrotasks(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
+async function drainTimelines(stub: StubDioramaRenderer): Promise<void> {
+  await flushMicrotasks();
+  while (stub.pendingTimelines.length > 0) {
+    stub.pendingTimelines.shift()!.resolve();
+    await flushMicrotasks();
+  }
+}
+
+describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mode defaults (#37)', () => {
+  let app: AppShellHandle | null = null;
+  let dioramaRoot: HTMLDivElement | null = null;
+  let hudRoot: HTMLDivElement | null = null;
+
+  afterEach(() => {
+    app?.dispose();
+    app = null;
+    dioramaRoot?.remove();
+    hudRoot?.remove();
+    dioramaRoot = null;
+    hudRoot = null;
+  });
+
+  function setupApp(
+    search = '?fixture=two-unit-battery',
+    matchConfig?: MatchConfig,
+  ): { stub: StubDioramaRenderer; hudRoot: HTMLDivElement } {
+    dioramaRoot = document.createElement('div');
+    hudRoot = document.createElement('div');
+    document.body.append(dioramaRoot, hudRoot);
+    const stub = new StubDioramaRenderer();
+    app = bootstrapApp(dioramaRoot, hudRoot, {
+      renderer: stub,
+      search,
+      matchConfig,
+    });
+    return { stub, hudRoot };
+  }
+
+  it('toggles Aim/Scoot via M key (suppressed in inputs) and HUD buttons, caches ScootField, previews hover path, and splits pre/post-fire Scoot moves', async () => {
+    const { stub, hudRoot: root } = setupApp();
+
+    const aimBtn = root.querySelector<HTMLButtonElement>('[data-hud-mode-btn="aim"]')!;
+    const scootBtn = root.querySelector<HTMLButtonElement>('[data-hud-mode-btn="scoot"]')!;
+    const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
+
+    expect(aimBtn).not.toBeNull();
+    expect(scootBtn).not.toBeNull();
+    expect(aimBtn.dataset.active).toBe('true');
+    expect(scootBtn.dataset.active).toBe('false');
+    expect(scootBtn.disabled).toBe(false);
+
+    // M key suppressed when numeric input is focused
+    const azInput = root.querySelector<HTMLInputElement>('[data-hud-input="azimuth"]')!;
+    azInput.focus();
+    azInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true, cancelable: true }));
+    expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('aim');
+    azInput.blur();
+
+    // Press M -> enters Scoot mode and computes/caches ScootField
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true, cancelable: true }));
+    const scootEnterSync = stub.syncCalls[stub.syncCalls.length - 1]!;
+    expect(scootEnterSync.interaction.mode).toBe('scoot');
+    expect(scootEnterSync.interaction.scootField).not.toBeNull();
+    expect(scootBtn.dataset.active).toBe('true');
+    expect(root.querySelector('[data-hud-scoot-budget="true"]')?.textContent).toContain('30 / 30 m');
+
+    const unit = scootEnterSync.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+    const dest1 = { x: unit.position.x + 10, y: 0, z: unit.position.z };
+
+    // Hover in Scoot mode -> samples O(path-length) path and updates HUD readout
+    stub.callbacks!.onTerrainHover(dest1);
+    const hoverSync = stub.syncCalls[stub.syncCalls.length - 1]!;
+    expect(hoverSync.interaction.hoveredScootPath?.valid).toBe(true);
+    expect(hoverSync.interaction.hoveredScootPath?.costMeters).toBeCloseTo(10, 1);
+    expect(root.querySelector('[data-hud-scoot-hover="true"]')?.textContent).toContain('20 m left');
+
+    // Click terrain in Scoot mode -> dispatches authoritative move, plays timeline, defers syncView
+    const syncsBeforeMove = stub.syncCalls.length;
+    stub.callbacks!.onTerrainClick(dest1, {
+      shiftKey: false,
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+    });
+    await flushMicrotasks();
+
+    expect(stub.pendingTimelines).toHaveLength(1);
+    const moveEvt = stub.pendingTimelines[0]!.timeline.events.find(
+      (e): e is UnitMovedEvent => e.type === 'unit_moved',
+    );
+    expect(moveEvt).toBeDefined();
+    expect(moveEvt!.unitId).toBe('player-howitzer');
+    expect(stub.syncCalls.length).toBe(syncsBeforeMove); // ADR-0003 deferred syncView!
+
+    await drainTimelines(stub);
+
+    const postMove1 = stub.syncCalls[stub.syncCalls.length - 1]!;
+    const movedHow = postMove1.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+    expect(movedHow.position.x).toBeCloseTo(dest1.x, 3);
+    expect(movedHow.remainingBudgetMeters).toBeCloseTo(20, 1);
+    expect(postMove1.view.activatedUnitId).toBe('player-howitzer');
+    expect(root.querySelector('[data-hud-scoot-budget="true"]')?.textContent).toContain('20 / 30 m');
+
+    // Toggle back to Aim via HUD button and Fire -> post-fire smart default auto-enters Scoot!
+    aimBtn.click();
+    expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('aim');
+
+    fireBtn.click();
+    await drainTimelines(stub);
+
+    const postFireSync = stub.syncCalls[stub.syncCalls.length - 1]!;
+    expect(postFireSync.interaction.mode).toBe('scoot');
+    expect(postFireSync.interaction.scootField).not.toBeNull();
+    expect(postFireSync.interaction.scootField?.remainingBudgetMeters).toBeCloseTo(20, 1);
+    expect(scootBtn.dataset.active).toBe('true');
+
+    // Post-fire Scoot spending remaining 20 m -> reaches 0 m budget
+    const dest2 = { x: dest1.x + 20, y: 0, z: dest1.z };
+    stub.callbacks!.onTerrainClick(dest2, {
+      shiftKey: false,
+      altKey: false,
+      ctrlKey: false,
+      metaKey: false,
+    });
+    await drainTimelines(stub);
+
+    const depletedSync = stub.syncCalls[stub.syncCalls.length - 1]!;
+    const depletedHow = depletedSync.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+    expect(depletedHow.remainingBudgetMeters).toBeCloseTo(0, 1);
+    expect(depletedHow.isPinned).toBe(false);
+    expect(scootBtn.disabled).toBe(true);
+  });
+
+  it('auto-enters Scoot when previewing an MLRS on Reload Cooldown and returns to Aim when selecting a ready Howitzer', async () => {
+    const { stub, hudRoot: root } = setupApp();
+
+    const mlrsCard = root.querySelector<HTMLButtonElement>('[data-unit-card="player-mlrs"]')!;
+    const howitzerCard = root.querySelector<HTMLButtonElement>('[data-unit-card="player-howitzer"]')!;
+    const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
+    const endTurnBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="end-turn"]')!;
+
+    // Turn 1: select MLRS and fire -> post-fire auto-enters Scoot (48 m budget remaining)
+    mlrsCard.click();
+    expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('aim');
+    fireBtn.click();
+    await drainTimelines(stub);
+    expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('scoot');
+
+    // End Turn 1 + AI Turn 1 -> Turn 2 begins with MLRS selected & on Reload Cooldown -> auto-enters Scoot!
+    endTurnBtn.click();
+    await drainTimelines(stub);
+
+    const turn2StartSync = stub.syncCalls[stub.syncCalls.length - 1]!;
+    expect(turn2StartSync.interaction.selectedUnitId).toBe('player-mlrs');
+    expect(turn2StartSync.interaction.mode).toBe('scoot');
+    expect(turn2StartSync.interaction.scootField).not.toBeNull();
+
+    // Preview Howitzer (ready to fire) -> switches back to Aim mode
+    howitzerCard.click();
+    expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('aim');
+
+    // Preview MLRS again while still on Reload Cooldown -> auto-enters Scoot mode!
+    mlrsCard.click();
+    const previewReloadingSync = stub.syncCalls[stub.syncCalls.length - 1]!;
+    expect(previewReloadingSync.interaction.mode).toBe('scoot');
+    expect(previewReloadingSync.interaction.scootField?.unitId).toBe('player-mlrs');
+    expect(root.querySelector('[data-hud-scoot-budget="true"]')?.textContent).toContain('48 / 48 m');
+  });
+
+  it('does not auto-enter Scoot after firing if Movement Budget was already exhausted pre-fire', async () => {
+    const { stub, hudRoot: root } = setupApp();
+
+    const scootBtn = root.querySelector<HTMLButtonElement>('[data-hud-mode-btn="scoot"]')!;
+    const aimBtn = root.querySelector<HTMLButtonElement>('[data-hud-mode-btn="aim"]')!;
+    const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
+
+    // Spend full 30 m Howitzer budget pre-fire
+    scootBtn.click();
+    const startUnit = stub.syncCalls[stub.syncCalls.length - 1]!.view.friendlyUnits.find(
+      (u) => u.id === 'player-howitzer',
+    )!;
+    stub.callbacks!.onTerrainClick(
+      { x: startUnit.position.x + 30, y: 0, z: startUnit.position.z },
+      { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false },
+    );
+    await drainTimelines(stub);
+
+    // Budget is now 0 m -> auto-returns to Aim so player can immediately fire
+    expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('aim');
+    expect(aimBtn.dataset.active).toBe('true');
+    expect(scootBtn.disabled).toBe(true);
+
+    // Fire with 0 m budget -> stays in Aim mode (does NOT auto-enter Scoot)
+    fireBtn.click();
+    await drainTimelines(stub);
+    expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('aim');
+  });
+
+  it('renders Pinned · >32° card pill and disables Scoot while keeping Aim & Fire active on a Pinned Unit', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const modeCalls: string[] = [];
+    const fireCalls: number[] = [];
+
+    const hud = mountHud(container, {
+      onSelectUnit: () => {},
+      onSetMode: (m) => modeCalls.push(m),
+      onChangeAim: () => {},
+      onSelectArcPreset: () => {},
+      onLoadLastShot: () => {},
+      onToggleGhostArc: () => {},
+      onFire: () => fireCalls.push(1),
+      onEndTurn: () => {},
+      onFocusBookmark: () => {},
+      onFocusIntel: () => {},
+      onNewMatch: () => {},
+      onToggleInspect: () => {},
+    });
+
+    const baseView = createMatch({ seed: 37, flatTerrain: true }).getFactionView('player');
+    const pinnedUnits = baseView.friendlyUnits.map((u) =>
+      u.id === 'player-howitzer'
+        ? { ...u, isPinned: true, remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters }
+        : u,
+    );
+
+    hud.update({
+      turnNumber: 1,
+      activeSide: 'player',
+      playbackPhase: 'idle',
+      difficulty: 'standard',
+      wind: baseView.wind,
+      previousWind: null,
+      cameraYawRad: 0,
+      friendlyUnits: pinnedUnits,
+      opposingUnits: baseView.opposingUnits,
+      intel: baseView.intel,
+      selectedUnitId: 'player-howitzer',
+      activatedUnitId: null,
+      mode: 'aim',
+      draftAim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
+      arcPreset: 'standard',
+      clipRisk: null,
+      canFire: true,
+      canScoot: false,
+      hasUnusedFireAction: true,
+      confirmingHoldFire: false,
+      lastShotAim: null,
+      showGhostArc: false,
+      hoveredScootPath: null,
+      hotkeyOverlayOpen: false,
+      matchStartOpen: false,
+      matchOutcome: null,
+      inspectingBattlefield: false,
+      statusPillText: null,
+    });
+
+    const pinnedPill = container.querySelector('[data-unit-pinned="player-howitzer"]');
+    expect(pinnedPill?.textContent).toBe('Pinned · >32°');
+
+    const scootBtn = container.querySelector<HTMLButtonElement>('[data-hud-mode-btn="scoot"]')!;
+    const fireBtn = container.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
+    expect(scootBtn.disabled).toBe(true);
+    expect(fireBtn.disabled).toBe(false);
+
+    fireBtn.click();
+    expect(fireCalls).toHaveLength(1);
+    expect(modeCalls).toEqual([]);
+
+    hud.dispose();
+    container.remove();
+    expect(BATTLEFIELD_CONFIG.maxTraversableSlopeDeg).toBe(32);
+  });
+});
