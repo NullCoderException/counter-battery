@@ -22,6 +22,10 @@ import {
   type DeploymentZoneOverlayHandle,
 } from './deployment-zone-overlay';
 import {
+  createImpactContactOverlay,
+  type ImpactContactOverlayHandle,
+} from './impact-contact-overlay';
+import {
   createImpactFlashVisual,
   createProjectileVisual,
   type ImpactFlashHandle,
@@ -45,6 +49,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let cameraRig: CameraRigHandle | null = null;
   let terrainMesh: TerrainMeshHandle | null = null;
   let deploymentZoneOverlay: DeploymentZoneOverlayHandle | null = null;
+  let impactContactOverlay: ImpactContactOverlayHandle | null = null;
   let projectileGroup: THREE.Group | null = null;
   const projectileVisuals = new Map<string, ProjectileVisualHandle>();
   const activeProjectileIds = new Set<string>();
@@ -248,6 +253,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
       deploymentZoneOverlay = createDeploymentZoneOverlay();
       scene.add(deploymentZoneOverlay.group);
 
+      impactContactOverlay = createImpactContactOverlay();
+      scene.add(impactContactOverlay.group);
+
       shotCamera = createShotCameraController();
 
       cameraRig = createCameraRig(
@@ -277,6 +285,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       cameraRig.syncFromView(initialView);
       terrainMesh.setDeploymentZone(initialView.intel.deploymentZone);
       deploymentZoneOverlay.sync(initialView.intel.deploymentZone, initialView.terrain);
+      impactContactOverlay.sync(initialView.intel.impactContacts, initialView.terrain);
 
       projectileGroup = new THREE.Group();
       projectileGroup.name = 'active-projectiles-group';
@@ -326,7 +335,17 @@ export function buildDioramaRenderer(): DioramaRenderer {
           applyPatchToLiveTerrain(patch);
         },
         onImpactEffect: (pos) => impactFlash?.trigger(pos),
-        onUnitDestroyed: (wreck) => upsertWreckMesh(wreck),
+        onImpactContactPlotted: (intel) => {
+          if (liveTerrain) {
+            impactContactOverlay?.addLiveContact(intel, liveTerrain);
+          }
+        },
+        onUnitDestroyed: (wreck, clearedIds) => {
+          upsertWreckMesh(wreck);
+          if (liveTerrain && clearedIds.length > 0) {
+            impactContactOverlay?.clearContactsByIds(clearedIds, liveTerrain);
+          }
+        },
       });
 
       latestView = initialView;
@@ -511,6 +530,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       terrainMesh?.syncFromTerrainView(view.terrain);
       terrainMesh?.setDeploymentZone(view.intel.deploymentZone);
       deploymentZoneOverlay?.sync(view.intel.deploymentZone, view.terrain);
+      impactContactOverlay?.sync(view.intel.impactContacts, view.terrain);
       cameraRig?.syncFromView(view);
       syncUnitMeshes(view, interactionState);
       syncWreckMeshes(view);
@@ -551,12 +571,13 @@ export function buildDioramaRenderer(): DioramaRenderer {
       playbackElapsedSec = 0;
       let extraHoldSec = 0;
       if (shotCamera && cameraRig) {
-        const started = shotCamera.startPlayerShot(
-          timeline,
-          cameraRig.getPose(),
-          cameraRig.camera.fov,
-          cameraRig.camera.aspect,
-        );
+        const started =
+          shotCamera.startPlayerShot(
+            timeline,
+            cameraRig.getPose(),
+            cameraRig.camera.fov,
+            cameraRig.camera.aspect,
+          ) || shotCamera.startIncomingFire(timeline, cameraRig.getPose());
         if (started) {
           extraHoldSec = shotCamera.getImpactHoldSec();
           const initialSample = shotCamera.sample(0);
@@ -622,6 +643,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
       terrainMesh = null;
       deploymentZoneOverlay?.dispose();
       deploymentZoneOverlay = null;
+      impactContactOverlay?.dispose();
+      impactContactOverlay = null;
       for (const visual of projectileVisuals.values()) {
         visual.dispose();
       }

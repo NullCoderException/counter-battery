@@ -10,6 +10,7 @@ import {
   type UnitId,
   type UnitProfile,
   type Vec3,
+  type IntelId,
 } from '../contracts/sim';
 import type { InternalMatchState, InternalUnit } from './snapshot';
 import { sampleHeight } from './terrain';
@@ -28,10 +29,19 @@ export interface UnitDamageOutcome {
   readonly directHit: boolean;
 }
 
+export interface OpposingHitInternal {
+  readonly unitId: UnitId;
+  readonly damage: number;
+  readonly directHit: boolean;
+  readonly survived: boolean;
+}
+
 export interface CombatResolutionResult {
   readonly friendlyDamage: readonly FriendlyDamageReport[];
   readonly destroyedUnits: readonly InternalUnit[];
   readonly damagedOpposingUnit: boolean;
+  /** Internal-only opposing hit breakdown for ADR-0001 qualitative Impact Contact derivation. */
+  readonly opposingHits: readonly OpposingHitInternal[];
 }
 
 /**
@@ -248,6 +258,7 @@ export function resolveImpactDamage(
 ): CombatResolutionResult {
   const friendlyDamage: FriendlyDamageReport[] = [];
   const destroyedUnits: InternalUnit[] = [];
+  const opposingHits: OpposingHitInternal[] = [];
   let damagedOpposingUnit = false;
 
   for (const unit of state.units) {
@@ -270,6 +281,12 @@ export function resolveImpactDamage(
 
     if (unit.side !== shooterSide) {
       damagedOpposingUnit = true;
+      opposingHits.push({
+        unitId: unit.id,
+        damage: outcome.damage,
+        directHit: outcome.directHit,
+        survived: unit.hp > 0,
+      });
     }
 
     if (unit.side === viewerSide) {
@@ -299,6 +316,7 @@ export function resolveImpactDamage(
     friendlyDamage,
     destroyedUnits,
     damagedOpposingUnit,
+    opposingHits,
   };
 }
 
@@ -325,12 +343,13 @@ export function buildUnitDestroyedEvents(
   heights: Float32Array,
   timeSec: number,
   turnNumber: number,
+  clearedImpactContactsByUnit?: ReadonlyMap<UnitId, readonly IntelId[]>,
 ): UnitDestroyedEvent[] {
   return destroyedUnits.map((unit) => ({
     type: 'unit_destroyed',
     timeSec,
     wreck: buildWreckView(unit, heights, turnNumber),
-    clearedImpactContactIds: [],
+    clearedImpactContactIds: clearedImpactContactsByUnit?.get(unit.id) ?? [],
     clearedOriginZoneId: null,
   }));
 }

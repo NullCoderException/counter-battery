@@ -6,10 +6,18 @@ import {
   type VisibleProjectileLaunchedEvent,
 } from '../contracts/sim';
 
+import { buildIncomingPullbackPose } from './impact-contact-overlay';
+
 export const SHOT_CAMERA_LAUNCH_BEAT_SEC = 0.5;
 export const SHOT_CAMERA_IMPACT_HOLD_SEC = 1.5;
+export const SHOT_CAMERA_INCOMING_HOLD_SEC = 1.0;
 
-export type ShotCameraStage = 'idle' | 'launch_beat' | 'mid_flight_sweep' | 'impact_hold';
+export type ShotCameraStage =
+  | 'idle'
+  | 'launch_beat'
+  | 'mid_flight_sweep'
+  | 'impact_hold'
+  | 'incoming_pullback';
 
 export interface CameraSphericalPose {
   readonly target: Vec3;
@@ -30,6 +38,10 @@ export interface ShotCameraController {
     preFirePose: CameraSphericalPose,
     fovDeg?: number,
     aspect?: number,
+  ): boolean;
+  startIncomingFire(
+    timeline: ResolutionTimeline,
+    preFirePose: CameraSphericalPose,
   ): boolean;
   sample(elapsedSec: number): ShotCameraSample | null;
   overrideToManual(): void;
@@ -136,6 +148,10 @@ function computeRequiredFramingRadius(
  */
 export function createShotCameraController(): ShotCameraController {
   let plan: ActiveShotPlan | null = null;
+  let incomingPlan: {
+    readonly preFirePose: CameraSphericalPose;
+    readonly pullbackPose: CameraSphericalPose;
+  } | null = null;
   let overridden = false;
 
   return {
@@ -145,6 +161,7 @@ export function createShotCameraController(): ShotCameraController {
       fovDeg = 45,
       aspect = 16 / 9,
     ): boolean {
+      incomingPlan = null;
       const launches = timeline.events.filter(
         (e): e is VisibleProjectileLaunchedEvent =>
           e.type === 'projectile_launched' &&
@@ -241,8 +258,40 @@ export function createShotCameraController(): ShotCameraController {
       return true;
     },
 
+    startIncomingFire(
+      timeline: ResolutionTimeline,
+      preFirePose: CameraSphericalPose,
+    ): boolean {
+      plan = null;
+      const pullbackPose = buildIncomingPullbackPose(timeline, preFirePose);
+      if (!pullbackPose) {
+        incomingPlan = null;
+        overridden = false;
+        return false;
+      }
+      incomingPlan = {
+        preFirePose: {
+          target: { ...preFirePose.target },
+          radius: preFirePose.radius,
+          theta: preFirePose.theta,
+          phi: preFirePose.phi,
+        },
+        pullbackPose,
+      };
+      overridden = false;
+      return true;
+    },
+
     sample(elapsedSec: number): ShotCameraSample | null {
-      if (!plan || overridden) return null;
+      if (overridden) return null;
+      if (incomingPlan) {
+        return {
+          stage: 'incoming_pullback',
+          pose: incomingPlan.pullbackPose,
+          dampingRate: 4.5,
+        };
+      }
+      if (!plan) return null;
 
       const t = Math.max(0, elapsedSec);
 
@@ -345,21 +394,28 @@ export function createShotCameraController(): ShotCameraController {
     overrideToManual(): void {
       overridden = true;
       plan = null;
+      incomingPlan = null;
     },
 
     finishAndGetReturnPose(): CameraSphericalPose | null {
-      const returnPose = plan && !overridden ? plan.preFirePose : null;
+      const returnPose = !overridden
+        ? (plan?.preFirePose ?? incomingPlan?.preFirePose ?? null)
+        : null;
       plan = null;
+      incomingPlan = null;
       overridden = false;
       return returnPose;
     },
 
     getImpactHoldSec(): number {
-      return plan && !overridden ? SHOT_CAMERA_IMPACT_HOLD_SEC : 0;
+      if (overridden) return 0;
+      if (plan) return SHOT_CAMERA_IMPACT_HOLD_SEC;
+      if (incomingPlan) return SHOT_CAMERA_INCOMING_HOLD_SEC;
+      return 0;
     },
 
     isActive(): boolean {
-      return plan !== null && !overridden;
+      return (plan !== null || incomingPlan !== null) && !overridden;
     },
 
     isOverridden(): boolean {
@@ -368,6 +424,7 @@ export function createShotCameraController(): ShotCameraController {
 
     reset(): void {
       plan = null;
+      incomingPlan = null;
       overridden = false;
     },
   };

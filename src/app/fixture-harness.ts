@@ -3,7 +3,10 @@ import {
   type AimSolution,
   type BattlefieldArchetype,
   type MatchConfig,
+  type MatchEngine,
+  type MatchSnapshot,
 } from '../contracts/sim';
+import { createMatch, restoreMatch } from '../sim';
 import { DEFAULT_WALKING_SKELETON_AIM } from './session-state';
 
 export interface ResolvedFixture {
@@ -11,6 +14,7 @@ export interface ResolvedFixture {
   readonly matchConfig: MatchConfig;
   readonly initialAim: AimSolution;
   readonly autoFireOnMount: boolean;
+  readonly createEngine?: () => MatchEngine;
 }
 
 const VALID_ARCHETYPES: ReadonlySet<string> = new Set<BattlefieldArchetype>([
@@ -67,6 +71,83 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
   const archetypeOverride = parseArchetypeParam(params);
 
   switch (name) {
+    case 'fog-of-war-contacts':
+      return {
+        name,
+        matchConfig: {
+          seed: 38,
+          difficulty: DEFAULT_DIFFICULTY_PRESET,
+          archetype: 'central_ridge_passes',
+        },
+        initialAim: DEFAULT_WALKING_SKELETON_AIM,
+        autoFireOnMount: false,
+        createEngine: () => {
+          const base = createMatch({
+            seed: 38,
+            difficulty: DEFAULT_DIFFICULTY_PRESET,
+            archetype: 'central_ridge_passes',
+          });
+          const snap = base.exportSnapshot();
+          const dz = (snap.state.deploymentZones as { player?: { center?: { x: number; z: number } } })
+            ?.player?.center ?? { x: 0, z: 70 };
+          const nextSnap: MatchSnapshot = {
+            ...snap,
+            state: {
+              ...snap.state,
+              impactContacts: {
+                player: [
+                  {
+                    id: 'ic-fixture-1',
+                    position: { x: dz.x - 14, y: 12, z: dz.z - 6 },
+                    hitBand: 'light',
+                    createdOnTurn: 1,
+                    ageTurns: 0,
+                    affectedUnitIds: ['ai-mlrs'],
+                  },
+                  {
+                    id: 'ic-fixture-2',
+                    position: { x: dz.x - 10, y: 12, z: dz.z - 4 },
+                    hitBand: 'heavy',
+                    createdOnTurn: 1,
+                    ageTurns: 0,
+                    affectedUnitIds: ['ai-mlrs'],
+                  },
+                  {
+                    id: 'ic-fixture-3',
+                    position: { x: dz.x - 7, y: 12, z: dz.z - 7 },
+                    hitBand: 'light',
+                    createdOnTurn: 1,
+                    ageTurns: 0,
+                    affectedUnitIds: ['ai-mlrs'],
+                  },
+                  {
+                    id: 'ic-fixture-4',
+                    position: { x: dz.x + 18, y: 12, z: dz.z + 8 },
+                    hitBand: 'direct',
+                    createdOnTurn: 1,
+                    ageTurns: 1,
+                    affectedUnitIds: ['ai-howitzer'],
+                  },
+                ],
+                ai: [],
+              },
+              nextIntelSeq: 5,
+            },
+          };
+          return restoreMatch(nextSnap);
+        },
+      };
+    case 'fog-of-war-incoming':
+      return {
+        name,
+        matchConfig: {
+          seed: 38,
+          difficulty: DEFAULT_DIFFICULTY_PRESET,
+          archetype: 'central_ridge_passes',
+        },
+        initialAim: DEFAULT_WALKING_SKELETON_AIM,
+        autoFireOnMount: false,
+      };
     case 'two-unit-battery':
       return {
         name,

@@ -35,11 +35,12 @@ export function createStatusBanner(): StatusBannerView {
       item.textContent = toast.message;
       toastRegionEl.appendChild(item);
 
-      if (toast.durationMs !== undefined && toast.durationMs > 0) {
+      const durationMs = toast.durationMs ?? 3000;
+      if (durationMs > 0) {
         const timer = setTimeout(() => {
           timers.delete(timer);
           item.remove();
-        }, toast.durationMs);
+        }, durationMs);
         timers.add(timer);
       }
     },

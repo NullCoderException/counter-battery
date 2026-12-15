@@ -3,13 +3,16 @@ import {
   type DeploymentZoneIntel,
   type DifficultyPreset,
   type FactionSide,
+  type IntelId,
   type JsonObject,
   type JsonValue,
   type MatchSnapshot,
+  type QualitativeHitBand,
   type TerrainArchetype,
   type UnitClass,
   type UnitId,
   type Vec2,
+  type Vec3,
   type WindVector,
 } from '../contracts/sim';
 import { restorePrng, type Prng } from './prng';
@@ -31,6 +34,16 @@ export interface InternalUnit {
   destroyedOnTurn: number | null;
 }
 
+export interface InternalImpactContact {
+  readonly id: IntelId;
+  readonly position: Vec3;
+  readonly hitBand: QualitativeHitBand;
+  readonly createdOnTurn: number;
+  ageTurns: number;
+  /** Internal-only: surviving opposing unit IDs damaged by this blast; never projected to FactionView. */
+  readonly affectedUnitIds: readonly UnitId[];
+}
+
 export interface InternalMatchState {
   readonly seed: number;
   readonly difficulty: DifficultyPreset;
@@ -48,12 +61,17 @@ export interface InternalMatchState {
     player: DeploymentZoneIntel | null;
     ai: DeploymentZoneIntel | null;
   };
+  readonly impactContacts: {
+    player: InternalImpactContact[];
+    ai: InternalImpactContact[];
+  };
   playerShotsFired: number;
   playerHits: number;
   aiShotsFired: number;
   aiHits: number;
   cratersCarved: number;
   nextProjectileSeq: number;
+  nextIntelSeq: number;
 }
 
 export const ZERO_WIND: WindVector = { x: 0, z: 0, speed: 0, headingDeg: 0 };
@@ -177,6 +195,47 @@ function readDeploymentZone(value: JsonValue | undefined): DeploymentZoneIntel |
   };
 }
 
+function serializeImpactContact(contact: InternalImpactContact): JsonObject {
+  return {
+    id: contact.id,
+    position: {
+      x: contact.position.x,
+      y: contact.position.y,
+      z: contact.position.z,
+    },
+    hitBand: contact.hitBand,
+    createdOnTurn: contact.createdOnTurn,
+    ageTurns: contact.ageTurns,
+    affectedUnitIds: [...contact.affectedUnitIds],
+  };
+}
+
+function readImpactContacts(value: JsonValue | undefined): InternalImpactContact[] {
+  if (!Array.isArray(value)) return [];
+  const out: InternalImpactContact[] = [];
+  for (const item of value) {
+    if (!isJsonObject(item) || !isJsonObject(item.position)) continue;
+    const hitBand: QualitativeHitBand =
+      item.hitBand === 'direct' ? 'direct' : item.hitBand === 'heavy' ? 'heavy' : 'light';
+    const affectedUnitIds = Array.isArray(item.affectedUnitIds)
+      ? item.affectedUnitIds.filter((id): id is string => typeof id === 'string')
+      : [];
+    out.push({
+      id: String(item.id),
+      position: {
+        x: Number(item.position.x),
+        y: Number(item.position.y),
+        z: Number(item.position.z),
+      },
+      hitBand,
+      createdOnTurn: Number(item.createdOnTurn),
+      ageTurns: Number(item.ageTurns),
+      affectedUnitIds,
+    });
+  }
+  return out;
+}
+
 export function serializeMatchState(state: InternalMatchState): MatchSnapshot {
   return {
     version: 1,
@@ -197,12 +256,17 @@ export function serializeMatchState(state: InternalMatchState): MatchSnapshot {
         player: serializeDeploymentZone(state.deploymentZones.player),
         ai: serializeDeploymentZone(state.deploymentZones.ai),
       },
+      impactContacts: {
+        player: state.impactContacts.player.map(serializeImpactContact),
+        ai: state.impactContacts.ai.map(serializeImpactContact),
+      },
       playerShotsFired: state.playerShotsFired,
       playerHits: state.playerHits,
       aiShotsFired: state.aiShotsFired,
       aiHits: state.aiHits,
       cratersCarved: state.cratersCarved,
       nextProjectileSeq: state.nextProjectileSeq,
+      nextIntelSeq: state.nextIntelSeq,
     },
   };
 }
@@ -215,6 +279,7 @@ export function deserializeMatchState(snapshot: MatchSnapshot): InternalMatchSta
   const units = readUnits(raw.units);
   const previousWind = raw.previousWind ? readWind(raw.previousWind) : null;
   const rawZones = isJsonObject(raw.deploymentZones) ? raw.deploymentZones : null;
+  const rawContacts = isJsonObject(raw.impactContacts) ? raw.impactContacts : null;
 
   return {
     seed: snapshot.seed,
@@ -233,11 +298,16 @@ export function deserializeMatchState(snapshot: MatchSnapshot): InternalMatchSta
       player: rawZones ? readDeploymentZone(rawZones.player) : null,
       ai: rawZones ? readDeploymentZone(rawZones.ai) : null,
     },
+    impactContacts: {
+      player: rawContacts ? readImpactContacts(rawContacts.player) : [],
+      ai: rawContacts ? readImpactContacts(rawContacts.ai) : [],
+    },
     playerShotsFired: typeof raw.playerShotsFired === 'number' ? raw.playerShotsFired : 0,
     playerHits: typeof raw.playerHits === 'number' ? raw.playerHits : 0,
     aiShotsFired: typeof raw.aiShotsFired === 'number' ? raw.aiShotsFired : 0,
     aiHits: typeof raw.aiHits === 'number' ? raw.aiHits : 0,
     cratersCarved: typeof raw.cratersCarved === 'number' ? raw.cratersCarved : 0,
     nextProjectileSeq: typeof raw.nextProjectileSeq === 'number' ? raw.nextProjectileSeq : 1,
+    nextIntelSeq: typeof raw.nextIntelSeq === 'number' ? raw.nextIntelSeq : 1,
   };
 }

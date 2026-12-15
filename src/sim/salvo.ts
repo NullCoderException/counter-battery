@@ -4,10 +4,13 @@ import {
   type AimSolution,
   type CraterPatch,
   type FactionSide,
+  type ImpactContactPlottedEvent,
+  type IntelId,
   type MatchEndedEvent,
   type ProjectileImpactedEvent,
   type ResolutionTimeline,
   type TimelineEvent,
+  type UnitId,
   type UnitProfile,
   type Vec2,
   type Vec3,
@@ -27,6 +30,12 @@ import {
   resolveImpactDamage,
 } from './combat';
 import { carveCrater } from './crater';
+import {
+  buildMaskedIncomingTimeline,
+  clearImpactContactsForDestroyedUnit,
+  recordOpposingImpactContact,
+  type RawProjectileFlightRecord,
+} from './fog-of-war';
 import type { Prng } from './prng';
 import type { InternalMatchState, InternalUnit } from './snapshot';
 import { sampleHeight } from './terrain';
@@ -100,11 +109,17 @@ function sampleDispersedVelocity(
  *   remaining rockets continue flying and carving Craters.
  * - Places Units with `reloadCooldownTurns > 0` (MLRS) on passive Reload Cooldown.
  */
+export interface ResolveFireSalvoOptions {
+  /** Pre-fire beat duration (s) when projecting masked incoming opposing fire. */
+  readonly preFireBeatSec?: number;
+}
+
 export function resolveFireSalvo(
   state: InternalMatchState,
   unit: InternalUnit,
   aim: AimSolution,
   viewerSide: FactionSide,
+  options: ResolveFireSalvoOptions = {},
 ): ResolutionTimeline {
   const profile = UNIT_PROFILES[unit.unitClass];
   const windAccel: Vec2 = computeUnitWindAccel(state.wind, unit.unitClass);
@@ -140,6 +155,7 @@ export function resolveFireSalvo(
   }
 
   const events: TimelineEvent[] = [];
+  const rawFlights: RawProjectileFlightRecord[] = [];
   let maxImpactTimeSec = 0;
 
   while (pending.length > 0) {
@@ -177,9 +193,24 @@ export function resolveFireSalvo(
       maxImpactTimeSec = bestAbsTime;
     }
 
+    rawFlights.push({
+      projectileId: resolved.projectileId,
+      shooterSide: unit.side,
+      unitClass: unit.unitClass,
+      ordnanceType: profile.ordnanceType,
+      origin: resolved.origin,
+      initialVelocity: resolved.initialVelocity,
+      windAccel,
+      launchTimeSec: resolved.launchTimeSec,
+      impactTimeSec: bestAbsTime,
+      outOfBounds: impact.outOfBounds,
+    });
+
     let craterPatch: CraterPatch | null = null;
     let friendlyDamage: ProjectileImpactedEvent['friendlyDamage'] = [];
     let destroyedUnits: readonly InternalUnit[] = [];
+    let plottedImpactContact: ImpactContactPlottedEvent['intel'] | null = null;
+    const clearedImpactContactsByUnit = new Map<UnitId, readonly IntelId[]>();
 
     if (!impact.outOfBounds) {
       // Resolve direct/Splash damage against pre-crater Unit ground-base coordinates,
@@ -202,6 +233,26 @@ export function resolveFireSalvo(
       };
       craterPatch = carveCrater(state.heights, craterCenter, profile.crater);
       state.cratersCarved += 1;
+
+      // Clear superseded Impact Contacts for any Unit destroyed on this impact
+      for (const destroyedUnit of destroyedUnits) {
+        const cleared = clearImpactContactsForDestroyedUnit(state, destroyedUnit, viewerSide);
+        if (cleared.length > 0) {
+          clearedImpactContactsByUnit.set(destroyedUnit.id, cleared);
+        }
+      }
+
+      // Record blast-anchored qualitative Impact Contact ONLY for surviving opposing Units
+      const createdContact = recordOpposingImpactContact(
+        state,
+        unit.side,
+        impact.position,
+        combatRes.opposingHits,
+        profile,
+      );
+      if (createdContact && unit.side === viewerSide) {
+        plottedImpactContact = createdContact;
+      }
     }
 
     const launchEvent: VisibleProjectileLaunchedEvent = {
@@ -234,6 +285,13 @@ export function resolveFireSalvo(
     };
 
     events.push(launchEvent, impactEvent);
+    if (plottedImpactContact) {
+      events.push({
+        type: 'impact_contact_plotted',
+        timeSec: bestAbsTime,
+        intel: plottedImpactContact,
+      });
+    }
     if (destroyedUnits.length > 0) {
       events.push(
         ...buildUnitDestroyedEvents(
@@ -241,6 +299,7 @@ export function resolveFireSalvo(
           state.heights,
           bestAbsTime,
           state.turnNumber,
+          clearedImpactContactsByUnit,
         ),
       );
     }
@@ -261,6 +320,16 @@ export function resolveFireSalvo(
       outcome: matchOutcome,
     };
     events.push(matchEndedEvent);
+  }
+
+  if (unit.side !== viewerSide) {
+    return buildMaskedIncomingTimeline(
+      viewerSide,
+      unit.side,
+      options.preFireBeatSec ?? 0.8,
+      rawFlights,
+      events,
+    );
   }
 
   return {

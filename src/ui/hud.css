@@ -176,6 +176,10 @@
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
+  white-space: nowrap;
+  max-width: min(560px, calc(100vw - 32px));
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: rgba(14, 19, 27, 0.9);
   border: 1px solid rgba(148, 163, 184, 0.35);
   color: #e6edf3;
@@ -236,6 +240,142 @@
 
 .cb-hud-playback-pill[hidden] {
   display: none;
+}
+
+.cb-hud-playback-pill[data-playback-phase='ai_incoming'] {
+  border-color: rgba(244, 63, 94, 0.8);
+  color: #fecdd3;
+  box-shadow: 0 0 18px rgba(244, 63, 94, 0.28);
+}
+
+/* Top-right Enemy Battery & Intel strip (#38) */
+.cb-intel-feed {
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.cb-intel-feed__battery {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cb-enemy-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: rgba(14, 19, 27, 0.86);
+  border: 1px solid rgba(114, 152, 189, 0.34);
+  backdrop-filter: blur(8px);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.cb-enemy-slot:hover {
+  border-color: rgba(251, 191, 36, 0.65);
+  background: rgba(20, 28, 40, 0.92);
+}
+
+.cb-enemy-slot__name {
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 700;
+  color: #f1f5f9;
+}
+
+.cb-enemy-slot__state {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+
+.cb-enemy-slot[data-enemy-visibility='destroyed'] {
+  border-color: rgba(239, 68, 68, 0.45);
+  opacity: 0.82;
+}
+
+.cb-enemy-slot[data-enemy-visibility='destroyed'] .cb-enemy-slot__state {
+  background: rgba(239, 68, 68, 0.24);
+  color: #fca5a5;
+}
+
+.cb-enemy-slot__meta {
+  font-size: 10px;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.cb-intel-feed__indicators {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 5px;
+  max-width: 340px;
+}
+
+.cb-intel-chip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(14, 19, 27, 0.86);
+  border: 1px solid rgba(216, 179, 106, 0.55);
+  backdrop-filter: blur(8px);
+  color: #f3dba4;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.cb-intel-chip:hover {
+  transform: translateY(-1px);
+  border-color: #fde68a;
+}
+
+.cb-intel-chip--direct {
+  border-color: rgba(244, 63, 94, 0.85);
+  color: #fecdd3;
+}
+
+.cb-intel-chip--heavy {
+  border-color: rgba(249, 115, 22, 0.82);
+  color: #fed7aa;
+}
+
+.cb-intel-chip--light {
+  border-color: rgba(245, 158, 11, 0.78);
+  color: #fde68a;
+}
+
+.cb-intel-chip[data-intel-freshness='aging'] {
+  opacity: 0.72;
+}
+
+.cb-intel-chip[data-intel-freshness='stale'] {
+  opacity: 0.45;
+}
+
+.cb-intel-feed__empty {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+  padding: 2px 6px;
 }
 
 .cb-battery-cards {
