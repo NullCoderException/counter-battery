@@ -35,6 +35,7 @@ export interface BootstrapAppOptions {
   readonly renderer?: DioramaRenderer;
   readonly mountHudFn?: MountHudFn;
   readonly matchConfig?: MatchConfig;
+  readonly engine?: MatchEngine;
   readonly search?: string;
 }
 
@@ -53,15 +54,27 @@ export function createAppCoordinator(
 ): AppShellHandle {
   const search = options.search ?? (typeof window !== 'undefined' ? window.location.search : '');
   const fixture = resolveFixture(search, options.matchConfig);
+  const queryParams = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  const openMatchStartOnMount =
+    fixture.name === 'match-start' ||
+    (fixture.name === null &&
+      !options.matchConfig &&
+      !options.engine &&
+      !queryParams.has('seed') &&
+      !queryParams.has('archetype'));
 
-  let engine: MatchEngine = fixture.createEngine
-    ? fixture.createEngine()
-    : createMatch(fixture.matchConfig);
+  let engine: MatchEngine =
+    options.engine ??
+    (fixture.createEngine ? fixture.createEngine() : createMatch(fixture.matchConfig));
   const renderer: DioramaRenderer = options.renderer ?? createDioramaRenderer();
   const mountHudImpl: MountHudFn = options.mountHudFn ?? mountHud;
 
   let currentView: FactionView = engine.getFactionView('player');
-  let session: ClientSessionState = createInitialSessionState(currentView, fixture.initialAim);
+  let session: ClientSessionState = createInitialSessionState(
+    currentView,
+    fixture.initialAim,
+    openMatchStartOnMount,
+  );
   let pinnedGroundTarget: { readonly x: number; readonly y: number; readonly z: number } | null = null;
   let isAnimatingMove = false;
   let disposed = false;
@@ -222,7 +235,15 @@ export function createAppCoordinator(
   };
 
   const runFire = async (): Promise<void> => {
-    if (disposed || isAnimatingMove || session.playbackPhase !== 'idle' || !session.selectedUnitId) return;
+    if (
+      disposed ||
+      isAnimatingMove ||
+      session.matchStartOpen ||
+      session.playbackPhase !== 'idle' ||
+      !session.selectedUnitId
+    ) {
+      return;
+    }
 
     const unitId = session.selectedUnitId;
     const aim = session.draftAim;
@@ -270,6 +291,7 @@ export function createAppCoordinator(
     if (
       disposed ||
       isAnimatingMove ||
+      session.matchStartOpen ||
       session.playbackPhase !== 'idle' ||
       currentView.activeSide !== 'player' ||
       currentView.matchOutcome !== null ||
@@ -311,6 +333,7 @@ export function createAppCoordinator(
     if (
       disposed ||
       isAnimatingMove ||
+      session.matchStartOpen ||
       session.playbackPhase !== 'idle' ||
       currentView.activeSide !== 'player' ||
       currentView.matchOutcome !== null
@@ -370,6 +393,7 @@ export function createAppCoordinator(
   const canAdjustSelectedUnitAim = (): boolean => {
     if (
       disposed ||
+      session.matchStartOpen ||
       session.playbackPhase !== 'idle' ||
       currentView.activeSide !== 'player' ||
       currentView.matchOutcome !== null ||
@@ -495,8 +519,17 @@ export function createAppCoordinator(
       });
       pinnedGroundTarget = null;
       currentView = engine.getFactionView('player');
-      session = createInitialSessionState(currentView, fixture.initialAim);
+      session = createInitialSessionState(currentView, fixture.initialAim, false);
       syncAll();
+    },
+    onOpenMatchStart: () => {
+      if (disposed || session.playbackPhase !== 'idle') return;
+      session = {
+        ...session,
+        matchStartOpen: true,
+        confirmingHoldFire: false,
+      };
+      updateHudOnly();
     },
     onToggleInspect: () => {
       if (disposed || currentView.matchOutcome === null) return;

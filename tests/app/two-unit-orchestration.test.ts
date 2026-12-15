@@ -10,10 +10,12 @@ import type {
 import {
   UNIT_PROFILES,
   type FactionView,
+  type MatchEngine,
   type ResolutionTimeline,
   type UnitDestroyedEvent,
 } from '../../src/contracts/sim';
 import { bootstrapApp, type AppShellHandle } from '../../src/app';
+import { createMatch } from '../../src/sim';
 
 interface DeferredTimelineCall {
   readonly timeline: ResolutionTimeline;
@@ -96,7 +98,7 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     hudRoot = null;
   });
 
-  function setupApp(search = '?fixture=two-unit-battery'): {
+  function setupApp(search = '?fixture=two-unit-battery', engine?: MatchEngine): {
     stub: StubDioramaRenderer;
     hudRoot: HTMLDivElement;
   } {
@@ -104,7 +106,7 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     hudRoot = document.createElement('div');
     document.body.append(dioramaRoot, hudRoot);
     const stub = new StubDioramaRenderer();
-    app = bootstrapApp(dioramaRoot, hudRoot, { renderer: stub, search });
+    app = bootstrapApp(dioramaRoot, hudRoot, { renderer: stub, search, ...(engine ? { engine } : {}) });
     return { stub, hudRoot };
   }
 
@@ -192,7 +194,8 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
   });
 
   it('annihilates the opposing Battery to open the Match-End modal, toggles Inspect Battlefield / Show Summary pill, and starts a New Match', async () => {
-    const { stub, hudRoot: root } = setupApp();
+    const engine = createMatch({ seed: 35, flatTerrain: true });
+    const { stub, hudRoot: root } = setupApp('?fixture=two-unit-battery', engine);
 
     const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
     const endTurnBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="end-turn"]')!;
@@ -202,15 +205,18 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     expect(modal.hidden).toBe(true);
     expect(showSummaryPill.hidden).toBe(true);
 
-    const aimAndFireAt = async (targetX: number, targetZ: number): Promise<void> => {
+    const aimAndFireAtUnit = async (targetUnitId: string): Promise<void> => {
       const latestView = stub.syncCalls[stub.syncCalls.length - 1]!.view;
       const shooter = latestView.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+      const target = engine
+        .getFactionView('ai')
+        .friendlyUnits.find((u) => u.id === targetUnitId)!;
       const solved = solveWindCompensatedFlatAimAt45(
         'howitzer',
         shooter.position.x,
         shooter.position.z,
-        targetX,
-        targetZ,
+        target.position.x,
+        target.position.z,
         latestView.wind,
       );
       setInputValue(root, 'azimuth', solved.azimuthDeg);
@@ -220,24 +226,24 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
       await drainTimelines(stub);
     };
 
-    // Turn 1: hit ai-mlrs at (-26, 68) (70 -> 10 HP)
-    await aimAndFireAt(-26, 68);
+    // Turn 1: hit ai-mlrs (70 -> 10 HP)
+    await aimAndFireAtUnit('ai-mlrs');
     endTurnBtn.click();
     await drainTimelines(stub);
 
-    // Turn 2: destroy ai-mlrs (10 -> 0 HP -> wreck + destroyed toast!)
-    await aimAndFireAt(-26, 68);
+    // Turn 2: destroy ai-mlrs at its current (post-Scoot) position (10 -> 0 HP -> wreck + destroyed toast!)
+    await aimAndFireAtUnit('ai-mlrs');
     expect(root.textContent).toContain('Enemy MLRS Destroyed!');
     endTurnBtn.click();
     await drainTimelines(stub);
 
-    // Turn 3: hit ai-howitzer at (26, 80) (100 -> 40 HP)
-    await aimAndFireAt(26, 80);
+    // Turn 3: hit ai-howitzer (100 -> 40 HP)
+    await aimAndFireAtUnit('ai-howitzer');
     endTurnBtn.click();
     await drainTimelines(stub);
 
     // Turn 4: destroy ai-howitzer -> Battery Annihilation Victory!
-    await aimAndFireAt(26, 80);
+    await aimAndFireAtUnit('ai-howitzer');
 
     expect(modal.hidden).toBe(false);
     expect(modal.dataset.matchResult).toBe('victory');
