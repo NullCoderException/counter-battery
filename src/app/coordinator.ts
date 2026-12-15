@@ -256,6 +256,7 @@ export function createAppCoordinator(
       applySmartMode('post_fire');
     }
     syncAll();
+    emitFriendlyDamageToasts(result.timeline, currentView);
   };
 
   const runMove = async (worldPos: { readonly x: number; readonly z: number }): Promise<void> => {
@@ -297,7 +298,6 @@ export function createAppCoordinator(
     currentView = result.view;
     applySmartMode('post_move');
     syncAll();
-    emitFriendlyDamageToasts(result.timeline, currentView);
   };
 
   const runEndTurn = async (): Promise<void> => {

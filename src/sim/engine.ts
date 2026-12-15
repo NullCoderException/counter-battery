@@ -197,6 +197,7 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
           const maskedTimeline = resolveFireSalvo(state, aiUnit, aiShot.aim, 'player', {
             preFireBeatSec: preset.preFireBeatSec,
           });
+          refreshPinnedStates(state);
           advanceSideReloadCooldownsOnTurnEnd(state, 'ai');
           ageObserverIntelOnOpposingTurnEnd(state, 'ai');
 
