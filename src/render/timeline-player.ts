@@ -5,7 +5,12 @@ import {
   type CraterPatch,
   type DestroyedWreckView,
   type FactionSide,
+  type ImpactContactIntel,
+  type ImpactContactPlottedEvent,
+  type IntelId,
+  type MaskedProjectileLaunchedEvent,
   type OrdnanceType,
+  type OriginZonePlottedEvent,
   type ProjectileImpactedEvent,
   type ResolutionTimeline,
   type UnitDestroyedEvent,
@@ -27,7 +32,8 @@ export interface TimelineVisualHooks {
   onProjectilesFrame?: (active: readonly ActiveProjectileFrame[], elapsedSec: number) => void;
   onApplyCraterPatch(patch: CraterPatch): void;
   onImpactEffect(position: Vec3): void;
-  onUnitDestroyed?: (wreck: DestroyedWreckView) => void;
+  onImpactContactPlotted?: (intel: ImpactContactIntel) => void;
+  onUnitDestroyed?: (wreck: DestroyedWreckView, clearedImpactContactIds: readonly IntelId[]) => void;
 }
 
 export interface TimelinePlayOptions {
@@ -53,35 +59,43 @@ interface ActivePlayback {
   readonly onCue: (cue: PlaybackCue) => void;
   readonly resolve: () => void;
   readonly launches: VisibleProjectileLaunchedEvent[];
+  readonly maskedLaunches: MaskedProjectileLaunchedEvent[];
   readonly impacts: ProjectileImpactedEvent[];
+  readonly impactContacts: ImpactContactPlottedEvent[];
+  readonly originZones: OriginZonePlottedEvent[];
   readonly destroyedEvents: UnitDestroyedEvent[];
   readonly heldFires: AiHeldFireEvent[];
   readonly appliedImpactIds: Set<string>;
+  readonly emittedContactIndices: Set<number>;
+  readonly emittedOriginZoneIndices: Set<number>;
   readonly emittedDestroyedIndices: Set<number>;
   readonly emittedHeldFireIndices: Set<number>;
+  emittedIncomingCue: boolean;
   extraHoldSec: number;
   elapsedSec: number;
 }
 
-function evaluateShellState(
-  launch: VisibleProjectileLaunchedEvent,
+function evaluateParabolaState(
+  origin: Vec3,
+  initialVelocity: Vec3,
+  windAccel: { readonly x: number; readonly z: number },
   tau: number,
 ): { position: Vec3; velocity: Vec3 } {
-  const ax = launch.windAccel.x;
+  const ax = windAccel.x;
   const ay = -BALLISTICS_CONFIG.gravityMetersPerSecSq;
-  const az = launch.windAccel.z;
+  const az = windAccel.z;
   const halfTauSq = 0.5 * tau * tau;
 
   return {
     position: {
-      x: launch.origin.x + launch.initialVelocity.x * tau + ax * halfTauSq,
-      y: launch.origin.y + launch.initialVelocity.y * tau + ay * halfTauSq,
-      z: launch.origin.z + launch.initialVelocity.z * tau + az * halfTauSq,
+      x: origin.x + initialVelocity.x * tau + ax * halfTauSq,
+      y: origin.y + initialVelocity.y * tau + ay * halfTauSq,
+      z: origin.z + initialVelocity.z * tau + az * halfTauSq,
     },
     velocity: {
-      x: launch.initialVelocity.x + ax * tau,
-      y: launch.initialVelocity.y + ay * tau,
-      z: launch.initialVelocity.z + az * tau,
+      x: initialVelocity.x + ax * tau,
+      y: initialVelocity.y + ay * tau,
+      z: initialVelocity.z + az * tau,
     },
   };
 }
@@ -109,7 +123,12 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
     for (const launch of playback.launches) {
       if (t >= launch.launchTimeSec && t < launch.impactTimeSec) {
         const tau = Math.max(0, t - launch.launchTimeSec);
-        const { position, velocity } = evaluateShellState(launch, tau);
+        const { position, velocity } = evaluateParabolaState(
+          launch.origin,
+          launch.initialVelocity,
+          launch.windAccel,
+          tau,
+        );
         activeFrames.push({
           projectileId: launch.projectileId,
           ordnanceType: launch.ordnanceType,
@@ -117,6 +136,36 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
           position,
           velocity,
         });
+      }
+    }
+
+    // Terminal-masked incoming opposing projectiles appear strictly at t >= visibleFromTimeSec (ADR-0001)
+    for (const masked of playback.maskedLaunches) {
+      if (t >= masked.visibleFromTimeSec) {
+        if (!playback.emittedIncomingCue) {
+          playback.emittedIncomingCue = true;
+          playback.onCue({
+            type: 'incoming_visible',
+            timeSec: masked.visibleFromTimeSec,
+            unitClass: masked.unitClass,
+          });
+        }
+        if (t < masked.impactTimeSec) {
+          const tau = Math.max(0, t - masked.visibleFromTimeSec);
+          const { position, velocity } = evaluateParabolaState(
+            masked.entryPosition,
+            masked.entryVelocity,
+            masked.windAccel,
+            tau,
+          );
+          activeFrames.push({
+            projectileId: masked.projectileId,
+            ordnanceType: masked.ordnanceType,
+            shooterSide: masked.shooterSide,
+            position,
+            velocity,
+          });
+        }
       }
     }
 
@@ -143,12 +192,39 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
       }
     }
 
+    for (let i = 0; i < playback.impactContacts.length; i += 1) {
+      if (playback.emittedContactIndices.has(i)) continue;
+      const evt = playback.impactContacts[i]!;
+      if (t >= evt.timeSec) {
+        playback.emittedContactIndices.add(i);
+        hooks.onImpactContactPlotted?.(evt.intel);
+        playback.onCue({
+          type: 'impact_contact',
+          timeSec: evt.timeSec,
+          intel: evt.intel,
+        });
+      }
+    }
+
+    for (let i = 0; i < playback.originZones.length; i += 1) {
+      if (playback.emittedOriginZoneIndices.has(i)) continue;
+      const evt = playback.originZones[i]!;
+      if (t >= evt.timeSec) {
+        playback.emittedOriginZoneIndices.add(i);
+        playback.onCue({
+          type: 'origin_zone_plotted',
+          timeSec: evt.timeSec,
+          intel: evt.intel,
+        });
+      }
+    }
+
     for (let i = 0; i < playback.destroyedEvents.length; i += 1) {
       if (playback.emittedDestroyedIndices.has(i)) continue;
       const evt = playback.destroyedEvents[i]!;
       if (t >= evt.timeSec) {
         playback.emittedDestroyedIndices.add(i);
-        hooks.onUnitDestroyed?.(evt.wreck);
+        hooks.onUnitDestroyed?.(evt.wreck, evt.clearedImpactContactIds);
         playback.onCue({
           type: 'unit_destroyed',
           timeSec: evt.timeSec,
@@ -181,8 +257,18 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
         (e): e is VisibleProjectileLaunchedEvent =>
           e.type === 'projectile_launched' && e.visibility === 'visible',
       );
+      const maskedLaunches = timeline.events.filter(
+        (e): e is MaskedProjectileLaunchedEvent =>
+          e.type === 'projectile_launched' && e.visibility === 'masked_incoming',
+      );
       const impacts = timeline.events.filter(
         (e): e is ProjectileImpactedEvent => e.type === 'projectile_impacted',
+      );
+      const impactContacts = timeline.events.filter(
+        (e): e is ImpactContactPlottedEvent => e.type === 'impact_contact_plotted',
+      );
+      const originZones = timeline.events.filter(
+        (e): e is OriginZonePlottedEvent => e.type === 'origin_zone_plotted',
       );
       const destroyedEvents = timeline.events.filter(
         (e): e is UnitDestroyedEvent => e.type === 'unit_destroyed',
@@ -197,12 +283,18 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
           onCue,
           resolve,
           launches,
+          maskedLaunches,
           impacts,
+          impactContacts,
+          originZones,
           destroyedEvents,
           heldFires,
           appliedImpactIds: new Set<string>(),
+          emittedContactIndices: new Set<number>(),
+          emittedOriginZoneIndices: new Set<number>(),
           emittedDestroyedIndices: new Set<number>(),
           emittedHeldFireIndices: new Set<number>(),
+          emittedIncomingCue: false,
           extraHoldSec: Math.max(0, options?.extraHoldSec ?? 0),
           elapsedSec: 0,
         };

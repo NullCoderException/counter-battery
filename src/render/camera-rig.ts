@@ -279,6 +279,12 @@ export function createCameraRig(
             if (ic) {
               goalTarget.set(ic.position.x, ic.position.y, ic.position.z);
               goalRadius = 95;
+            } else {
+              const wreck = latestView.destroyedWrecks.find((w) => w.id === focusTarget.intelId);
+              if (wreck) {
+                goalTarget.set(wreck.position.x, wreck.position.y, wreck.position.z);
+                goalRadius = 95;
+              }
             }
           }
         }
