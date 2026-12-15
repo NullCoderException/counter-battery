@@ -178,6 +178,7 @@ export interface HudHandlers {
   readonly onNewMatch: (difficulty: DifficultyPreset, seed?: number | string) => void;
   readonly onToggleInspect: () => void;
   readonly onToggleHotkeyOverlay?: () => void;
+  readonly onOpenMatchStart?: () => void;
 }
 
 export interface HudController {

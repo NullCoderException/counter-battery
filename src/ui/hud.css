@@ -17,6 +17,44 @@
   gap: 12px;
 }
 
+.cb-hud-top-left {
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cb-hud-difficulty-pill {
+  pointer-events: auto;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(14, 19, 27, 0.84);
+  border: 1px solid rgba(114, 152, 189, 0.32);
+  backdrop-filter: blur(8px);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.cb-hud-difficulty-pill:hover:not(:disabled) {
+  border-color: #38bdf8;
+  color: #f8fafc;
+}
+
+.cb-hud-difficulty-pill[data-hud-difficulty='veteran'] {
+  border-color: rgba(244, 63, 94, 0.55);
+  color: #fecdd3;
+}
+
+.cb-hud-difficulty-pill[data-hud-difficulty='recruit'] {
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #a7f3d0;
+}
+
 .cb-hud-top-center {
   justify-self: center;
   display: flex;
@@ -731,6 +769,182 @@
   font-size: 12px;
   color: #e2e8f0;
   line-height: 1.45;
+}
+
+/* Match-Start Difficulty Selector Modal (#40 AC1) */
+.cb-match-start-backdrop {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(7, 11, 18, 0.78);
+  backdrop-filter: blur(8px);
+  z-index: 45;
+}
+
+.cb-match-start-backdrop[hidden] {
+  display: none;
+}
+
+.cb-match-start-dialog {
+  width: min(560px, 100%);
+  padding: 24px 26px;
+  border-radius: 14px;
+  background: rgba(14, 19, 27, 0.96);
+  border: 1px solid rgba(114, 152, 189, 0.48);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+  color: #e6edf3;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.cb-match-start__kicker {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #38bdf8;
+}
+
+.cb-match-start__title {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #f8fafc;
+}
+
+.cb-match-start__subtitle {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #94a3b8;
+}
+
+.cb-match-start__presets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cb-difficulty-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: rgba(10, 15, 23, 0.8);
+  border: 1px solid rgba(114, 152, 189, 0.28);
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cb-difficulty-card:hover {
+  border-color: rgba(56, 189, 248, 0.65);
+  background: rgba(16, 24, 36, 0.92);
+}
+
+.cb-difficulty-card[data-selected='true'] {
+  border-color: #38bdf8;
+  background: rgba(16, 32, 48, 0.95);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.45);
+}
+
+.cb-difficulty-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cb-difficulty-card__name {
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #f8fafc;
+}
+
+.cb-difficulty-card__tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  background: rgba(56, 189, 248, 0.2);
+  color: #bae6fd;
+}
+
+.cb-difficulty-card__desc {
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+.cb-match-start__seed-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cb-match-start__seed-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+}
+
+.cb-match-start__seed-controls {
+  display: flex;
+  gap: 8px;
+}
+
+.cb-match-start__seed-input {
+  flex: 1;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(8, 12, 18, 0.85);
+  border: 1px solid rgba(114, 152, 189, 0.32);
+  color: #f1f5f9;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-match-start__seed-input:focus {
+  outline: none;
+  border-color: #38bdf8;
+}
+
+.cb-match-start__rand-btn {
+  padding: 7px 11px;
+  font-size: 11px;
+}
+
+.cb-match-start__note {
+  font-size: 11px;
+  color: #7dd3fc;
+}
+
+.cb-match-start__actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cb-match-start__submit {
+  width: 100%;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .cb-fire-dock {
