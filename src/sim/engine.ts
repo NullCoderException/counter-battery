@@ -1,6 +1,5 @@
 import {
   AI_DIFFICULTY_PRESETS,
-  BATTLEFIELD_CONFIG,
   DEFAULT_DIFFICULTY_PRESET,
   UNIT_PROFILES,
   type AiHeldFireEvent,
@@ -8,21 +7,25 @@ import {
   type DispatchResult,
   type FactionSide,
   type FactionView,
-  type FriendlyUnitView,
   type MatchConfig,
   type MatchEngine,
   type MatchOutcome,
   type MatchSnapshot,
   type PlayerCommand,
   type TerrainArchetype,
+  type TimelineEvent,
   type TurnEndedEvent,
 } from '../contracts/sim';
 import { isValidAim } from './ballistics';
 import {
-  buildDestroyedWrecks,
   createDefaultBatteryUnits,
   evaluateMatchOutcome,
 } from './combat';
+import {
+  ageObserverIntelOnOpposingTurnEnd,
+  chooseFairAiFireFromView,
+  projectFactionView,
+} from './fog-of-war';
 import { createPrng, normalizeSeed } from './prng';
 import { advanceSideReloadCooldownsOnTurnEnd, resolveFireSalvo } from './salvo';
 import {
@@ -32,89 +35,8 @@ import {
   type InternalUnit,
 } from './snapshot';
 import { generateFairBattlefield } from './spawn-validator';
-import { createFlatHeightmap, sampleHeight } from './terrain';
+import { createFlatHeightmap } from './terrain';
 import { createInitialWind, shiftWind } from './wind';
-
-function buildFriendlyUnitView(unit: InternalUnit, heights: Float32Array): FriendlyUnitView {
-  const profile = UNIT_PROFILES[unit.unitClass];
-  const y = sampleHeight(heights, unit.x, unit.z);
-  const scootRadius = profile.scootClearanceDistanceMeters;
-  let lockResetCleared = true;
-  if (unit.lastFiredPosition !== null) {
-    const dx = unit.x - unit.lastFiredPosition.x;
-    const dz = unit.z - unit.lastFiredPosition.z;
-    lockResetCleared = Math.hypot(dx, dz) >= scootRadius;
-  }
-
-  return {
-    id: unit.id,
-    side: unit.side,
-    unitClass: unit.unitClass,
-    position: { x: unit.x, y, z: unit.z },
-    hp: unit.hp,
-    maxHp: profile.maxHp,
-    destroyed: unit.hp <= 0,
-    movementBudgetMeters: profile.movementBudgetMeters,
-    remainingBudgetMeters: unit.remainingBudgetMeters,
-    reloadCooldownTurns: unit.reloadCooldownTurns,
-    isPinned: unit.isPinned,
-    fireActionSpent: unit.fireActionSpent,
-    counterBatteryLockLevel: unit.counterBatteryLockLevel,
-    lastFiredPosition: unit.lastFiredPosition ? { ...unit.lastFiredPosition } : null,
-    scootClearanceRadiusMeters: scootRadius,
-    lockResetCleared,
-  };
-}
-
-function projectFactionView(state: InternalMatchState, side: FactionSide): FactionView {
-  const friendlyUnits = state.units
-    .filter((u) => u.side === side)
-    .map((u) => buildFriendlyUnitView(u, state.heights));
-
-  const opposingUnits = state.units
-    .filter((u) => u.side !== side)
-    .map((u) => ({
-      id: u.id,
-      unitClass: u.unitClass,
-      visibility: u.hp > 0 ? ('hidden' as const) : ('destroyed' as const),
-    }));
-
-  return {
-    viewerSide: side,
-    turnNumber: state.turnNumber,
-    activeSide: state.activeSide,
-    activatedUnitId: state.activeSide === side ? state.activatedUnitId : null,
-    difficulty: state.difficulty,
-    archetype: state.archetype,
-    seed: state.seed,
-    wind: { ...state.wind },
-    previousWind: state.previousWind ? { ...state.previousWind } : null,
-    terrain: {
-      worldSizeMeters: BATTLEFIELD_CONFIG.worldSizeMeters,
-      gridCells: BATTLEFIELD_CONFIG.gridCells,
-      gridVertices: BATTLEFIELD_CONFIG.gridVertices,
-      cellSizeMeters: BATTLEFIELD_CONFIG.cellSizeMeters,
-      playableMinCoord: BATTLEFIELD_CONFIG.playableMinCoord,
-      playableMaxCoord: BATTLEFIELD_CONFIG.playableMaxCoord,
-      initialHeights: new Float32Array(state.initialHeights),
-      heights: new Float32Array(state.heights),
-    },
-    friendlyUnits,
-    opposingUnits,
-    destroyedWrecks: buildDestroyedWrecks(state.units, state.heights, state.turnNumber),
-    intel: {
-      deploymentZone: state.deploymentZones[side]
-        ? {
-            ...state.deploymentZones[side]!,
-            center: { ...state.deploymentZones[side]!.center },
-          }
-        : null,
-      originZones: [],
-      impactContacts: [],
-    },
-    matchOutcome: evaluateMatchOutcome(state),
-  };
-}
 
 function resetSideTurnResources(state: InternalMatchState, side: FactionSide): void {
   for (const unit of state.units) {
@@ -150,6 +72,8 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
 
       if (command.type === 'end_turn') {
         advanceSideReloadCooldownsOnTurnEnd(state, 'player');
+        ageObserverIntelOnOpposingTurnEnd(state, 'player');
+        resetSideTurnResources(state, 'ai');
         state.activeSide = 'ai';
         state.activatedUnitId = null;
         state.previousWind = { ...state.wind };
@@ -264,8 +188,51 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
         };
       }
 
-      const heldFireSec = AI_DIFFICULTY_PRESETS[state.difficulty].heldFireBeatSec;
+      const preset = AI_DIFFICULTY_PRESETS[state.difficulty];
+      const aiView = projectFactionView(state, 'ai');
+      const aiShot = chooseFairAiFireFromView(aiView, state.prng);
+
+      if (aiShot !== null) {
+        const aiUnit = state.units.find((u) => u.id === aiShot.unitId && u.side === 'ai');
+        if (aiUnit && aiUnit.hp > 0) {
+          const maskedTimeline = resolveFireSalvo(state, aiUnit, aiShot.aim, 'player', {
+            preFireBeatSec: preset.preFireBeatSec,
+          });
+          advanceSideReloadCooldownsOnTurnEnd(state, 'ai');
+          ageObserverIntelOnOpposingTurnEnd(state, 'ai');
+
+          const events: TimelineEvent[] = [...maskedTimeline.events];
+          if (evaluateMatchOutcome(state) === null) {
+            state.turnNumber += 1;
+            state.activeSide = 'player';
+            state.activatedUnitId = null;
+            state.previousWind = { ...state.wind };
+            state.wind = shiftWind(state.wind, state.prng);
+            resetSideTurnResources(state, 'player');
+            events.push({
+              type: 'turn_ended',
+              timeSec: maskedTimeline.durationSec,
+              endedSide: 'ai',
+              nextSide: 'player',
+              nextTurnNumber: state.turnNumber,
+              nextWind: { ...state.wind },
+            });
+          }
+
+          return {
+            timeline: {
+              viewerSide: 'player',
+              durationSec: maskedTimeline.durationSec,
+              events,
+            },
+            view: projectFactionView(state, 'player'),
+          };
+        }
+      }
+
+      const heldFireSec = preset.heldFireBeatSec;
       advanceSideReloadCooldownsOnTurnEnd(state, 'ai');
+      ageObserverIntelOnOpposingTurnEnd(state, 'ai');
       state.turnNumber += 1;
       state.activeSide = 'player';
       state.activatedUnitId = null;
@@ -403,12 +370,17 @@ export function createMatchEngine(config: MatchConfig): MatchEngine {
     heights,
     units,
     deploymentZones,
+    impactContacts: {
+      player: [],
+      ai: [],
+    },
     playerShotsFired: 0,
     playerHits: 0,
     aiShotsFired: 0,
     aiHits: 0,
     cratersCarved: 0,
     nextProjectileSeq: 1,
+    nextIntelSeq: 1,
   };
 
   return buildEngineFromState(state);
