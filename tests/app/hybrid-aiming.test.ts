@@ -247,6 +247,9 @@ describe('Hybrid 3D aiming, presets, keyboard nudges, prev-shot memory, Clip Ris
     stub.pendingTimelines.shift()!.resolve();
     await flushMicrotasks();
 
+    // Post-fire smart default auto-enters Scoot (#37); toggle back to Aim to test Prev/Load/Clip Risk
+    root.querySelector<HTMLButtonElement>('[data-hud-mode-btn="aim"]')?.click();
+
     // Previous solution readout is populated and Load + Ghost buttons are enabled
     expect(prevReadout.textContent).toContain('172.5');
     expect(prevReadout.textContent).toContain('52');

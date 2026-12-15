@@ -1,5 +1,6 @@
 import type { HudHandlers, HudState } from '../contracts/client';
 import { createAimControls } from './aim-controls';
+import { createScootControls } from './scoot-controls';
 
 export interface FireControlDockView {
   readonly element: HTMLElement;
@@ -21,6 +22,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
   header.append(titleEl, statusEl);
 
   const aimControls = createAimControls(handlers);
+  const scootControls = createScootControls(handlers);
 
   const actionsRow = document.createElement('div');
   actionsRow.className = 'cb-fire-dock__actions';
@@ -42,6 +44,8 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
   actionsRow.append(fireBtn, endTurnBtn);
   dock.append(
     header,
+    scootControls.modeToggleRow,
+    scootControls.panelEl,
     aimControls.presetsRow,
     aimControls.fieldsRow,
     aimControls.prevRow,
@@ -88,7 +92,16 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
         statusEl.textContent = hudState.canFire ? 'READY' : 'FIRED';
       }
 
+      const isScootMode = hudState.mode === 'scoot';
+      dock.dataset.interactionMode = hudState.mode;
+      aimControls.presetsRow.hidden = isScootMode;
+      aimControls.fieldsRow.hidden = isScootMode;
+      aimControls.prevRow.hidden = isScootMode;
       aimControls.update(hudState, canAdjustAim);
+      if (isScootMode) {
+        aimControls.clipRiskBanner.hidden = true;
+      }
+      scootControls.update(hudState, isPlayerIdle);
 
       fireBtn.disabled = !isPlayerIdle || !hudState.canFire;
       fireBtn.dataset.clipRisk = hudState.clipRisk?.hasRisk ? 'true' : 'false';
@@ -99,6 +112,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
 
     dispose(): void {
       aimControls.dispose();
+      scootControls.dispose();
     },
   };
 }

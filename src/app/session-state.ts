@@ -116,6 +116,15 @@ export function projectHudState(
     selectedUnit.reloadCooldownTurns === 0 &&
     (view.activatedUnitId === null || view.activatedUnitId === selectedUnit.id);
 
+  const canScoot =
+    view.activeSide === 'player' &&
+    view.matchOutcome === null &&
+    session.playbackPhase === 'idle' &&
+    selectedUnit !== null &&
+    !selectedUnit.isPinned &&
+    selectedUnit.remainingBudgetMeters > 1e-3 &&
+    (view.activatedUnitId === null || view.activatedUnitId === selectedUnit.id);
+
   const hasUnusedFireAction =
     view.activeSide === 'player' &&
     view.matchOutcome === null &&
@@ -149,7 +158,7 @@ export function projectHudState(
     arcPreset: session.arcPreset,
     clipRisk: aimPreview ? aimPreview.clipRisk : null,
     canFire,
-    canScoot: false,
+    canScoot,
     hasUnusedFireAction,
     confirmingHoldFire: session.confirmingHoldFire,
     lastShotAim: lastShot,

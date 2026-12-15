@@ -18,6 +18,7 @@ import type {
 import { solveAimForTargetImpl } from './aiming';
 import { computeAimPreview } from './ballistics';
 import { createMatchEngine, restoreMatchEngine } from './engine';
+import { computeScootFieldImpl, sampleScootPathImpl } from './scoot';
 
 export const createMatch: CreateMatchFn = (config) => createMatchEngine(config);
 
@@ -33,10 +34,8 @@ export const solveAimForTarget: SolveAimForTargetFn = (
   elevationDeg,
 ) => solveAimForTargetImpl(view, unitId, targetWorldPos, elevationDeg);
 
-export const computeScootField: ComputeScootFieldFn = (_view, _unitId) => {
-  throw new Error('computeScootField is not yet implemented (see issue #37).');
-};
+export const computeScootField: ComputeScootFieldFn = (view, unitId) =>
+  computeScootFieldImpl(view, unitId);
 
-export const sampleScootPath: SampleScootPathFn = (_field, _destination) => {
-  throw new Error('sampleScootPath is not yet implemented (see issue #37).');
-};
+export const sampleScootPath: SampleScootPathFn = (field, destination) =>
+  sampleScootPathImpl(field, destination);

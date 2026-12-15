@@ -9,5 +9,7 @@ import './hud.css';
 import type { MountHudFn } from '../contracts/client';
 import { createHudController } from './hud-controller';
 
+export { resolveSmartInteractionMode, type SmartModeTrigger } from './scoot-controls';
+
 export const mountHud: MountHudFn = (container, handlers) =>
   createHudController(container, handlers);

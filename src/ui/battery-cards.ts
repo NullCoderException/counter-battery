@@ -1,5 +1,6 @@
 import type { HudHandlers, HudState } from '../contracts/client';
 import type { FriendlyUnitView } from '../contracts/sim';
+import { createPinnedCardPill } from './scoot-controls';
 
 export interface BatteryCardsView {
   readonly element: HTMLElement;
@@ -155,10 +156,7 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
             refs.pills.appendChild(pill);
           }
           if (unit.isPinned) {
-            const pill = document.createElement('span');
-            pill.className = 'cb-unit-pill cb-unit-pill--danger';
-            pill.textContent = 'PINNED';
-            refs.pills.appendChild(pill);
+            refs.pills.appendChild(createPinnedCardPill(unit.id));
           }
         }
       }
