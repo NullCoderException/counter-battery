@@ -203,6 +203,13 @@ export function createAppCoordinator(
         tone: cue.intel.hitBand === 'light' ? 'info' : 'success',
         durationMs: 3000,
       });
+    } else if (cue.type === 'origin_zone_plotted') {
+      const className = cue.intel.unitClass === 'howitzer' ? 'Howitzer' : 'MLRS';
+      hud.pushToast({
+        message: `Radar Contact — Enemy ${className} Origin Zone (L${cue.intel.lockLevel})`,
+        tone: 'warning',
+        durationMs: 3000,
+      });
     } else if (cue.type === 'unit_destroyed') {
       const className = cue.wreck.unitClass === 'howitzer' ? 'Howitzer' : 'MLRS';
       const isEnemy = cue.wreck.side === 'ai';
@@ -499,6 +506,14 @@ export function createAppCoordinator(
       };
       syncAll();
     },
+    onToggleHotkeyOverlay: () => {
+      if (disposed) return;
+      session = {
+        ...session,
+        hotkeyOverlayOpen: !session.hotkeyOverlayOpen,
+      };
+      updateHudOnly();
+    },
   };
 
   const cycleUnitSelection = (): void => {
@@ -518,6 +533,16 @@ export function createAppCoordinator(
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === '?' || event.key.toLowerCase() === 'h') {
+      event.preventDefault();
+      handlers.onToggleHotkeyOverlay?.();
+      return;
+    }
+    if (event.key === 'Escape' && session.hotkeyOverlayOpen) {
+      event.preventDefault();
+      handlers.onToggleHotkeyOverlay?.();
+      return;
+    }
     if (event.key === '1') {
       handlers.onFocusBookmark('friendly');
     } else if (event.key === '2') {
