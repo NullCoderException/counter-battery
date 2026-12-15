@@ -348,7 +348,7 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
         3603,
       );
 
-      // Turn 1: Fire MLRS -> enters Reload Cooldown (1 turn)
+      // Turn 1: Fire MLRS -> enters Reload Cooldown (1 turn), then Scoot away from Origin Zone
       const t1Fire = engine.dispatch({
         type: 'fire',
         unitId: 'player-mlrs',
@@ -358,6 +358,15 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
       if (!t1Fire.ok) return;
       expect(t1Fire.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!.reloadCooldownTurns).toBe(1);
       expect(t1Fire.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!.reloadCooldownTurns).toBe(0);
+
+      // Post-fire Scoot 36m East clears counter-battery Origin Zone while on Reload Cooldown
+      const mlrsBeforeScoot = t1Fire.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!;
+      const t1Scoot = engine.dispatch({
+        type: 'move',
+        unitId: 'player-mlrs',
+        destination: { x: mlrsBeforeScoot.position.x + 36, z: mlrsBeforeScoot.position.z },
+      });
+      expect(t1Scoot.ok).toBe(true);
 
       // End Turn 1 + AI Turn 1 -> Turn 2 begins with MLRS still on 1-turn Reload Cooldown
       const t1End = engine.dispatch({ type: 'end_turn' });

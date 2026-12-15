@@ -443,9 +443,13 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
     expect(current.getFactionView('player').intel.originZones[0]!.ageTurns).toBe(4);
     expect(current.getFactionView('player').intel.originZones[0]!.freshness).toBe('stale');
 
-    // Now destroy ai-howitzer -> its Origin Zone MUST clear immediately and report clearedOriginZoneId
+    // Now destroy ai-howitzer at its current position (Fair AI may have scooted after firing on Turn 1)
+    // -> its Origin Zone MUST clear immediately and report clearedOriginZoneId
     current = makeQuietAiSnapshot(current);
-    const killAim = solveZeroWindFlatAim('howitzer', 0, -60, 0, 60);
+    const aiHowCurrent = current
+      .getFactionView('ai')
+      .friendlyUnits.find((u) => u.id === 'ai-howitzer')!;
+    const killAim = solveZeroWindFlatAim('howitzer', 0, -60, aiHowCurrent.position.x, aiHowCurrent.position.z);
     const killRes = current.dispatch({
       type: 'fire',
       unitId: 'player-howitzer',

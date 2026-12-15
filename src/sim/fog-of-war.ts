@@ -4,7 +4,6 @@ import {
   COUNTER_BATTERY_CONFIG,
   HIT_BAND_CONFIG,
   UNIT_PROFILES,
-  type AimSolution,
   type FactionSide,
   type FactionView,
   type FriendlyUnitView,
@@ -23,8 +22,7 @@ import {
   type Vec2,
   type Vec3,
 } from '../contracts/sim';
-import { solveAimForTargetImpl } from './aiming';
-import { computeAimPreview, evaluateParabola } from './ballistics';
+import { evaluateParabola } from './ballistics';
 import {
   buildDestroyedWrecks,
   evaluateMatchOutcome,
@@ -34,7 +32,6 @@ import {
   ageObserverOriginZonesOnOpposingTurnEnd,
   projectOriginZone,
 } from './counter-battery';
-import type { Prng } from './prng';
 import type {
   InternalImpactContact,
   InternalMatchState,
@@ -446,76 +443,4 @@ export function buildMaskedIncomingTimeline(
     durationSec,
     events: projectedEvents,
   };
-}
-
-/**
- * Minimal, strictly ADR-0001-fair AI firing selector used prior to Issue #40's full
- * Fair AI Commander. Consumes EXCLUSIVELY `FactionView('ai')` and `prng`—never reading
- * hidden player Unit coordinates—and holds fire cleanly when `aiView.intel` has no targets
- * (e.g., flat-terrain walking-skeleton fixtures without a Deployment Zone).
- */
-export function chooseFairAiFireFromView(
-  aiView: FactionView,
-  prng: Prng,
-): { readonly unitId: UnitId; readonly aim: AimSolution } | null {
-  const readyUnits = aiView.friendlyUnits.filter(
-    (u) => !u.destroyed && !u.fireActionSpent && u.reloadCooldownTurns === 0,
-  );
-  if (readyUnits.length === 0) return null;
-
-  // Select target strictly from AI's own Battlefield Intel
-  let target2d: Vec2 | null = null;
-  if (aiView.intel.impactContacts.length > 0) {
-    const freshest = [...aiView.intel.impactContacts].sort((a, b) => a.ageTurns - b.ageTurns)[0]!;
-    target2d = { x: freshest.position.x, z: freshest.position.z };
-  } else if (aiView.intel.originZones.length > 0) {
-    const freshest = [...aiView.intel.originZones].sort((a, b) => a.ageTurns - b.ageTurns)[0]!;
-    target2d = { x: freshest.center.x, z: freshest.center.z };
-  } else if (aiView.intel.deploymentZone !== null) {
-    const dz = aiView.intel.deploymentZone;
-    const angle = prng.next() * Math.PI * 2;
-    const r = Math.sqrt(prng.next()) * dz.radiusMeters * 0.45;
-    target2d = {
-      x: Math.max(
-        BATTLEFIELD_CONFIG.playableMinCoord + 8,
-        Math.min(BATTLEFIELD_CONFIG.playableMaxCoord - 8, dz.center.x + Math.cos(angle) * r),
-      ),
-      z: Math.max(
-        BATTLEFIELD_CONFIG.playableMinCoord + 8,
-        Math.min(BATTLEFIELD_CONFIG.playableMaxCoord - 8, dz.center.z + Math.sin(angle) * r),
-      ),
-    };
-  }
-
-  if (!target2d) return null;
-
-  const targetWorld: Vec3 = {
-    x: target2d.x,
-    y: sampleHeight(aiView.terrain.heights, target2d.x, target2d.z),
-    z: target2d.z,
-  };
-
-  // Prefer Howitzer first for wide-range reliability, falling back to MLRS
-  const orderedUnits = [...readyUnits].sort((a, b) =>
-    a.unitClass === b.unitClass ? 0 : a.unitClass === 'howitzer' ? -1 : 1,
-  );
-
-  const elevationCandidates = [45, 58, 68, 35];
-  for (const shooter of orderedUnits) {
-    for (const elDeg of elevationCandidates) {
-      const solved = solveAimForTargetImpl(aiView, shooter.id, targetWorld, elDeg);
-      if (!solved.reachable) continue;
-      const aim: AimSolution = {
-        azimuthDeg: solved.azimuthDeg,
-        elevationDeg: elDeg,
-        powerPct: solved.powerPct,
-      };
-      const preview = computeAimPreview(aiView, shooter.id, aim);
-      if (!preview.outOfBounds && !preview.clipRisk.friendlySplash && !preview.clipRisk.terrainClip) {
-        return { unitId: shooter.id, aim };
-      }
-    }
-  }
-
-  return null;
 }
