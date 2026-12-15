@@ -44,6 +44,17 @@ export interface InternalImpactContact {
   readonly affectedUnitIds: readonly UnitId[];
 }
 
+export interface InternalOriginZone {
+  readonly id: IntelId;
+  readonly sourceUnitId: UnitId;
+  readonly unitClass: UnitClass;
+  readonly center: Vec2;
+  readonly radiusMeters: number;
+  readonly lockLevel: CounterBatteryLockLevel;
+  readonly createdOnTurn: number;
+  ageTurns: number;
+}
+
 export interface InternalMatchState {
   readonly seed: number;
   readonly difficulty: DifficultyPreset;
@@ -60,6 +71,10 @@ export interface InternalMatchState {
   readonly deploymentZones: {
     player: DeploymentZoneIntel | null;
     ai: DeploymentZoneIntel | null;
+  };
+  readonly originZones: {
+    player: InternalOriginZone[];
+    ai: InternalOriginZone[];
   };
   readonly impactContacts: {
     player: InternalImpactContact[];
@@ -236,6 +251,43 @@ function readImpactContacts(value: JsonValue | undefined): InternalImpactContact
   return out;
 }
 
+function serializeOriginZone(zone: InternalOriginZone): JsonObject {
+  return {
+    id: zone.id,
+    sourceUnitId: zone.sourceUnitId,
+    unitClass: zone.unitClass,
+    center: { x: zone.center.x, z: zone.center.z },
+    radiusMeters: zone.radiusMeters,
+    lockLevel: zone.lockLevel,
+    createdOnTurn: zone.createdOnTurn,
+    ageTurns: zone.ageTurns,
+  };
+}
+
+function readOriginZones(value: JsonValue | undefined): InternalOriginZone[] {
+  if (!Array.isArray(value)) return [];
+  const out: InternalOriginZone[] = [];
+  for (const item of value) {
+    if (!isJsonObject(item) || !isJsonObject(item.center)) continue;
+    const lockRaw = Number(item.lockLevel);
+    const lockLevel: CounterBatteryLockLevel = lockRaw === 2 ? 2 : lockRaw === 3 ? 3 : 1;
+    out.push({
+      id: String(item.id),
+      sourceUnitId: String(item.sourceUnitId),
+      unitClass: item.unitClass === 'mlrs' ? 'mlrs' : 'howitzer',
+      center: {
+        x: Number(item.center.x),
+        z: Number(item.center.z),
+      },
+      radiusMeters: Number(item.radiusMeters),
+      lockLevel,
+      createdOnTurn: Number(item.createdOnTurn),
+      ageTurns: Number(item.ageTurns),
+    });
+  }
+  return out;
+}
+
 export function serializeMatchState(state: InternalMatchState): MatchSnapshot {
   return {
     version: 1,
@@ -255,6 +307,10 @@ export function serializeMatchState(state: InternalMatchState): MatchSnapshot {
       deploymentZones: {
         player: serializeDeploymentZone(state.deploymentZones.player),
         ai: serializeDeploymentZone(state.deploymentZones.ai),
+      },
+      originZones: {
+        player: state.originZones.player.map(serializeOriginZone),
+        ai: state.originZones.ai.map(serializeOriginZone),
       },
       impactContacts: {
         player: state.impactContacts.player.map(serializeImpactContact),
@@ -279,6 +335,7 @@ export function deserializeMatchState(snapshot: MatchSnapshot): InternalMatchSta
   const units = readUnits(raw.units);
   const previousWind = raw.previousWind ? readWind(raw.previousWind) : null;
   const rawZones = isJsonObject(raw.deploymentZones) ? raw.deploymentZones : null;
+  const rawOriginZones = isJsonObject(raw.originZones) ? raw.originZones : null;
   const rawContacts = isJsonObject(raw.impactContacts) ? raw.impactContacts : null;
 
   return {
@@ -297,6 +354,10 @@ export function deserializeMatchState(snapshot: MatchSnapshot): InternalMatchSta
     deploymentZones: {
       player: rawZones ? readDeploymentZone(rawZones.player) : null,
       ai: rawZones ? readDeploymentZone(rawZones.ai) : null,
+    },
+    originZones: {
+      player: rawOriginZones ? readOriginZones(rawOriginZones.player) : [],
+      ai: rawOriginZones ? readOriginZones(rawOriginZones.ai) : [],
     },
     impactContacts: {
       player: rawContacts ? readImpactContacts(rawContacts.player) : [],

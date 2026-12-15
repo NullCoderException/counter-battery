@@ -30,6 +30,10 @@ import {
   evaluateMatchOutcome,
   type OpposingHitInternal,
 } from './combat';
+import {
+  ageObserverOriginZonesOnOpposingTurnEnd,
+  projectOriginZone,
+} from './counter-battery';
 import type { Prng } from './prng';
 import type {
   InternalImpactContact,
@@ -107,7 +111,7 @@ function buildFriendlyUnitView(unit: InternalUnit, heights: Float32Array): Frien
   if (unit.lastFiredPosition !== null) {
     const dx = unit.x - unit.lastFiredPosition.x;
     const dz = unit.z - unit.lastFiredPosition.z;
-    lockResetCleared = Math.hypot(dx, dz) >= scootRadius;
+    lockResetCleared = Math.hypot(dx, dz) >= scootRadius - 1e-5;
   }
 
   return {
@@ -178,7 +182,7 @@ export function projectFactionView(state: InternalMatchState, side: FactionSide)
             center: { ...state.deploymentZones[side]!.center },
           }
         : null,
-      originZones: [],
+      originZones: state.originZones[side].map(projectOriginZone),
       impactContacts: state.impactContacts[side].map(projectImpactContact),
     },
     matchOutcome: evaluateMatchOutcome(state),
@@ -296,6 +300,7 @@ export function ageObserverIntelOnOpposingTurnEnd(
   }
 
   contacts.splice(0, contacts.length, ...kept);
+  ageObserverOriginZonesOnOpposingTurnEnd(state, endedSide);
 }
 
 /**

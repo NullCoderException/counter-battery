@@ -172,7 +172,17 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     if (!secondFire.ok) expect(secondFire.code).toBe('fire_spent');
   });
 
-  it('manually ends the player turn, steps the AI held-fire turn, and resets Fire Action for Turn 2', () => {
+  it('manually ends the player turn, steps the AI turn (holding fire with no intel or countering Origin Zone), and resets Fire Action for Turn 2', () => {
+    // 1. Ending Turn 1 with zero opposing intel causes the Fair AI to hold fire
+    const holdEngine = createMatch({ seed: 32, flatTerrain: true });
+    holdEngine.dispatch({ type: 'end_turn' });
+    const holdAiRes = holdEngine.stepAiTurn();
+    expect(holdAiRes.timeline.events.some((e) => e.type === 'ai_held_fire')).toBe(true);
+    expect(holdAiRes.timeline.events.some((e) => e.type === 'turn_ended')).toBe(true);
+    expect(holdAiRes.view.activeSide).toBe('player');
+    expect(holdAiRes.view.turnNumber).toBe(2);
+
+    // 2. Firing on Turn 1 emits an Origin Zone to the AI, then manual end_turn steps AI and resets Fire Action for Turn 2
     const engine = createMatch({ seed: 32, flatTerrain: true });
     const unit = engine.getFactionView('player').friendlyUnits[0]!;
 
@@ -195,7 +205,6 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     if (!blocked.ok) expect(blocked.code).toBe('not_player_turn');
 
     const aiRes = engine.stepAiTurn();
-    expect(aiRes.timeline.events.some((e) => e.type === 'ai_held_fire')).toBe(true);
     expect(aiRes.timeline.events.some((e) => e.type === 'turn_ended')).toBe(true);
     expect(aiRes.view.activeSide).toBe('player');
     expect(aiRes.view.turnNumber).toBe(2);
