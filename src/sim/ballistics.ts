@@ -16,6 +16,7 @@ import {
   isPointInsideCylinder,
   type UnitHitboxCylinder,
 } from './combat';
+import { computeSalvoDispersionRadius } from './salvo';
 import { CELL_SIZE, GRID_CELLS, GRID_VERTICES, HALF_WORLD, sampleHeight } from './terrain';
 
 const DEG_TO_RAD = Math.PI / 180;
@@ -490,11 +491,12 @@ export function computeAimPreview(
 
   const clipRisk = evaluatePreviewClipRisk(view, unit, origin, v0, impact);
 
+  const landingPoint = impact.outOfBounds ? null : impact.position;
   return {
     points,
-    landingPoint: impact.outOfBounds ? null : impact.position,
+    landingPoint,
     outOfBounds: impact.outOfBounds,
     clipRisk,
-    salvoDispersionRadiusMeters: unit.unitClass === 'mlrs' ? profile.splashRadiusMeters : null,
+    salvoDispersionRadiusMeters: computeSalvoDispersionRadius(origin, aim, profile, landingPoint),
   };
 }

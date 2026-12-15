@@ -5,41 +5,26 @@ import {
   UNIT_PROFILES,
   type AiHeldFireEvent,
   type AiTurnResult,
-  type CraterPatch,
   type DispatchResult,
   type FactionSide,
   type FactionView,
   type FriendlyUnitView,
   type MatchConfig,
   type MatchEngine,
-  type MatchEndedEvent,
   type MatchOutcome,
   type MatchSnapshot,
   type PlayerCommand,
-  type ProjectileImpactedEvent,
-  type ResolutionTimeline,
   type TerrainArchetype,
-  type TimelineEvent,
   type TurnEndedEvent,
-  type Vec2,
-  type VisibleProjectileLaunchedEvent,
 } from '../contracts/sim';
-import {
-  computeInitialVelocity,
-  computeMuzzleSpeed,
-  isValidAim,
-  traceBallisticImpact,
-} from './ballistics';
+import { isValidAim } from './ballistics';
 import {
   buildDestroyedWrecks,
-  buildLivingUnitHitboxes,
-  buildUnitDestroyedEvents,
   createDefaultBatteryUnits,
   evaluateMatchOutcome,
-  resolveImpactDamage,
 } from './combat';
-import { carveCrater } from './crater';
 import { createPrng, normalizeSeed } from './prng';
+import { advanceSideReloadCooldownsOnTurnEnd, resolveFireSalvo } from './salvo';
 import {
   deserializeMatchState,
   serializeMatchState,
@@ -48,7 +33,7 @@ import {
 } from './snapshot';
 import { generateFairBattlefield } from './spawn-validator';
 import { createFlatHeightmap, sampleHeight } from './terrain';
-import { computeUnitWindAccel, createInitialWind, shiftWind } from './wind';
+import { createInitialWind, shiftWind } from './wind';
 
 function buildFriendlyUnitView(unit: InternalUnit, heights: Float32Array): FriendlyUnitView {
   const profile = UNIT_PROFILES[unit.unitClass];
@@ -137,9 +122,6 @@ function resetSideTurnResources(state: InternalMatchState, side: FactionSide): v
     const profile = UNIT_PROFILES[unit.unitClass];
     unit.fireActionSpent = false;
     unit.remainingBudgetMeters = profile.movementBudgetMeters;
-    if (unit.reloadCooldownTurns > 0) {
-      unit.reloadCooldownTurns -= 1;
-    }
   }
 }
 
@@ -167,6 +149,7 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
       }
 
       if (command.type === 'end_turn') {
+        advanceSideReloadCooldownsOnTurnEnd(state, 'player');
         state.activeSide = 'ai';
         state.activatedUnitId = null;
         state.previousWind = { ...state.wind };
@@ -230,120 +213,7 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
           };
         }
 
-        const profile = UNIT_PROFILES[unit.unitClass];
-        const speed = computeMuzzleSpeed(profile, command.aim.powerPct);
-        const v0 = computeInitialVelocity(command.aim, speed);
-        const windAccel: Vec2 = computeUnitWindAccel(state.wind, unit.unitClass);
-        const origin = {
-          x: unit.x,
-          y: sampleHeight(state.heights, unit.x, unit.z),
-          z: unit.z,
-        };
-
-        const hitboxes = buildLivingUnitHitboxes(state.units, state.heights);
-        const impact = traceBallisticImpact(
-          origin,
-          v0,
-          windAccel,
-          state.heights,
-          hitboxes,
-          unit.id,
-        );
-        const projectileId = `proj-${state.turnNumber}-${state.nextProjectileSeq}`;
-        state.nextProjectileSeq += 1;
-
-        unit.fireActionSpent = true;
-        unit.lastFiredPosition = { x: unit.x, z: unit.z };
-        state.activatedUnitId = unit.id;
-        state.playerShotsFired += 1;
-
-        let craterPatch: CraterPatch | null = null;
-        let combatRes: {
-          readonly friendlyDamage: ProjectileImpactedEvent['friendlyDamage'];
-          readonly destroyedUnits: readonly InternalUnit[];
-          readonly damagedOpposingUnit: boolean;
-        } = {
-          friendlyDamage: [],
-          destroyedUnits: [],
-          damagedOpposingUnit: false,
-        };
-
-        if (!impact.outOfBounds) {
-          // Resolve direct hit / 3D Splash against pre-crater Unit ground-base coordinates first,
-          // then carve the Crater so all living Units and Destroyed wrecks settle into it immediately.
-          combatRes = resolveImpactDamage(
-            state,
-            impact.position,
-            impact.directHitUnitId,
-            'player',
-            'player',
-            profile,
-          );
-          const craterCenter = {
-            x: impact.position.x,
-            y: sampleHeight(state.heights, impact.position.x, impact.position.z),
-            z: impact.position.z,
-          };
-          craterPatch = carveCrater(state.heights, craterCenter, profile.crater);
-          state.cratersCarved += 1;
-        }
-
-        const launchEvent: VisibleProjectileLaunchedEvent = {
-          type: 'projectile_launched',
-          visibility: 'visible',
-          timeSec: 0,
-          projectileId,
-          shooterSide: 'player',
-          unitId: unit.id,
-          unitClass: unit.unitClass,
-          ordnanceType: profile.ordnanceType,
-          origin,
-          initialVelocity: v0,
-          windAccel,
-          launchTimeSec: 0,
-          impactTimeSec: impact.timeSec,
-          outOfBounds: impact.outOfBounds,
-        };
-
-        const impactEvent: ProjectileImpactedEvent = {
-          type: 'projectile_impacted',
-          timeSec: impact.timeSec,
-          projectileId,
-          shooterSide: 'player',
-          ordnanceType: profile.ordnanceType,
-          position: impact.position,
-          outOfBounds: impact.outOfBounds,
-          craterPatch,
-          friendlyDamage: combatRes.friendlyDamage,
-        };
-
-        const events: TimelineEvent[] = [launchEvent, impactEvent];
-        if (combatRes.destroyedUnits.length > 0) {
-          events.push(
-            ...buildUnitDestroyedEvents(
-              combatRes.destroyedUnits,
-              state.heights,
-              impact.timeSec,
-              state.turnNumber,
-            ),
-          );
-        }
-
-        const matchOutcome = evaluateMatchOutcome(state);
-        if (matchOutcome !== null) {
-          const matchEndedEvent: MatchEndedEvent = {
-            type: 'match_ended',
-            timeSec: impact.timeSec,
-            outcome: matchOutcome,
-          };
-          events.push(matchEndedEvent);
-        }
-
-        const timeline: ResolutionTimeline = {
-          viewerSide: 'player',
-          durationSec: impact.timeSec,
-          events,
-        };
+        const timeline = resolveFireSalvo(state, unit, command.aim, 'player');
 
         return {
           ok: true,
@@ -395,6 +265,7 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
       }
 
       const heldFireSec = AI_DIFFICULTY_PRESETS[state.difficulty].heldFireBeatSec;
+      advanceSideReloadCooldownsOnTurnEnd(state, 'ai');
       state.turnNumber += 1;
       state.activeSide = 'player';
       state.activatedUnitId = null;
