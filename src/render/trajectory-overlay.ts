@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AimPreviewResult, Vec3 } from '../contracts/sim';
+import { OVERLAY_RENDER_ORDER } from './origin-zone-overlay';
 
 export interface TrajectoryOverlayInput {
   readonly preview: AimPreviewResult | null;
@@ -50,7 +51,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
   const arcLine = new THREE.Line(arcGeo, arcMat);
   arcLine.name = 'aim-preview-arc';
   arcLine.frustumCulled = false;
-  arcLine.renderOrder = 10;
+  arcLine.renderOrder = OVERLAY_RENDER_ORDER.aimArc;
   arcLine.visible = false;
   group.add(arcLine);
 
@@ -68,13 +69,13 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
   const outerRingGeo = new THREE.RingGeometry(1.15, 1.65, 28);
   outerRingGeo.rotateX(-Math.PI / 2);
   const outerRing = new THREE.Mesh(outerRingGeo, reticleMat);
-  outerRing.renderOrder = 11;
+  outerRing.renderOrder = OVERLAY_RENDER_ORDER.aimReticle;
   reticleGroup.add(outerRing);
 
   const centerDotGeo = new THREE.CircleGeometry(0.28, 12);
   centerDotGeo.rotateX(-Math.PI / 2);
   const centerDot = new THREE.Mesh(centerDotGeo, reticleMat);
-  centerDot.renderOrder = 11;
+  centerDot.renderOrder = OVERLAY_RENDER_ORDER.aimReticle;
   reticleGroup.add(centerDot);
 
   const ticksPositions = new Float32Array([
@@ -91,7 +92,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
     opacity: 0.9,
   });
   const ticks = new THREE.LineSegments(ticksGeo, ticksMat);
-  ticks.renderOrder = 11;
+  ticks.renderOrder = OVERLAY_RENDER_ORDER.aimReticle;
   reticleGroup.add(ticks);
 
   // Translucent MLRS Salvo dispersion footprint (subtle fill disc + crisp outer rim + inner half-ring)
@@ -109,7 +110,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
     depthWrite: false,
   });
   const salvoFill = new THREE.Mesh(salvoFillGeo, salvoFillMat);
-  salvoFill.renderOrder = 9;
+  salvoFill.renderOrder = OVERLAY_RENDER_ORDER.salvoRing;
   salvoRingGroup.add(salvoFill);
 
   const salvoRingGeo = new THREE.RingGeometry(0.94, 1.0, 48);
@@ -122,7 +123,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
     depthWrite: false,
   });
   const salvoRing = new THREE.Mesh(salvoRingGeo, salvoRingMat);
-  salvoRing.renderOrder = 10;
+  salvoRing.renderOrder = OVERLAY_RENDER_ORDER.salvoRing;
   salvoRingGroup.add(salvoRing);
 
   const salvoInnerRingGeo = new THREE.RingGeometry(0.49, 0.51, 36);
@@ -135,7 +136,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
     depthWrite: false,
   });
   const salvoInnerRing = new THREE.Mesh(salvoInnerRingGeo, salvoInnerRingMat);
-  salvoInnerRing.renderOrder = 10;
+  salvoInnerRing.renderOrder = OVERLAY_RENDER_ORDER.salvoRing;
   salvoRingGroup.add(salvoInnerRing);
 
   reticleGroup.add(salvoRingGroup);
@@ -156,7 +157,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
     side: THREE.DoubleSide,
   });
   const clipRing = new THREE.Mesh(clipRingGeo, clipMat);
-  clipRing.renderOrder = 12;
+  clipRing.renderOrder = OVERLAY_RENDER_ORDER.clipRiskMarker;
   clipMarker.add(clipRing);
 
   const crossPositions = new Float32Array([
@@ -171,7 +172,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
     opacity: 0.95,
   });
   const crossLines = new THREE.LineSegments(crossGeo, crossMat);
-  crossLines.renderOrder = 12;
+  crossLines.renderOrder = OVERLAY_RENDER_ORDER.clipRiskMarker;
   clipMarker.add(crossLines);
   group.add(clipMarker);
 
@@ -187,7 +188,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
   const ghostLine = new THREE.Line(ghostGeo, ghostMat);
   ghostLine.name = 'previous-shot-ghost-arc';
   ghostLine.frustumCulled = false;
-  ghostLine.renderOrder = 8;
+  ghostLine.renderOrder = OVERLAY_RENDER_ORDER.ghostArc;
   ghostLine.visible = false;
   group.add(ghostLine);
 
@@ -201,7 +202,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
   });
   const ghostReticle = new THREE.Mesh(ghostReticleGeo, ghostReticleMat);
   ghostReticle.visible = false;
-  ghostReticle.renderOrder = 8;
+  ghostReticle.renderOrder = OVERLAY_RENDER_ORDER.ghostArc;
   group.add(ghostReticle);
 
   return {

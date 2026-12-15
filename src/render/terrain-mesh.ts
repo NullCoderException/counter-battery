@@ -3,6 +3,7 @@ import {
   BATTLEFIELD_CONFIG,
   type CraterPatch,
   type DeploymentZoneIntel,
+  type OriginZoneIntel,
   type TerrainView,
 } from '../contracts/sim';
 import { createStylizedTerrainMaterial, type TerrainMaterialHandle } from './terrain-shader';
@@ -13,6 +14,7 @@ export interface TerrainMeshHandle {
   applyCraterPatch(patch: CraterPatch): void;
   syncFromTerrainView(terrain: TerrainView): void;
   setDeploymentZone(zone: DeploymentZoneIntel | null): void;
+  setOriginZones(zones: readonly OriginZoneIntel[]): void;
   dispose(): void;
 }
 
@@ -409,6 +411,9 @@ export function createTerrainMesh(initialTerrain: TerrainView): TerrainMeshHandl
     syncFromTerrainView,
     setDeploymentZone(zone: DeploymentZoneIntel | null): void {
       shaderMaterial.setDeploymentZone(zone);
+    },
+    setOriginZones(zones: readonly OriginZoneIntel[]): void {
+      shaderMaterial.setOriginZones(zones);
     },
     dispose(): void {
       geometry.dispose();

@@ -12,6 +12,7 @@ import {
   type Vec3,
 } from '../contracts/sim';
 import type { CameraSphericalPose } from './shot-camera';
+import { OVERLAY_RENDER_ORDER } from './origin-zone-overlay';
 
 /** Strict horizontal coalescing threshold for overlapping MLRS Impact Contact floating badges (Issue #38). */
 export const IMPACT_CONTACT_COALESCE_RADIUS_METERS = 10;
@@ -348,7 +349,7 @@ export function createImpactContactOverlay(): ImpactContactOverlayHandle {
       });
       const outerRing = new THREE.LineLoop(outerGeo, outerMat);
       outerRing.name = `impact-contact-ring-${contact.id}`;
-      outerRing.renderOrder = 6;
+      outerRing.renderOrder = OVERLAY_RENDER_ORDER.impactContactRing;
       ringsGroup.add(outerRing);
       disposableGeos.push(outerGeo);
       disposableMats.push(outerMat);
@@ -366,7 +367,7 @@ export function createImpactContactOverlay(): ImpactContactOverlayHandle {
       const pin = new THREE.Mesh(pinGeo, pinMat);
       const y = sampleTerrainHeight(terrain.heights, contact.position.x, contact.position.z) + 0.34;
       pin.position.set(contact.position.x, y, contact.position.z);
-      pin.renderOrder = 6;
+      pin.renderOrder = OVERLAY_RENDER_ORDER.impactContactRing;
       ringsGroup.add(pin);
       disposableGeos.push(pinGeo);
       disposableMats.push(pinMat);
@@ -397,7 +398,7 @@ export function createImpactContactOverlay(): ImpactContactOverlayHandle {
       const baseY = sampleTerrainHeight(terrain.heights, badge.position.x, badge.position.z);
       sprite.position.set(badge.position.x, baseY + 5.2, badge.position.z);
       sprite.scale.set(badge.count > 1 ? 15.5 : 12.0, 4.2, 1);
-      sprite.renderOrder = 12;
+      sprite.renderOrder = OVERLAY_RENDER_ORDER.impactContactBadge;
       badgesGroup.add(sprite);
     }
   };

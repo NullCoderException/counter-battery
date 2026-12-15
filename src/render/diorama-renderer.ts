@@ -26,6 +26,10 @@ import {
   type ImpactContactOverlayHandle,
 } from './impact-contact-overlay';
 import {
+  createOriginZoneOverlay,
+  type OriginZoneOverlayHandle,
+} from './origin-zone-overlay';
+import {
   createImpactFlashVisual,
   createProjectileVisual,
   type ImpactFlashHandle,
@@ -50,7 +54,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let cameraRig: CameraRigHandle | null = null;
   let terrainMesh: TerrainMeshHandle | null = null;
   let deploymentZoneOverlay: DeploymentZoneOverlayHandle | null = null;
+  let originZoneOverlay: OriginZoneOverlayHandle | null = null;
   let impactContactOverlay: ImpactContactOverlayHandle | null = null;
+  let liveOriginZones: FactionView['intel']['originZones'] = [];
   let projectileGroup: THREE.Group | null = null;
   const projectileVisuals = new Map<string, ProjectileVisualHandle>();
   const activeProjectileIds = new Set<string>();
@@ -255,6 +261,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
       deploymentZoneOverlay = createDeploymentZoneOverlay();
       scene.add(deploymentZoneOverlay.group);
 
+      originZoneOverlay = createOriginZoneOverlay();
+      scene.add(originZoneOverlay.group);
+
       impactContactOverlay = createImpactContactOverlay();
       scene.add(impactContactOverlay.group);
 
@@ -285,8 +294,15 @@ export function buildDioramaRenderer(): DioramaRenderer {
         },
       );
       cameraRig.syncFromView(initialView);
+      liveOriginZones = [...initialView.intel.originZones];
       terrainMesh.setDeploymentZone(initialView.intel.deploymentZone);
+      terrainMesh.setOriginZones(initialView.intel.originZones);
       deploymentZoneOverlay.sync(initialView.intel.deploymentZone, initialView.terrain);
+      originZoneOverlay.sync(
+        initialView.intel.originZones,
+        initialView.intel.impactContacts,
+        initialView.terrain,
+      );
       impactContactOverlay.sync(initialView.intel.impactContacts, initialView.terrain);
 
       projectileGroup = new THREE.Group();
@@ -345,10 +361,38 @@ export function buildDioramaRenderer(): DioramaRenderer {
             impactContactOverlay?.addLiveContact(intel, liveTerrain);
           }
         },
-        onUnitDestroyed: (wreck, clearedIds) => {
+        onOriginZonePlotted: (intel, replacedId) => {
+          liveOriginZones = [
+            ...liveOriginZones.filter(
+              (z) =>
+                z.id !== intel.id &&
+                z.id !== replacedId &&
+                z.sourceUnitId !== intel.sourceUnitId,
+            ),
+            intel,
+          ];
+          terrainMesh?.setOriginZones(liveOriginZones);
+          if (liveTerrain) {
+            originZoneOverlay?.addLiveOriginZone(intel, replacedId, liveTerrain);
+          }
+        },
+        onDeploymentZoneCleared: () => {
+          terrainMesh?.setDeploymentZone(null);
+          if (liveTerrain) {
+            deploymentZoneOverlay?.sync(null, liveTerrain);
+          }
+        },
+        onUnitDestroyed: (wreck, clearedIds, clearedOriginZoneId) => {
           upsertWreckMesh(wreck);
           if (liveTerrain && clearedIds.length > 0) {
             impactContactOverlay?.clearContactsByIds(clearedIds, liveTerrain);
+          }
+          if (clearedOriginZoneId !== null) {
+            liveOriginZones = liveOriginZones.filter((z) => z.id !== clearedOriginZoneId);
+            terrainMesh?.setOriginZones(liveOriginZones);
+            if (liveTerrain) {
+              originZoneOverlay?.clearOriginZoneById(clearedOriginZoneId, liveTerrain);
+            }
           }
         },
         onUnitMovePose: (unitId, pos, headingRad) => {
@@ -539,8 +583,15 @@ export function buildDioramaRenderer(): DioramaRenderer {
       latestView = view;
       latestInteraction = interactionState;
       terrainMesh?.syncFromTerrainView(view.terrain);
+      liveOriginZones = [...view.intel.originZones];
       terrainMesh?.setDeploymentZone(view.intel.deploymentZone);
+      terrainMesh?.setOriginZones(view.intel.originZones);
       deploymentZoneOverlay?.sync(view.intel.deploymentZone, view.terrain);
+      originZoneOverlay?.sync(
+        view.intel.originZones,
+        view.intel.impactContacts,
+        view.terrain,
+      );
       impactContactOverlay?.sync(view.intel.impactContacts, view.terrain);
       cameraRig?.syncFromView(view);
       syncUnitMeshes(view, interactionState);
@@ -656,6 +707,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
       terrainMesh = null;
       deploymentZoneOverlay?.dispose();
       deploymentZoneOverlay = null;
+      originZoneOverlay?.dispose();
+      originZoneOverlay = null;
+      liveOriginZones = [];
       impactContactOverlay?.dispose();
       impactContactOverlay = null;
       for (const visual of projectileVisuals.values()) {

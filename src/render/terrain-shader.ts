@@ -1,5 +1,26 @@
 import * as THREE from 'three';
-import { BATTLEFIELD_CONFIG, type DeploymentZoneIntel } from '../contracts/sim';
+import {
+  BATTLEFIELD_CONFIG,
+  type DeploymentZoneIntel,
+  type OriginZoneIntel,
+} from '../contracts/sim';
+import {
+  ORIGIN_ZONE_COLORS,
+  ORIGIN_ZONE_FRESHNESS_STYLE,
+  sortOriginZonesByPriority,
+} from './origin-zone-overlay';
+
+export const MAX_SHADER_ORIGIN_ZONES = 2;
+export const MAX_COMBINED_OVERLAY_ALPHA = 0.18;
+
+export interface OriginZoneShaderSlot {
+  readonly active: boolean;
+  readonly centerX: number;
+  readonly centerZ: number;
+  readonly radiusMeters: number;
+  readonly fillAlpha: number;
+  readonly colorHex: string;
+}
 
 export interface TerrainShaderUniforms {
   readonly uContourMinorStep: { value: number };
@@ -14,12 +35,21 @@ export interface TerrainShaderUniforms {
   readonly uDeployRadius: { value: number };
   readonly uDeployColor: { value: THREE.Color };
   readonly uDeployAlpha: { value: number };
+  /**
+   * Up to 2 active opposing Origin Zones ordered highest priority first
+   * (MLRS over Howitzer, fresher over staler):
+   * - `uOriginGeom[i]`: `(centerX, centerZ, radiusMeters, fillAlpha)`
+   * - `uOriginColor[i]`: linear RGB tint color
+   */
+  readonly uOriginGeom: { value: THREE.Vector4[] };
+  readonly uOriginColor: { value: THREE.Color[] };
 }
 
 export interface TerrainMaterialHandle {
   readonly material: THREE.MeshStandardMaterial;
   readonly uniforms: TerrainShaderUniforms;
   setDeploymentZone(zone: DeploymentZoneIntel | null): void;
+  setOriginZones(zones: readonly OriginZoneIntel[]): void;
   dispose(): void;
 }
 
@@ -28,9 +58,78 @@ const SCORCH_COLOR = new THREE.Color('#241f1c');
 const DEPLOY_GOLD_COLOR = new THREE.Color('#d8b36a');
 
 /**
+ * Pure deterministic helper mapping active opposing Origin Zones into priority-ordered
+ * terrain shader tint slots (`Fresh: 0.14`, `Aging: 0.05`, `Stale: 0.00`).
+ */
+export function buildOriginZoneShaderSlots(
+  zones: readonly OriginZoneIntel[],
+): OriginZoneShaderSlot[] {
+  const sorted = sortOriginZonesByPriority(zones);
+  const slots: OriginZoneShaderSlot[] = [];
+
+  for (let i = 0; i < MAX_SHADER_ORIGIN_ZONES; i += 1) {
+    const zone = sorted[i];
+    if (!zone) {
+      slots.push({
+        active: false,
+        centerX: 0,
+        centerZ: 0,
+        radiusMeters: 0,
+        fillAlpha: 0,
+        colorHex: ORIGIN_ZONE_COLORS.howitzer.hex,
+      });
+      continue;
+    }
+    const style = ORIGIN_ZONE_FRESHNESS_STYLE[zone.freshness];
+    slots.push({
+      active: style.fillAlpha > 0,
+      centerX: zone.center.x,
+      centerZ: zone.center.z,
+      radiusMeters: zone.radiusMeters,
+      fillAlpha: style.fillAlpha,
+      colorHex: ORIGIN_ZONE_COLORS[zone.unitClass].hex,
+    });
+  }
+
+  return slots;
+}
+
+/**
+ * Pure CPU parity mirror of the terrain fragment shader's combined tactical tint alpha cap
+ * (`<= 0.18`), verifying overlapping Deployment Zone + Origin Zones never wash out terrain relief.
+ */
+export function computeCombinedZoneTintAlpha(
+  worldX: number,
+  worldZ: number,
+  deploymentZone: DeploymentZoneIntel | null,
+  originZones: readonly OriginZoneIntel[],
+): number {
+  const half = BATTLEFIELD_CONFIG.playableMaxCoord;
+  if (Math.abs(worldX) > half || Math.abs(worldZ) > half) return 0;
+
+  let accumAlpha = 0;
+  if (deploymentZone) {
+    const d = Math.hypot(worldX - deploymentZone.center.x, worldZ - deploymentZone.center.z);
+    if (d <= deploymentZone.radiusMeters) {
+      accumAlpha += 0.08;
+    }
+  }
+  const slots = buildOriginZoneShaderSlots(originZones);
+  for (const slot of slots) {
+    if (!slot.active) continue;
+    const d = Math.hypot(worldX - slot.centerX, worldZ - slot.centerZ);
+    if (d <= slot.radiusMeters) {
+      accumAlpha += slot.fillAlpha;
+    }
+  }
+  return Math.min(MAX_COMBINED_OVERLAY_ALPHA, accumAlpha);
+}
+
+/**
  * Builds the flat-shaded linear-sRGB `MeshStandardMaterial` with `onBeforeCompile` injecting:
- * 1. Soft tactical zone tint (Turn 1 Deployment Zone ~8% muted gold wash, clamped <= 18% total alpha,
- *    clipped cleanly inside playable bounds `[-120, +120]`).
+ * 1. Hybrid tactical zone tints (Turn 1 Deployment Zone ~8% muted gold wash + opposing Origin Zones
+ *    at Fresh 14% / Aging 5% / Stale 0%, prioritized MLRS over Howitzer & fresher over staler,
+ *    strictly capped at <= 18% combined alpha and clipped inside playable bounds `[-120, +120]`).
  * 2. Post-tint crater scorch from per-vertex `aCraterScorch` so crater bowls remain crisp inside zones.
  * 3. Post-tint anti-aliased `fwidth(vWorldY)` minor (2 m) and major (10 m) topographic elevation contour lines.
  */
@@ -48,6 +147,15 @@ export function createStylizedTerrainMaterial(): TerrainMaterialHandle {
     uDeployRadius: { value: 60.0 },
     uDeployColor: { value: DEPLOY_GOLD_COLOR.clone() },
     uDeployAlpha: { value: 0.08 },
+    uOriginGeom: {
+      value: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)],
+    },
+    uOriginColor: {
+      value: [
+        new THREE.Color(ORIGIN_ZONE_COLORS.mlrs.hex),
+        new THREE.Color(ORIGIN_ZONE_COLORS.howitzer.hex),
+      ],
+    },
   };
 
   const material = new THREE.MeshStandardMaterial({
@@ -73,6 +181,8 @@ export function createStylizedTerrainMaterial(): TerrainMaterialHandle {
     shader.uniforms.uDeployRadius = uniforms.uDeployRadius;
     shader.uniforms.uDeployColor = uniforms.uDeployColor;
     shader.uniforms.uDeployAlpha = uniforms.uDeployAlpha;
+    shader.uniforms.uOriginGeom = uniforms.uOriginGeom;
+    shader.uniforms.uOriginColor = uniforms.uOriginColor;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -106,6 +216,8 @@ uniform vec2 uDeployCenter;
 uniform float uDeployRadius;
 uniform vec3 uDeployColor;
 uniform float uDeployAlpha;
+uniform vec4 uOriginGeom[2];
+uniform vec3 uOriginColor[2];
 varying vec3 vTerrainWorldPos;
 varying float vCraterScorch;
 
@@ -121,13 +233,41 @@ float cbContourLine(float worldY, float stepMeters, float lineWidth) {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-// 1. Tactical zone tint (soft muted-gold Deployment Zone wash, clipped to playable bounds & <= 18% cap)
+// 1. Hybrid tactical zone tints (Tier 5 Deployment Zone + Tier 4 Origin Zones, clipped to playable bounds & <= 18% combined alpha cap)
 bool cbInPlayable = abs(vTerrainWorldPos.x) <= uPlayableHalf && abs(vTerrainWorldPos.z) <= uPlayableHalf;
-if (uDeployActive > 0.5 && cbInPlayable) {
-  float dzDist = length(vTerrainWorldPos.xz - uDeployCenter);
-  float dzEdge = 1.0 - smoothstep(uDeployRadius - 1.2, uDeployRadius, dzDist);
-  float overlayAlpha = min(0.18, dzEdge * uDeployAlpha);
-  diffuseColor.rgb = mix(diffuseColor.rgb, uDeployColor, overlayAlpha);
+if (cbInPlayable) {
+  vec3 cbZoneRgb = vec3(0.0);
+  float cbZoneAlpha = 0.0;
+
+  // Tier 5: Turn 1 Deployment Zone wash (~8%)
+  if (uDeployActive > 0.5) {
+    float dzDist = length(vTerrainWorldPos.xz - uDeployCenter);
+    float dzEdge = 1.0 - smoothstep(uDeployRadius - 1.2, uDeployRadius, dzDist);
+    float dzA = dzEdge * uDeployAlpha;
+    if (dzA > 0.001) {
+      cbZoneRgb = uDeployColor;
+      cbZoneAlpha = dzA;
+    }
+  }
+
+  // Tier 4: Opposing Origin Zones (slot 1 lower priority -> slot 0 higher priority: MLRS over Howitzer, fresher over staler)
+  for (int i = 1; i >= 0; i--) {
+    vec4 oz = uOriginGeom[i];
+    if (oz.w > 0.001 && oz.z > 0.1) {
+      float ozDist = length(vTerrainWorldPos.xz - oz.xy);
+      float ozEdge = 1.0 - smoothstep(oz.z - 0.9, oz.z, ozDist);
+      float ozA = ozEdge * oz.w;
+      if (ozA > 0.001) {
+        // Higher-priority Origin Zone dominates hue while total alpha remains strictly capped <= 0.18
+        cbZoneRgb = mix(cbZoneRgb, uOriginColor[i], cbZoneAlpha > 0.001 ? 0.78 : 1.0);
+        cbZoneAlpha = min(0.18, cbZoneAlpha + ozA);
+      }
+    }
+  }
+
+  if (cbZoneAlpha > 0.001) {
+    diffuseColor.rgb = mix(diffuseColor.rgb, cbZoneRgb, min(0.18, cbZoneAlpha));
+  }
 }
 
 // 2. Post-tint crater scorch (composited after overlay tint so craters stay crisp inside zones)
@@ -153,6 +293,19 @@ diffuseColor.rgb = mix(diffuseColor.rgb, uContourColor, cbContourAlpha);`,
       uniforms.uDeployActive.value = 1.0;
       uniforms.uDeployCenter.value.set(zone.center.x, zone.center.z);
       uniforms.uDeployRadius.value = zone.radiusMeters;
+    },
+    setOriginZones(zones: readonly OriginZoneIntel[]): void {
+      const slots = buildOriginZoneShaderSlots(zones);
+      for (let i = 0; i < MAX_SHADER_ORIGIN_ZONES; i += 1) {
+        const slot = slots[i]!;
+        uniforms.uOriginGeom.value[i]!.set(
+          slot.centerX,
+          slot.centerZ,
+          slot.radiusMeters,
+          slot.fillAlpha,
+        );
+        uniforms.uOriginColor.value[i]!.set(slot.colorHex);
+      }
     },
     dispose(): void {
       material.dispose();
