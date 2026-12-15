@@ -1,0 +1,185 @@
+import type { HudHandlers, HudState } from '../contracts/client';
+
+export interface HotkeyOverlayView {
+  readonly triggerBtnEl: HTMLButtonElement;
+  readonly overlayEl: HTMLDivElement;
+  update(hudState: HudState): void;
+  dispose(): void;
+}
+
+interface HotkeyGroup {
+  readonly title: string;
+  readonly items: ReadonlyArray<{ readonly keys: string; readonly description: string }>;
+}
+
+const HOTKEY_GROUPS: readonly HotkeyGroup[] = [
+  {
+    title: 'Camera & Navigation',
+    items: [
+      { keys: 'RMB Drag / Opt+LMB / Off-Map Drag', description: 'Free 3D camera orbit' },
+      { keys: 'Scroll Wheel', description: 'Zoom in / out' },
+      { keys: '1 / 2 / 3', description: 'Sector Bookmarks (Friendly / Valley / Target)' },
+      { keys: 'Click Enemy Intel Strip', description: 'Focus camera on Origin Zone, Contact, or Wreck' },
+      { keys: 'Esc / Drag', description: 'Override cinematic shot camera immediately' },
+    ],
+  },
+  {
+    title: 'Battery & Shoot-and-Scoot',
+    items: [
+      { keys: 'Tab / Click Card or Hull', description: 'Select friendly Howitzer or MLRS' },
+      { keys: 'M', description: 'Toggle Aim / Scoot mode' },
+      { keys: 'LMB inside Cyan Footprint', description: 'Scoot activated Unit (Crater 1.75× · >32° blocked)' },
+    ],
+  },
+  {
+    title: 'Hybrid Aiming & Fire Control',
+    items: [
+      { keys: 'LMB Click / Drag on Terrain', description: 'Rough-in Azimuth & Power to ground point' },
+      { keys: 'Shift + LMB Drag', description: 'Bend trajectory Elevation vertically' },
+      { keys: 'A / D · W / S · Q / E', description: 'Nudge Azimuth / Elevation / Power (hold Shift for fine 0.2 steps)' },
+      { keys: 'L / G', description: 'Load previous firing solution / Toggle Ghost Arc' },
+      { keys: 'Space / Fire', description: 'Fire Howitzer shell or 6-rocket MLRS Salvo' },
+      { keys: 'End Turn', description: 'End turn manually (confirms if Fire Action unused)' },
+    ],
+  },
+  {
+    title: 'Interface',
+    items: [
+      { keys: '? / H', description: 'Toggle this Hotkey Cheat-Sheet' },
+      { keys: 'Esc', description: 'Close overlay or release cinematic camera' },
+    ],
+  },
+];
+
+/**
+ * On-demand `?` / `H` Hotkey Cheat-Sheet and top-right `?` trigger button (#39 AC5).
+ * Lists all mouse/keyboard controls and explicitly clarifies the meaning of the
+ * friendly Cyan scoot-clearance ring vs. the opponent's hidden offset Origin Zone (ADR-0002).
+ */
+export function createHotkeyOverlay(handlers: HudHandlers): HotkeyOverlayView {
+  let localFallbackOpen = false;
+
+  const triggerToggle = (): void => {
+    if (handlers.onToggleHotkeyOverlay) {
+      handlers.onToggleHotkeyOverlay();
+    } else {
+      localFallbackOpen = !localFallbackOpen;
+      overlayEl.hidden = !localFallbackOpen;
+      triggerBtnEl.setAttribute('aria-expanded', localFallbackOpen ? 'true' : 'false');
+    }
+  };
+
+  const triggerBtnEl = document.createElement('button');
+  triggerBtnEl.type = 'button';
+  triggerBtnEl.className = 'cb-hotkey-btn';
+  triggerBtnEl.dataset.hudAction = 'toggle-hotkeys';
+  triggerBtnEl.textContent = '?';
+  triggerBtnEl.title = 'Controls & Counter-Battery Help (? / H)';
+  triggerBtnEl.setAttribute('aria-label', 'Toggle Hotkey Cheat-Sheet (? or H)');
+  triggerBtnEl.setAttribute('aria-expanded', 'false');
+  triggerBtnEl.addEventListener('click', triggerToggle);
+
+  const overlayEl = document.createElement('div');
+  overlayEl.className = 'cb-hotkey-overlay';
+  overlayEl.dataset.hotkeyOverlay = 'true';
+  overlayEl.setAttribute('role', 'dialog');
+  overlayEl.setAttribute('aria-modal', 'true');
+  overlayEl.setAttribute('aria-label', 'Controls and Hotkey Cheat-Sheet');
+  overlayEl.hidden = true;
+
+  overlayEl.addEventListener('click', (event) => {
+    if (event.target === overlayEl) {
+      triggerToggle();
+    }
+  });
+
+  const panel = document.createElement('div');
+  panel.className = 'cb-hotkey-panel';
+
+  const header = document.createElement('div');
+  header.className = 'cb-hotkey-panel__header';
+
+  const title = document.createElement('h2');
+  title.className = 'cb-hotkey-panel__title';
+  title.textContent = 'Tactical Controls & Hotkeys';
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'cb-hotkey-panel__close';
+  closeBtn.dataset.hudAction = 'close-hotkeys';
+  closeBtn.textContent = 'Close [Esc]';
+  closeBtn.addEventListener('click', triggerToggle);
+
+  header.append(title, closeBtn);
+
+  const grid = document.createElement('div');
+  grid.className = 'cb-hotkey-grid';
+
+  for (const group of HOTKEY_GROUPS) {
+    const section = document.createElement('section');
+    section.className = 'cb-hotkey-group';
+
+    const heading = document.createElement('h3');
+    heading.className = 'cb-hotkey-group__title';
+    heading.textContent = group.title;
+    section.appendChild(heading);
+
+    const list = document.createElement('dl');
+    list.className = 'cb-hotkey-list';
+    for (const item of group.items) {
+      const row = document.createElement('div');
+      row.className = 'cb-hotkey-row';
+
+      const dt = document.createElement('dt');
+      dt.className = 'cb-hotkey-row__keys';
+      dt.textContent = item.keys;
+
+      const dd = document.createElement('dd');
+      dd.className = 'cb-hotkey-row__desc';
+      dd.textContent = item.description;
+
+      row.append(dt, dd);
+      list.appendChild(row);
+    }
+    section.appendChild(list);
+    grid.appendChild(section);
+  }
+
+  // Explicit Counter-Battery Cyan Ring clarification required by #39 AC5 & ADR-0002
+  const callout = document.createElement('div');
+  callout.className = 'cb-hotkey-callout';
+  callout.dataset.hotkeyRingNote = 'true';
+
+  const calloutTitle = document.createElement('div');
+  calloutTitle.className = 'cb-hotkey-callout__title';
+  calloutTitle.textContent = 'Counter-Battery Cyan Ring (15 m Howitzer / 24 m MLRS)';
+
+  const calloutBody = document.createElement('p');
+  calloutBody.className = 'cb-hotkey-callout__body';
+  calloutBody.textContent =
+    'The zero-fill cyan ring centered on your firing coordinate marks the ≥50% Movement Budget distance needed to reset Counter-Battery Lock (Lock Reset ✓) before your next shot. It does not guarantee escape from the opponent’s randomly offset Origin Zone, which remains hidden under Fog of War.';
+
+  callout.append(calloutTitle, calloutBody);
+
+  panel.append(header, grid, callout);
+  overlayEl.appendChild(panel);
+
+  return {
+    triggerBtnEl,
+    overlayEl,
+
+    update(hudState: HudState): void {
+      const open = handlers.onToggleHotkeyOverlay
+        ? hudState.hotkeyOverlayOpen
+        : localFallbackOpen || hudState.hotkeyOverlayOpen;
+      overlayEl.hidden = !open;
+      triggerBtnEl.setAttribute('aria-expanded', open ? 'true' : 'false');
+      triggerBtnEl.dataset.active = open ? 'true' : 'false';
+    },
+
+    dispose(): void {
+      triggerBtnEl.remove();
+      overlayEl.remove();
+    },
+  };
+}

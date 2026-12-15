@@ -3,6 +3,7 @@ import {
   BALLISTICS_CONFIG,
   type AiHeldFireEvent,
   type CraterPatch,
+  type DeploymentZoneClearedEvent,
   type DestroyedWreckView,
   type FactionSide,
   type ImpactContactIntel,
@@ -10,6 +11,7 @@ import {
   type IntelId,
   type MaskedProjectileLaunchedEvent,
   type OrdnanceType,
+  type OriginZoneIntel,
   type OriginZonePlottedEvent,
   type ProjectileImpactedEvent,
   type ResolutionTimeline,
@@ -35,7 +37,13 @@ export interface TimelineVisualHooks {
   onApplyCraterPatch(patch: CraterPatch): void;
   onImpactEffect(position: Vec3): void;
   onImpactContactPlotted?: (intel: ImpactContactIntel) => void;
-  onUnitDestroyed?: (wreck: DestroyedWreckView, clearedImpactContactIds: readonly IntelId[]) => void;
+  onOriginZonePlotted?: (intel: OriginZoneIntel, replacedOriginZoneId: IntelId | null) => void;
+  onDeploymentZoneCleared?: (deploymentZoneId: IntelId) => void;
+  onUnitDestroyed?: (
+    wreck: DestroyedWreckView,
+    clearedImpactContactIds: readonly IntelId[],
+    clearedOriginZoneId: IntelId | null,
+  ) => void;
   onUnitMovePose?: (unitId: string, position: Vec3, headingRad: number) => void;
 }
 
@@ -66,12 +74,14 @@ interface ActivePlayback {
   readonly impacts: ProjectileImpactedEvent[];
   readonly impactContacts: ImpactContactPlottedEvent[];
   readonly originZones: OriginZonePlottedEvent[];
+  readonly deploymentClears: DeploymentZoneClearedEvent[];
   readonly destroyedEvents: UnitDestroyedEvent[];
   readonly heldFires: AiHeldFireEvent[];
   readonly moves: UnitMovedEvent[];
   readonly appliedImpactIds: Set<string>;
   readonly emittedContactIndices: Set<number>;
   readonly emittedOriginZoneIndices: Set<number>;
+  readonly emittedDeployClearIndices: Set<number>;
   readonly emittedDestroyedIndices: Set<number>;
   readonly emittedHeldFireIndices: Set<number>;
   emittedIncomingCue: boolean;
@@ -222,6 +232,7 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
       const evt = playback.originZones[i]!;
       if (t >= evt.timeSec) {
         playback.emittedOriginZoneIndices.add(i);
+        hooks.onOriginZonePlotted?.(evt.intel, evt.replacedOriginZoneId);
         playback.onCue({
           type: 'origin_zone_plotted',
           timeSec: evt.timeSec,
@@ -230,12 +241,25 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
       }
     }
 
+    for (let i = 0; i < playback.deploymentClears.length; i += 1) {
+      if (playback.emittedDeployClearIndices.has(i)) continue;
+      const evt = playback.deploymentClears[i]!;
+      if (t >= evt.timeSec) {
+        playback.emittedDeployClearIndices.add(i);
+        hooks.onDeploymentZoneCleared?.(evt.deploymentZoneId);
+      }
+    }
+
     for (let i = 0; i < playback.destroyedEvents.length; i += 1) {
       if (playback.emittedDestroyedIndices.has(i)) continue;
       const evt = playback.destroyedEvents[i]!;
       if (t >= evt.timeSec) {
         playback.emittedDestroyedIndices.add(i);
-        hooks.onUnitDestroyed?.(evt.wreck, evt.clearedImpactContactIds);
+        hooks.onUnitDestroyed?.(
+          evt.wreck,
+          evt.clearedImpactContactIds,
+          evt.clearedOriginZoneId,
+        );
         playback.onCue({
           type: 'unit_destroyed',
           timeSec: evt.timeSec,
@@ -281,6 +305,9 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
       const originZones = timeline.events.filter(
         (e): e is OriginZonePlottedEvent => e.type === 'origin_zone_plotted',
       );
+      const deploymentClears = timeline.events.filter(
+        (e): e is DeploymentZoneClearedEvent => e.type === 'deployment_zone_cleared',
+      );
       const destroyedEvents = timeline.events.filter(
         (e): e is UnitDestroyedEvent => e.type === 'unit_destroyed',
       );
@@ -301,12 +328,14 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
           impacts,
           impactContacts,
           originZones,
+          deploymentClears,
           destroyedEvents,
           heldFires,
           moves,
           appliedImpactIds: new Set<string>(),
           emittedContactIndices: new Set<number>(),
           emittedOriginZoneIndices: new Set<number>(),
+          emittedDeployClearIndices: new Set<number>(),
           emittedDestroyedIndices: new Set<number>(),
           emittedHeldFireIndices: new Set<number>(),
           emittedIncomingCue: false,

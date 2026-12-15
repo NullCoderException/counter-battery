@@ -31,6 +31,10 @@ import {
 } from './combat';
 import { carveCrater } from './crater';
 import {
+  clearOriginZoneForDestroyedUnit,
+  recordFireOriginZone,
+} from './counter-battery';
+import {
   buildMaskedIncomingTimeline,
   clearImpactContactsForDestroyedUnit,
   recordOpposingImpactContact,
@@ -143,7 +147,6 @@ export function resolveFireSalvo(
   }
 
   unit.fireActionSpent = true;
-  unit.lastFiredPosition = { x: unit.x, z: unit.z };
   if (profile.reloadCooldownTurns > 0) {
     unit.reloadCooldownTurns = profile.reloadCooldownTurns;
   }
@@ -157,6 +160,16 @@ export function resolveFireSalvo(
   const events: TimelineEvent[] = [];
   const rawFlights: RawProjectileFlightRecord[] = [];
   let maxImpactTimeSec = 0;
+
+  // Every Fire Action (even out-of-bounds) updates Counter-Battery Lock, plots an Origin Zone
+  // on the opposing FactionView, replaces that Unit's prior zone, and clears Turn 1 Deployment Zone.
+  const radarOutcome = recordFireOriginZone(state, unit, viewerSide, 0);
+  if (radarOutcome.plottedEvent) {
+    events.push(radarOutcome.plottedEvent);
+  }
+  if (radarOutcome.deploymentClearedEvent) {
+    events.push(radarOutcome.deploymentClearedEvent);
+  }
 
   while (pending.length > 0) {
     const hitboxes = buildLivingUnitHitboxes(state.units, state.heights);
@@ -211,6 +224,7 @@ export function resolveFireSalvo(
     let destroyedUnits: readonly InternalUnit[] = [];
     let plottedImpactContact: ImpactContactPlottedEvent['intel'] | null = null;
     const clearedImpactContactsByUnit = new Map<UnitId, readonly IntelId[]>();
+    const clearedOriginZoneByUnit = new Map<UnitId, IntelId>();
 
     if (!impact.outOfBounds) {
       // Resolve direct/Splash damage against pre-crater Unit ground-base coordinates,
@@ -234,11 +248,19 @@ export function resolveFireSalvo(
       craterPatch = carveCrater(state.heights, craterCenter, profile.crater);
       state.cratersCarved += 1;
 
-      // Clear superseded Impact Contacts for any Unit destroyed on this impact
+      // Clear superseded Impact Contacts and Origin Zones for any Unit destroyed on this impact
       for (const destroyedUnit of destroyedUnits) {
         const cleared = clearImpactContactsForDestroyedUnit(state, destroyedUnit, viewerSide);
         if (cleared.length > 0) {
           clearedImpactContactsByUnit.set(destroyedUnit.id, cleared);
+        }
+        const clearedOriginZoneId = clearOriginZoneForDestroyedUnit(
+          state,
+          destroyedUnit,
+          viewerSide,
+        );
+        if (clearedOriginZoneId !== null) {
+          clearedOriginZoneByUnit.set(destroyedUnit.id, clearedOriginZoneId);
         }
       }
 
@@ -300,6 +322,7 @@ export function resolveFireSalvo(
           bestAbsTime,
           state.turnNumber,
           clearedImpactContactsByUnit,
+          clearedOriginZoneByUnit,
         ),
       );
     }

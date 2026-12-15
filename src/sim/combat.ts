@@ -344,13 +344,14 @@ export function buildUnitDestroyedEvents(
   timeSec: number,
   turnNumber: number,
   clearedImpactContactsByUnit?: ReadonlyMap<UnitId, readonly IntelId[]>,
+  clearedOriginZoneByUnit?: ReadonlyMap<UnitId, IntelId>,
 ): UnitDestroyedEvent[] {
   return destroyedUnits.map((unit) => ({
     type: 'unit_destroyed',
     timeSec,
     wreck: buildWreckView(unit, heights, turnNumber),
     clearedImpactContactIds: clearedImpactContactsByUnit?.get(unit.id) ?? [],
-    clearedOriginZoneId: null,
+    clearedOriginZoneId: clearedOriginZoneByUnit?.get(unit.id) ?? null,
   }));
 }
 

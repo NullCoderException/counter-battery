@@ -370,6 +370,10 @@ export function createMatchEngine(config: MatchConfig): MatchEngine {
     heights,
     units,
     deploymentZones,
+    originZones: {
+      player: [],
+      ai: [],
+    },
     impactContacts: {
       player: [],
       ai: [],

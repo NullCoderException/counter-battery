@@ -71,6 +71,91 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
   const archetypeOverride = parseArchetypeParam(params);
 
   switch (name) {
+    case 'counter-battery-radar':
+      return {
+        name,
+        matchConfig: {
+          seed: 39,
+          difficulty: DEFAULT_DIFFICULTY_PRESET,
+          archetype: 'central_ridge_passes',
+        },
+        initialAim: DEFAULT_WALKING_SKELETON_AIM,
+        autoFireOnMount: false,
+        createEngine: () => {
+          const base = createMatch({
+            seed: 39,
+            difficulty: DEFAULT_DIFFICULTY_PRESET,
+            archetype: 'central_ridge_passes',
+          });
+          const snap = base.exportSnapshot();
+          const rawUnits = snap.state.units as Array<{
+            id: string;
+            side: string;
+            x: number;
+            z: number;
+            counterBatteryLockLevel: number;
+            lastFiredPosition: { x: number; z: number } | null;
+          }>;
+          const playerHow = rawUnits.find((u) => u.id === 'player-howitzer');
+          if (playerHow) {
+            playerHow.counterBatteryLockLevel = 2;
+            playerHow.lastFiredPosition = { x: playerHow.x, z: playerHow.z };
+          }
+          const dz = (snap.state.deploymentZones as { player?: { center?: { x: number; z: number } } })
+            ?.player?.center ?? { x: 0, z: 72 };
+          const nextSnap: MatchSnapshot = {
+            ...snap,
+            state: {
+              ...snap.state,
+              turnNumber: 4,
+              deploymentZones: {
+                ...(snap.state.deploymentZones as Record<string, unknown>),
+                player: null,
+              },
+              originZones: {
+                player: [
+                  {
+                    id: 'oz-fixture-how',
+                    sourceUnitId: 'ai-howitzer',
+                    unitClass: 'howitzer',
+                    center: { x: dz.x - 10, z: dz.z - 4 },
+                    radiusMeters: 23.4,
+                    lockLevel: 2,
+                    createdOnTurn: 2,
+                    ageTurns: 1,
+                  },
+                  {
+                    id: 'oz-fixture-mlrs',
+                    sourceUnitId: 'ai-mlrs',
+                    unitClass: 'mlrs',
+                    center: { x: dz.x + 8, z: dz.z + 2 },
+                    radiusMeters: 6,
+                    lockLevel: 3,
+                    createdOnTurn: 4,
+                    ageTurns: 0,
+                  },
+                ],
+                ai: [],
+              },
+              impactContacts: {
+                player: [
+                  {
+                    id: 'ic-fixture-overlap',
+                    position: { x: dz.x + 8, y: 12, z: dz.z + 2 },
+                    hitBand: 'heavy',
+                    createdOnTurn: 4,
+                    ageTurns: 0,
+                    affectedUnitIds: ['ai-mlrs'],
+                  },
+                ],
+                ai: [],
+              },
+              nextIntelSeq: 10,
+            },
+          };
+          return restoreMatch(nextSnap);
+        },
+      };
     case 'fog-of-war-contacts':
       return {
         name,

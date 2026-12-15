@@ -9,13 +9,26 @@ import {
   type SteepEdge,
   type TerrainView,
   type UnitMovedEvent,
+  type Vec2,
   type Vec3,
 } from '../contracts/sim';
+import { OVERLAY_RENDER_ORDER } from './origin-zone-overlay';
 import { sampleRenderTerrainHeight } from './unit-mesh';
+
+export interface FriendlyClearanceRingState {
+  readonly visible: boolean;
+  readonly colorHex: string;
+  readonly opacity: number;
+  readonly isMintCleared: boolean;
+  readonly showLockResetLabel: boolean;
+}
 
 export interface ScootOverlayHandle {
   readonly group: THREE.Group;
   readonly footprintGroup: THREE.Group;
+  readonly clearanceRingGroup: THREE.Group;
+  readonly clearanceRingLine: THREE.LineSegments;
+  readonly clearanceLabelSprite: THREE.Sprite;
   readonly pinnedGroup: THREE.Group;
   readonly footprintFillMesh: THREE.Mesh;
   readonly perimeterLine: THREE.LineSegments;
@@ -43,6 +56,119 @@ const STEEP_RED = '#f87171';
 const PATH_CYAN = '#38bdf8';
 const PATH_MINT_CLEAR = '#34d399';
 const PINNED_RED = '#ef4444';
+const PLAYABLE_MIN_COORD = BATTLEFIELD_CONFIG.playableMinCoord;
+const PLAYABLE_MAX_COORD = BATTLEFIELD_CONFIG.playableMaxCoord;
+
+/**
+ * Resolves visual state for the active shooter's zero-fill friendly scoot-clearance ring
+ * centered on `unit.lastFiredPosition` (ADR-0002, #39 AC4):
+ * - Cyan (`#22d3ee`) while `Exposed` (`!unit.lockResetCleared`).
+ * - Shifts to Mint Green (`#34d399`) with `Lock Reset ✓` label when a hovered Scoot clears lock.
+ * - Fades subtly in Scoot mode and hides in Aim mode once the Unit has already cleared lock.
+ */
+export function resolveFriendlyClearanceRingState(
+  unit: FriendlyUnitView | null,
+  interactionState: InteractionState | null,
+  matchEnded: boolean,
+): FriendlyClearanceRingState {
+  if (
+    !unit ||
+    unit.destroyed ||
+    unit.lastFiredPosition === null ||
+    matchEnded ||
+    (interactionState !== null && interactionState.playbackPhase !== 'idle')
+  ) {
+    return {
+      visible: false,
+      colorHex: FOOTPRINT_CYAN,
+      opacity: 0,
+      isMintCleared: false,
+      showLockResetLabel: false,
+    };
+  }
+
+  const isScootMode = interactionState?.mode === 'scoot';
+  const hoveredClears =
+    isScootMode &&
+    interactionState?.hoveredScootPath?.valid === true &&
+    interactionState.hoveredScootPath.clearsScootLock;
+
+  if (unit.lockResetCleared) {
+    // Fades softly once cleared (kept faint in Scoot mode for spatial reference, hidden in Aim mode)
+    return {
+      visible: isScootMode,
+      colorHex: PATH_MINT_CLEAR,
+      opacity: isScootMode ? 0.22 : 0,
+      isMintCleared: true,
+      showLockResetLabel: false,
+    };
+  }
+
+  if (hoveredClears) {
+    return {
+      visible: true,
+      colorHex: PATH_MINT_CLEAR,
+      opacity: 0.96,
+      isMintCleared: true,
+      showLockResetLabel: true,
+    };
+  }
+
+  return {
+    visible: true,
+    colorHex: FOOTPRINT_CYAN,
+    opacity: 0.86,
+    isMintCleared: false,
+    showLockResetLabel: false,
+  };
+}
+
+/**
+ * Generates terrain-draped dashed perimeter segments for the friendly scoot-clearance ring
+ * (strictly zero-fill, centered on the friendly Unit's own `lastFiredPosition`, clipped inside playable bounds).
+ */
+export function buildFriendlyClearanceRingPositions(
+  center: Vec2,
+  radiusMeters: number,
+  terrain: TerrainView,
+  yOffset = 0.32,
+): Float32Array {
+  const coords: number[] = [];
+  const dashCount = Math.max(24, Math.round((2 * Math.PI * radiusMeters) / 3.4));
+  const step = (Math.PI * 2) / dashCount;
+  const dashFrac = 0.56;
+  const subSteps = 2;
+
+  for (let i = 0; i < dashCount; i += 1) {
+    const aStart = i * step;
+    const aEnd = aStart + step * dashFrac;
+    for (let s = 0; s < subSteps; s += 1) {
+      const a0 = aStart + ((aEnd - aStart) * s) / subSteps;
+      const a1 = aStart + ((aEnd - aStart) * (s + 1)) / subSteps;
+      const x0 = center.x + Math.cos(a0) * radiusMeters;
+      const z0 = center.z + Math.sin(a0) * radiusMeters;
+      const x1 = center.x + Math.cos(a1) * radiusMeters;
+      const z1 = center.z + Math.sin(a1) * radiusMeters;
+      if (
+        x0 < PLAYABLE_MIN_COORD ||
+        x0 > PLAYABLE_MAX_COORD ||
+        z0 < PLAYABLE_MIN_COORD ||
+        z0 > PLAYABLE_MAX_COORD ||
+        x1 < PLAYABLE_MIN_COORD ||
+        x1 > PLAYABLE_MAX_COORD ||
+        z1 < PLAYABLE_MIN_COORD ||
+        z1 > PLAYABLE_MAX_COORD
+      ) {
+        continue;
+      }
+      const y0 = sampleRenderTerrainHeight(terrain, x0, z0) + yOffset;
+      const y1 = sampleRenderTerrainHeight(terrain, x1, z1) + yOffset;
+      coords.push(x0, y0, z0, x1, y1, z1);
+    }
+  }
+
+  return new Float32Array(coords);
+}
 
 function isJsdomEnvironment(): boolean {
   return (
@@ -382,7 +508,7 @@ function createPinnedMarker(unitId: string, sharedTexture: THREE.CanvasTexture |
   badge.userData.label = 'PINNED';
   badge.position.set(0, 5.2, 0);
   badge.scale.set(6.2, 1.85, 1);
-  badge.renderOrder = 16;
+  badge.renderOrder = OVERLAY_RENDER_ORDER.pinnedBadge;
   group.add(badge);
 
   return {
@@ -411,6 +537,48 @@ export function createScootOverlay(): ScootOverlayHandle {
   footprintGroup.visible = false;
   group.add(footprintGroup);
 
+  // Zero-fill Cyan->Mint friendly scoot-clearance ring centered strictly on own lastFiredPosition (ADR-0002)
+  const clearanceRingGroup = new THREE.Group();
+  clearanceRingGroup.name = 'friendly-scoot-clearance-group';
+  clearanceRingGroup.visible = false;
+  group.add(clearanceRingGroup);
+
+  const clearanceRingGeo = new THREE.BufferGeometry();
+  clearanceRingGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+  const clearanceRingMat = new THREE.LineBasicMaterial({
+    color: FOOTPRINT_CYAN,
+    transparent: true,
+    opacity: 0.86,
+    depthWrite: false,
+  });
+  const clearanceRingLine = new THREE.LineSegments(clearanceRingGeo, clearanceRingMat);
+  clearanceRingLine.name = 'friendly-scoot-clearance-ring';
+  clearanceRingLine.renderOrder = OVERLAY_RENDER_ORDER.scootClearanceRing;
+  clearanceRingGroup.add(clearanceRingLine);
+
+  const clearanceTexture = createPillTexture(
+    'Lock Reset ✓',
+    'rgba(52, 211, 153, 0.94)',
+    '#a7f3d0',
+    264,
+    68,
+  );
+  const clearanceLabelMat = new THREE.SpriteMaterial({
+    map: clearanceTexture,
+    color: clearanceTexture ? '#ffffff' : PATH_MINT_CLEAR,
+    transparent: true,
+    opacity: 0.96,
+    depthTest: false,
+    depthWrite: false,
+  });
+  const clearanceLabelSprite = new THREE.Sprite(clearanceLabelMat);
+  clearanceLabelSprite.name = 'friendly-lock-reset-badge';
+  clearanceLabelSprite.userData.label = 'Lock Reset ✓';
+  clearanceLabelSprite.scale.set(9.2, 2.35, 1);
+  clearanceLabelSprite.renderOrder = OVERLAY_RENDER_ORDER.scootBudgetBadge;
+  clearanceLabelSprite.visible = false;
+  clearanceRingGroup.add(clearanceLabelSprite);
+
   const pinnedGroup = new THREE.Group();
   pinnedGroup.name = 'scoot-pinned-group';
   group.add(pinnedGroup);
@@ -427,7 +595,7 @@ export function createScootOverlay(): ScootOverlayHandle {
   });
   const footprintFillMesh = new THREE.Mesh(fillGeo, fillMat);
   footprintFillMesh.name = 'scoot-footprint-fill';
-  footprintFillMesh.renderOrder = 4;
+  footprintFillMesh.renderOrder = OVERLAY_RENDER_ORDER.scootFootprintFill;
   footprintGroup.add(footprintFillMesh);
 
   // 2. Crisp draped Cyan-Mint reachable perimeter ribbon
@@ -441,7 +609,7 @@ export function createScootOverlay(): ScootOverlayHandle {
   });
   const perimeterLine = new THREE.LineSegments(perimeterGeo, perimeterMat);
   perimeterLine.name = 'scoot-footprint-perimeter';
-  perimeterLine.renderOrder = 5;
+  perimeterLine.renderOrder = OVERLAY_RENDER_ORDER.scootPerimeter;
   footprintGroup.add(perimeterLine);
 
   // 3. Rough Crater terrain diagonal hatching (1.75x cost)
@@ -455,7 +623,7 @@ export function createScootOverlay(): ScootOverlayHandle {
   });
   const roughHatchLine = new THREE.LineSegments(roughGeo, roughMat);
   roughHatchLine.name = 'scoot-rough-hatching';
-  roughHatchLine.renderOrder = 5;
+  roughHatchLine.renderOrder = OVERLAY_RENDER_ORDER.scootPerimeter;
   footprintGroup.add(roughHatchLine);
 
   // 4. Steep > 32° blocker ticks
@@ -469,7 +637,7 @@ export function createScootOverlay(): ScootOverlayHandle {
   });
   const steepBlockerLine = new THREE.LineSegments(steepGeo, steepMat);
   steepBlockerLine.name = 'scoot-steep-blockers';
-  steepBlockerLine.renderOrder = 6;
+  steepBlockerLine.renderOrder = OVERLAY_RENDER_ORDER.scootPerimeter;
   footprintGroup.add(steepBlockerLine);
 
   // 5. Live hovered path line + destination ring + remaining-budget sprite readout
@@ -483,7 +651,7 @@ export function createScootOverlay(): ScootOverlayHandle {
   });
   const hoverPathLine = new THREE.Line(pathGeo, pathMat);
   hoverPathLine.name = 'scoot-hover-path';
-  hoverPathLine.renderOrder = 7;
+  hoverPathLine.renderOrder = OVERLAY_RENDER_ORDER.scootHoverPath;
   hoverPathLine.visible = false;
   footprintGroup.add(hoverPathLine);
 
@@ -498,7 +666,7 @@ export function createScootOverlay(): ScootOverlayHandle {
   });
   const destinationRing = new THREE.Mesh(destRingGeo, destRingMat);
   destinationRing.name = 'scoot-hover-destination';
-  destinationRing.renderOrder = 7;
+  destinationRing.renderOrder = OVERLAY_RENDER_ORDER.scootHoverPath;
   destinationRing.visible = false;
   footprintGroup.add(destinationRing);
 
@@ -511,7 +679,7 @@ export function createScootOverlay(): ScootOverlayHandle {
   const budgetReadoutSprite = new THREE.Sprite(budgetSpriteMat);
   budgetReadoutSprite.name = 'scoot-budget-readout';
   budgetReadoutSprite.scale.set(8.6, 2.3, 1);
-  budgetReadoutSprite.renderOrder = 15;
+  budgetReadoutSprite.renderOrder = OVERLAY_RENDER_ORDER.scootBudgetBadge;
   budgetReadoutSprite.visible = false;
   footprintGroup.add(budgetReadoutSprite);
 
@@ -556,6 +724,9 @@ export function createScootOverlay(): ScootOverlayHandle {
   return {
     group,
     footprintGroup,
+    clearanceRingGroup,
+    clearanceRingLine,
+    clearanceLabelSprite,
     pinnedGroup,
     footprintFillMesh,
     perimeterLine,
@@ -567,6 +738,51 @@ export function createScootOverlay(): ScootOverlayHandle {
 
     sync(view: FactionView, interactionState: InteractionState | null): void {
       syncPinnedMarkers(view.friendlyUnits, view.terrain);
+
+      // Zero-fill friendly scoot-clearance ring centered strictly on the active/selected friendly Unit's own lastFiredPosition
+      const selectedId =
+        interactionState?.selectedUnitId ??
+        view.activatedUnitId ??
+        view.friendlyUnits.find((u) => !u.destroyed)?.id ??
+        null;
+      const selectedUnit =
+        view.friendlyUnits.find((u) => u.id === selectedId && !u.destroyed) ?? null;
+      const ringState = resolveFriendlyClearanceRingState(
+        selectedUnit,
+        interactionState,
+        view.matchOutcome !== null,
+      );
+      if (ringState.visible && selectedUnit && selectedUnit.lastFiredPosition) {
+        clearanceRingGroup.visible = true;
+        clearanceRingMat.color.set(ringState.colorHex);
+        clearanceRingMat.opacity = ringState.opacity;
+        updateBuffer(
+          clearanceRingGeo,
+          buildFriendlyClearanceRingPositions(
+            selectedUnit.lastFiredPosition,
+            selectedUnit.scootClearanceRadiusMeters,
+            view.terrain,
+          ),
+        );
+        if (ringState.showLockResetLabel) {
+          const rimX = selectedUnit.lastFiredPosition.x;
+          const rimZ = Math.max(
+            PLAYABLE_MIN_COORD + 4,
+            Math.min(
+              PLAYABLE_MAX_COORD - 4,
+              selectedUnit.lastFiredPosition.z - selectedUnit.scootClearanceRadiusMeters,
+            ),
+          );
+          const rimY = sampleRenderTerrainHeight(view.terrain, rimX, rimZ);
+          clearanceLabelSprite.position.set(rimX, rimY + 3.4, rimZ);
+          clearanceLabelSprite.visible = true;
+        } else {
+          clearanceLabelSprite.visible = false;
+        }
+      } else {
+        clearanceRingGroup.visible = false;
+        clearanceLabelSprite.visible = false;
+      }
 
       const showScoot =
         interactionState !== null &&
@@ -645,9 +861,16 @@ export function createScootOverlay(): ScootOverlayHandle {
 
     setActiveScootVisible(visible: boolean): void {
       footprintGroup.visible = visible;
+      if (!visible) {
+        clearanceRingGroup.visible = false;
+      }
     },
 
     dispose(): void {
+      clearanceRingGeo.dispose();
+      clearanceRingMat.dispose();
+      clearanceTexture?.dispose();
+      clearanceLabelMat.dispose();
       fillGeo.dispose();
       fillMat.dispose();
       perimeterGeo.dispose();

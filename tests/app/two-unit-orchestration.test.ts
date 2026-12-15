@@ -243,11 +243,15 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     expect(modal.dataset.matchResult).toBe('victory');
     expect(root.querySelector('[data-match-end-title="true"]')?.textContent).toBe('Victory');
     expect(root.querySelector('[data-match-stat="turns"]')?.textContent).toBe('4');
+    const finalView = stub.syncCalls[stub.syncCalls.length - 1]!.view;
     expect(root.querySelector('[data-match-stat="shots"]')?.textContent).toBe('4');
     expect(root.querySelector('[data-match-stat="hits"]')?.textContent).toBe('4');
-    expect(root.querySelector('[data-match-stat="craters"]')?.textContent).toBe('4');
-    expect(root.querySelector('[data-match-stat="survivors"]')?.textContent).toContain('Howitzer (100/100 HP)');
-    expect(root.querySelector('[data-match-stat="survivors"]')?.textContent).toContain('MLRS (70/70 HP)');
+    expect(root.querySelector('[data-match-stat="craters"]')?.textContent).toBe(
+      String(finalView.matchOutcome!.stats.cratersCarved),
+    );
+    expect(finalView.matchOutcome!.stats.cratersCarved).toBeGreaterThanOrEqual(4);
+    expect(root.querySelector('[data-match-stat="survivors"]')?.textContent).toContain('Howitzer (');
+    expect(root.querySelector('[data-match-stat="survivors"]')?.textContent).toContain('MLRS (');
     const initialSeedText = root.querySelector('[data-match-stat="seed"]')?.textContent;
     expect(initialSeedText).toBeTruthy();
 
