@@ -51,6 +51,17 @@ const HORIZ_SQ_8 = new Float32Array([
   CELL_SIZE * CELL_SIZE * 2,
   CELL_SIZE * CELL_SIZE * 2,
 ]);
+const HORIZ_DIST_8 = new Float32Array([
+  CELL_SIZE,
+  CELL_SIZE,
+  CELL_SIZE,
+  CELL_SIZE,
+  CELL_SIZE * Math.SQRT2,
+  CELL_SIZE * Math.SQRT2,
+  CELL_SIZE * Math.SQRT2,
+  CELL_SIZE * Math.SQRT2,
+]);
+const INFINITY_COST_TEMPLATE = new Float32Array(TOTAL_CELLS).fill(Number.POSITIVE_INFINITY);
 
 // Reusable module-level scratch buffers for zero-GC <1 ms Dijkstra passes
 const scratchDist = new Float32Array(TOTAL_CELLS);
@@ -150,24 +161,6 @@ function collidesWithObstacles(x: number, z: number, obstacles: readonly Vec2[])
     }
   }
   return false;
-}
-
-function computeRoughMask(initialHeights: Float32Array, heights: Float32Array): Uint8Array {
-  const mask = new Uint8Array(TOTAL_CELLS);
-  const threshold = ROUGH_THRESHOLD - 1e-6;
-  for (let iz = 0; iz < GRID_CELLS; iz += 1) {
-    const r0 = iz * GRID_VERTICES;
-    const r1 = (iz + 1) * GRID_VERTICES;
-    const cellRow = iz * GRID_CELLS;
-    for (let ix = 0; ix < GRID_CELLS; ix += 1) {
-      const curY = 0.5 * ((heights[r0 + ix + 1] ?? 0) + (heights[r1 + ix] ?? 0));
-      const initY = 0.5 * ((initialHeights[r0 + ix + 1] ?? 0) + (initialHeights[r1 + ix] ?? 0));
-      if (Math.abs(curY - initY) >= threshold) {
-        mask[cellRow + ix] = 1;
-      }
-    }
-  }
-  return mask;
 }
 
 function segmentCost(
@@ -414,12 +407,12 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
   const originY = sampleHeight(heights, origin.x, origin.z);
   const origin3D: Vec3 = { x: origin.x, y: originY, z: origin.z };
 
-  const roughMask = computeRoughMask(initialHeights, heights);
+  const roughMask = new Uint8Array(TOTAL_CELLS);
   const costGrid = new Float32Array(TOTAL_CELLS);
-  costGrid.fill(Number.POSITIVE_INFINITY);
+  costGrid.set(INFINITY_COST_TEMPLATE);
 
-  const searchLimit = budget > 0 ? budget + CELL_SIZE * ROUGH_MULT : 0;
-  const cellSpan = Math.max(2, Math.ceil(searchLimit / CELL_SIZE) + 2);
+  const searchLimit = budget > 0 ? budget + CELL_SIZE * 1.5 : 0;
+  const cellSpan = Math.max(2, Math.ceil(searchLimit / CELL_SIZE) + 1);
   const winMinIx = Math.max(PLAYABLE_MIN_CELL, startIx - cellSpan);
   const winMaxIx = Math.min(PLAYABLE_MAX_CELL, startIx + cellSpan);
   const winMinIz = Math.max(PLAYABLE_MIN_CELL, startIz - cellSpan);
@@ -427,13 +420,14 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
   const winWidth = winMaxIx - winMinIx + 1;
   const winHeight = winMaxIz - winMinIz + 1;
 
-  // Populate steep, obstacle, and cell center heights strictly inside the bounded search window
+  // Populate rough, steep, obstacle, and cell center heights strictly inside the bounded search window
   const steepMinIx = Math.max(PLAYABLE_MIN_CELL, winMinIx - 1);
   const steepMaxIx = Math.min(PLAYABLE_MAX_CELL, winMaxIx + 1);
   const steepMinIz = Math.max(PLAYABLE_MIN_CELL, winMinIz - 1);
   const steepMaxIz = Math.min(PLAYABLE_MAX_CELL, winMaxIz + 1);
   let steepCountInWindow = 0;
   const hasObstacles = obstacles.length > 0;
+  const roughThresh = ROUGH_THRESHOLD - 1e-6;
 
   for (let iz = steepMinIz; iz <= steepMaxIz; iz += 1) {
     const row = iz * GRID_CELLS;
@@ -446,7 +440,13 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
       const hd = heights[vRow0 + ix + 1]!;
       const hb = heights[vRow1 + ix]!;
       const hc = heights[vRow1 + ix + 1]!;
-      scratchCellY[idx] = 0.5 * (hd + hb);
+      const curY = 0.5 * (hd + hb);
+      scratchCellY[idx] = curY;
+
+      const initY = 0.5 * (initialHeights[vRow0 + ix + 1]! + initialHeights[vRow1 + ix]!);
+      if (Math.abs(curY - initY) >= roughThresh) {
+        roughMask[idx] = 1;
+      }
 
       const dx1 = hd - ha;
       const dz1 = hb - ha;
@@ -560,13 +560,11 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
         }
       }
 
-      if (poppedDist > scratchDist[curIdx]! + 1e-9 || poppedDist > searchLimit) continue;
-      if (poppedDist <= budgetLimit) {
-        costGrid[curIdx] = poppedDist;
-      }
+      if (poppedDist > scratchDist[curIdx]! + 1e-9 || poppedDist > budgetLimit) continue;
+      costGrid[curIdx] = poppedDist;
 
-      const cix = curIdx % GRID_CELLS;
-      const ciz = (curIdx - cix) / GRID_CELLS;
+      const cix = curIdx & 127;
+      const ciz = curIdx >> 7;
       const isStart = curIdx === startIdx;
       const cx = isStart ? origin.x : -HALF_WORLD + (cix + 0.5) * CELL_SIZE;
       const cz = isStart ? origin.z : -HALF_WORLD + (ciz + 0.5) * CELL_SIZE;
@@ -579,12 +577,12 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
         const nix = cix + dx;
         const niz = ciz + dz;
         if (nix < winMinIx || nix > winMaxIx || niz < winMinIz || niz > winMaxIz) continue;
-        const nIdx = niz * GRID_CELLS + nix;
+        const nIdx = (niz << 7) | nix;
         if (scratchSteep[nIdx] === 1 || scratchBlocked[nIdx] === 1) continue;
 
         if (IS_DIAG_8[d] === 1) {
-          const o1 = ciz * GRID_CELLS + nix;
-          const o2 = niz * GRID_CELLS + cix;
+          const o1 = (ciz << 7) | nix;
+          const o2 = (niz << 7) | cix;
           if (
             scratchSteep[o1] === 1 ||
             scratchBlocked[o1] === 1 ||
@@ -597,22 +595,31 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
 
         const ncy = scratchCellY[nIdx]!;
         const dy = ncy - cy;
-        let horizSq: number;
+        let dist3d: number;
         if (isStart) {
           const ddx = -HALF_WORLD + (nix + 0.5) * CELL_SIZE - cx;
           const ddz = -HALF_WORLD + (niz + 0.5) * CELL_SIZE - cz;
-          horizSq = ddx * ddx + ddz * ddz;
+          const horizSq = ddx * ddx + ddz * ddz;
+          if (dy !== 0 && dy * dy > slopeTanLimit * horizSq) continue;
+          dist3d = Math.sqrt(horizSq + dy * dy);
         } else {
-          horizSq = HORIZ_SQ_8[d]!;
+          if (dy === 0) {
+            dist3d = HORIZ_DIST_8[d]!;
+          } else {
+            const horizSq = HORIZ_SQ_8[d]!;
+            if (dy * dy > slopeTanLimit * horizSq) continue;
+            dist3d = Math.sqrt(horizSq + dy * dy);
+          }
         }
-        if (dy * dy > slopeTanLimit * horizSq) continue;
 
         const nMult = roughMask[nIdx] === 1 ? ROUGH_MULT : 1.0;
-        const nextDist = poppedDist + Math.sqrt(horizSq + dy * dy) * 0.5 * (cMult + nMult);
+        const nextDist = poppedDist + dist3d * 0.5 * (cMult + nMult);
         if (nextDist <= searchLimit && nextDist + 1e-9 < scratchDist[nIdx]!) {
           scratchDist[nIdx] = nextDist;
           scratchParent[nIdx] = curIdx;
-          push(nIdx, nextDist);
+          if (nextDist <= budgetLimit) {
+            push(nIdx, nextDist);
+          }
         }
       }
     }

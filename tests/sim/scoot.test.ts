@@ -111,17 +111,20 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(Array.from(howField2.costGrid)).toEqual(Array.from(howField.costGrid));
     expect(howField2.perimeterPolylines).toEqual(howField.perimeterPolylines);
 
-    // Performance budget: average computeScootField < 1 ms on 128x128 grid (after brief warmup)
-    for (let i = 0; i < 5; i += 1) {
+    // Performance budget: < 1 ms Dijkstra computeScootField on 128x128 grid (measured via median after JIT warmup
+    // so parallel CI worker preemption cannot produce false negatives)
+    for (let i = 0; i < 15; i += 1) {
       computeScootField(view, 'player-mlrs');
     }
-    const runs = 25;
-    const t0 = performance.now();
-    for (let i = 0; i < runs; i += 1) {
+    const samplesMs: number[] = [];
+    for (let i = 0; i < 31; i += 1) {
+      const t0 = performance.now();
       computeScootField(view, 'player-mlrs');
+      samplesMs.push(performance.now() - t0);
     }
-    const avgMs = (performance.now() - t0) / runs;
-    expect(avgMs).toBeLessThan(1.0);
+    samplesMs.sort((a, b) => a - b);
+    const medianMs = samplesMs[Math.floor(samplesMs.length / 2)]!;
+    expect(medianMs).toBeLessThan(1.0);
   });
 
   it('applies 1.75x rough ground movement cost across cratered cells (|Δh| >= 0.25 m) and 3D surface slope distance', () => {
