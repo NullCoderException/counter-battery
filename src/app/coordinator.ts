@@ -8,6 +8,7 @@ import type {
 } from '../contracts/client';
 import {
   DEFAULT_DIFFICULTY_PRESET,
+  type AiTurnResult,
   type AimPreviewResult,
   type FactionView,
   type MatchConfig,
@@ -37,6 +38,19 @@ export interface BootstrapAppOptions {
   readonly matchConfig?: MatchConfig;
   readonly engine?: MatchEngine;
   readonly search?: string;
+  /** Seed source for Start Match with a blank seed (injectable for tests). */
+  readonly randomSeed?: () => number;
+}
+
+/** Fresh human-readable 6-digit seed, same range as the Match-Start "Random Seed" button. */
+export function pickRandomSeed(): number {
+  let r: number;
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    r = crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
+  } else {
+    r = Math.random();
+  }
+  return 100000 + Math.floor(r * 900000);
 }
 
 export interface AppShellHandle {
@@ -68,6 +82,7 @@ export function createAppCoordinator(
     (fixture.createEngine ? fixture.createEngine() : createMatch(fixture.matchConfig));
   const renderer: DioramaRenderer = options.renderer ?? createDioramaRenderer();
   const mountHudImpl: MountHudFn = options.mountHudFn ?? mountHud;
+  const randomSeed = options.randomSeed ?? pickRandomSeed;
 
   let currentView: FactionView = engine.getFactionView('player');
   let session: ClientSessionState = createInitialSessionState(
@@ -142,6 +157,9 @@ export function createAppCoordinator(
       ...session,
       mode: nextMode,
       cachedScootField: null,
+      // Drop the stale hover sample (last aim point / just-reached move destination) so the
+      // Scoot readout doesn't claim "Unreachable" or "Path 0 m" before the next real hover.
+      hoveredTerrainPoint: null,
       hoveredScootPath: null,
     };
     rebuildScootField(true);
@@ -234,6 +252,30 @@ export function createAppCoordinator(
     }
   };
 
+  /**
+   * Plays a timeline but never lets a renderer failure escape: a rejected/throwing
+   * playTimeline would otherwise leave `playbackPhase` / `isAnimatingMove` stuck and
+   * lock the game. The sim has already resolved, so callers always continue to adopt
+   * the authoritative view, restore an idle state and resync.
+   */
+  const playTimelineSafely = async (timeline: ResolutionTimeline): Promise<void> => {
+    try {
+      await renderer.playTimeline(timeline, handlePlaybackCue);
+    } catch (error) {
+      reportPlaybackFailure(error);
+    }
+  };
+
+  const reportPlaybackFailure = (error: unknown): void => {
+    if (disposed) return;
+    console.error('[counter-battery] playback failed; resyncing view', error);
+    hud.pushToast({
+      message: 'Playback interrupted — battlefield resynced',
+      tone: 'warning',
+      durationMs: 2500,
+    });
+  };
+
   const runFire = async (): Promise<void> => {
     if (
       disposed ||
@@ -268,7 +310,7 @@ export function createAppCoordinator(
     // Lock HUD during playback; DEFER authoritative renderer.syncView until playTimeline resolves (ADR-0003).
     updateHudOnly();
 
-    await renderer.playTimeline(result.timeline, handlePlaybackCue);
+    await playTimelineSafely(result.timeline);
     if (disposed) return;
 
     currentView = result.view;
@@ -320,8 +362,11 @@ export function createAppCoordinator(
     };
 
     // Defer authoritative renderer.syncView until movement timeline completes (ADR-0003).
-    await renderer.playTimeline(result.timeline, handlePlaybackCue);
-    isAnimatingMove = false;
+    try {
+      await playTimelineSafely(result.timeline);
+    } finally {
+      isAnimatingMove = false;
+    }
     if (disposed) return;
 
     currentView = result.view;
@@ -359,16 +404,22 @@ export function createAppCoordinator(
     session = { ...session, playbackPhase: 'ai_turn' };
     updateHudOnly();
 
-    if (endRes.timeline.durationSec > 0) {
-      await renderer.playTimeline(endRes.timeline, handlePlaybackCue);
-      if (disposed) return;
-    }
+    let aiRes: AiTurnResult | null = null;
+    try {
+      if (endRes.timeline.durationSec > 0) {
+        await playTimelineSafely(endRes.timeline);
+        if (disposed) return;
+      }
 
-    const aiRes = engine.stepAiTurn();
-    await renderer.playTimeline(aiRes.timeline, handlePlaybackCue);
+      aiRes = engine.stepAiTurn();
+      await playTimelineSafely(aiRes.timeline);
+    } catch (error) {
+      // stepAiTurn itself threw: still hand control back rather than locking the game.
+      reportPlaybackFailure(error);
+    }
     if (disposed) return;
 
-    currentView = aiRes.view;
+    currentView = aiRes?.view ?? engine.getFactionView('player');
     const stillAliveSelected = currentView.friendlyUnits.some(
       (u) => u.id === session.selectedUnitId && !u.destroyed,
     );
@@ -387,7 +438,7 @@ export function createAppCoordinator(
     };
     applySmartMode('turn_start');
     syncAll();
-    emitFriendlyDamageToasts(aiRes.timeline, currentView);
+    if (aiRes) emitFriendlyDamageToasts(aiRes.timeline, currentView);
   };
 
   const canAdjustSelectedUnitAim = (): boolean => {
@@ -445,7 +496,13 @@ export function createAppCoordinator(
           return;
         }
       }
-      session = { ...session, mode, confirmingHoldFire: false, hoveredScootPath: null };
+      session = {
+        ...session,
+        mode,
+        confirmingHoldFire: false,
+        hoveredTerrainPoint: null,
+        hoveredScootPath: null,
+      };
       rebuildScootField(true);
       syncAll();
     },
@@ -504,14 +561,27 @@ export function createAppCoordinator(
       void runEndTurn();
     },
     onFocusBookmark: (bookmark) => {
+      if (disposed) return;
       renderer.focusCamera({ kind: 'bookmark', bookmark });
+      session = { ...session, activeBookmark: bookmark };
+      updateHudOnly();
     },
     onFocusIntel: (intelId) => {
+      if (disposed) return;
       renderer.focusCamera({ kind: 'intel', intelId });
+      session = { ...session, activeBookmark: null };
+      updateHudOnly();
     },
     onNewMatch: (difficulty, seed) => {
       if (disposed || session.playbackPhase !== 'idle') return;
-      const nextSeed = seed ?? ((currentView.seed + 1) >>> 0);
+      // Blank seed -> fresh random map; typed seeds (and ?seed=) stay deterministic.
+      let nextSeed: number | string;
+      if (seed !== undefined) {
+        nextSeed = seed;
+      } else {
+        const fresh = randomSeed() >>> 0;
+        nextSeed = fresh === currentView.seed ? (fresh + 1) >>> 0 : fresh;
+      }
       engine = createMatch({
         ...fixture.matchConfig,
         difficulty,
@@ -519,7 +589,13 @@ export function createAppCoordinator(
       });
       pinnedGroundTarget = null;
       currentView = engine.getFactionView('player');
-      session = createInitialSessionState(currentView, fixture.initialAim, false);
+      session = {
+        ...createInitialSessionState(currentView, fixture.initialAim, false),
+        // The camera does not move on New Match and the rig only emits yaw on change, so
+        // carry the live yaw (and bookmark) over instead of resetting the compass to 0.
+        cameraYawRad: session.cameraYawRad,
+        activeBookmark: session.activeBookmark,
+      };
       syncAll();
     },
     onOpenMatchStart: () => {

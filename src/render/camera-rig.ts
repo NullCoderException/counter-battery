@@ -36,12 +36,21 @@ const MIN_PHI = 0.26;
 const MAX_PHI = 1.38;
 
 /**
- * Default Whole-Valley diorama framing: positioned on Player's `-Z` side looking
- * across the central ridge/valley toward the AI `+Z` sector at a 3/4 tabletop angle.
+ * Default Whole-Valley diorama framing: behind the Player's `-Z` (north) half, swung
+ * ~17° to the west, looking south-south-east across the ridge toward the AI `+Z` sector.
+ *
+ * Tuned (#56) by projecting every playable corner and both friendly spawn positions
+ * (±10 m Scoot footprint) for seeds 1–120 at 1280×720 and 1440×900: the whole playable
+ * area (corners at their real terrain height) stays on screen below the top bar, and no
+ * friendly unit lands under the bottom-left battery cards or the bottom-right
+ * fire-control dock. The look-at point is pulled toward the player's half so the near
+ * edge clears the bottom HUD.
  */
-const DEFAULT_VALLEY_THETA = Math.PI - 0.32;
-const DEFAULT_VALLEY_PHI = 0.88;
-const DEFAULT_VALLEY_RADIUS = 285;
+const DEFAULT_VALLEY_THETA = Math.PI + 0.3;
+const DEFAULT_VALLEY_PHI = 0.75;
+const DEFAULT_VALLEY_RADIUS = 330;
+const DEFAULT_VALLEY_TARGET_X = -30;
+const DEFAULT_VALLEY_TARGET_Z = -30;
 
 function wrapAngleDelta(delta: number): number {
   let d = (delta + Math.PI) % (Math.PI * 2);
@@ -76,7 +85,7 @@ export function createCameraRig(
   );
 
   // Current interpolated state
-  const target = new THREE.Vector3(0, 10, 0);
+  const target = new THREE.Vector3(DEFAULT_VALLEY_TARGET_X, 10, DEFAULT_VALLEY_TARGET_Z);
   let radius = DEFAULT_VALLEY_RADIUS;
   let theta = DEFAULT_VALLEY_THETA;
   let phi = DEFAULT_VALLEY_PHI;
@@ -96,7 +105,7 @@ export function createCameraRig(
       phi: 0.88,
     },
     valley: {
-      target: new THREE.Vector3(0, 10, 0),
+      target: new THREE.Vector3(DEFAULT_VALLEY_TARGET_X, 10, DEFAULT_VALLEY_TARGET_Z),
       radius: DEFAULT_VALLEY_RADIUS,
       theta: DEFAULT_VALLEY_THETA,
       phi: DEFAULT_VALLEY_PHI,
@@ -209,7 +218,7 @@ export function createCameraRig(
       latestView = view;
 
       const meanY = computeMeanTerrainY(view.terrain.heights);
-      bookmarks.valley.target.set(0, meanY, 0);
+      bookmarks.valley.target.set(DEFAULT_VALLEY_TARGET_X, meanY, DEFAULT_VALLEY_TARGET_Z);
 
       const aliveFriendly = view.friendlyUnits.filter((u) => !u.destroyed);
       if (aliveFriendly.length > 0) {

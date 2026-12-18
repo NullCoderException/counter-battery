@@ -13,6 +13,7 @@ function createBaseHudState(overrides: Partial<HudState> = {}): HudState {
     wind: { x: 1.5, z: 0, speed: 1.5, headingDeg: 90 },
     previousWind: { x: 1.0, z: -0.6, speed: 1.2, headingDeg: 75 },
     cameraYawRad: 0,
+    activeBookmark: 'valley',
     friendlyUnits: [
       {
         id: 'player-howitzer',

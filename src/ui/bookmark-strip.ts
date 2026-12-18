@@ -1,8 +1,10 @@
-import type { HudHandlers, SectorBookmark } from '../contracts/client';
+import type { HudHandlers, HudState, SectorBookmark } from '../contracts/client';
 
 export interface BookmarkStripHandle {
   readonly element: HTMLElement;
-  setActive(bookmark: SectorBookmark): void;
+  setActive(bookmark: SectorBookmark | null): void;
+  /** Highlight follows `hudState.activeBookmark`, so keyboard `1`/`2`/`3` and clicks agree. */
+  update(hudState: HudState): void;
   dispose(): void;
 }
 
@@ -25,7 +27,7 @@ export function createBookmarkStrip(handlers: HudHandlers): BookmarkStripHandle 
   const buttons = new Map<SectorBookmark, HTMLButtonElement>();
   const cleanups: Array<() => void> = [];
 
-  const setActive = (active: SectorBookmark): void => {
+  const setActive = (active: SectorBookmark | null): void => {
     for (const [bookmark, btn] of buttons.entries()) {
       const isActive = bookmark === active;
       btn.dataset.active = isActive ? 'true' : 'false';
@@ -51,6 +53,7 @@ export function createBookmarkStrip(handlers: HudHandlers): BookmarkStripHandle 
     btn.append(keyEl, labelEl);
 
     const onClick = (): void => {
+      // Optimistic highlight; the next HUD update (from app session state) is authoritative.
       setActive(item.bookmark);
       handlers.onFocusBookmark(item.bookmark);
     };
@@ -66,6 +69,9 @@ export function createBookmarkStrip(handlers: HudHandlers): BookmarkStripHandle 
   return {
     element: nav,
     setActive,
+    update(hudState: HudState): void {
+      setActive(hudState.activeBookmark);
+    },
     dispose(): void {
       for (const cleanup of cleanups) {
         cleanup();

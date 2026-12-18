@@ -60,6 +60,7 @@ export function createInitialSessionState(
     hotkeyOverlayOpen: false,
     matchStartOpen,
     cameraYawRad: 0,
+    activeBookmark: 'valley',
   };
 }
 
@@ -149,6 +150,7 @@ export function projectHudState(
     wind: view.wind,
     previousWind: view.previousWind,
     cameraYawRad: session.cameraYawRad,
+    activeBookmark: session.activeBookmark,
     friendlyUnits: view.friendlyUnits,
     opposingUnits: view.opposingUnits,
     intel: view.intel,

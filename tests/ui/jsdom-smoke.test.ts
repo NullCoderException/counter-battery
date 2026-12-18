@@ -13,6 +13,7 @@ function createFixtureHudState(): HudState {
     wind: { x: 0.8, z: -0.6, speed: 1.0, headingDeg: 53.13 },
     previousWind: null,
     cameraYawRad: 0,
+    activeBookmark: 'valley',
     friendlyUnits: [],
     opposingUnits: [],
     intel: {

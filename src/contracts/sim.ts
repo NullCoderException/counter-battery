@@ -821,6 +821,11 @@ export interface AiTurnResult {
 export interface MatchEngine {
   getFactionView(side: FactionSide): FactionView;
   dispatch(command: PlayerCommand): DispatchResult;
+  /**
+   * Resolves the AI's turn. Only acts while `activeSide === 'ai'` (after the player's
+   * `end_turn`); called during the player's turn or after the match is decided it is a
+   * no-op that returns an empty timeline and the unchanged player Faction View.
+   */
   stepAiTurn(): AiTurnResult;
   exportSnapshot(): MatchSnapshot;
   isMatchOver(): MatchOutcome | null;

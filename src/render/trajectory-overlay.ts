@@ -1,12 +1,61 @@
 import * as THREE from 'three';
-import type { AimPreviewResult, Vec3 } from '../contracts/sim';
+import type { AimPreviewResult, TerrainView, Vec3 } from '../contracts/sim';
+import { writeDynamicLineDistances, writeDynamicPositions } from './dynamic-geometry';
 import { OVERLAY_RENDER_ORDER } from './origin-zone-overlay';
+import { sampleRenderTerrainHeight } from './unit-mesh';
 
 export interface TrajectoryOverlayInput {
   readonly preview: AimPreviewResult | null;
   readonly showPreview: boolean;
   readonly showGhostArc: boolean;
   readonly ghostArcPoints: readonly Vec3[] | null;
+  /** When given, the MLRS Salvo dispersion ring is draped on this terrain (#56). */
+  readonly terrain?: TerrainView | null;
+}
+
+/** Height above terrain for the draped Salvo dispersion rims. */
+const SALVO_DRAPE_LIFT = 0.35;
+
+/** Unit-circle geometry whose vertex heights can be re-draped in place (no new attributes). */
+interface DrapeableGeometry {
+  readonly geometry: THREE.BufferGeometry;
+  readonly baseXZ: Float32Array;
+}
+
+function makeDrapeable(geometry: THREE.BufferGeometry): DrapeableGeometry {
+  const pos = geometry.getAttribute('position') as THREE.BufferAttribute;
+  pos.setUsage(THREE.DynamicDrawUsage);
+  const baseXZ = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i += 1) {
+    baseXZ[i * 2] = pos.getX(i);
+    baseXZ[i * 2 + 1] = pos.getZ(i);
+  }
+  return { geometry, baseXZ };
+}
+
+/**
+ * Writes local Y so each vertex of a unit-circle geometry (scaled by `radius` in X/Z and
+ * placed at `origin`) sits `lift` above the terrain under it. Flat local Y when no terrain.
+ */
+function drapeUnitCircle(
+  drape: DrapeableGeometry,
+  origin: Vec3,
+  radius: number,
+  terrain: TerrainView | null,
+  lift: number,
+): void {
+  const pos = drape.geometry.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i += 1) {
+    if (!terrain) {
+      pos.setY(i, 0);
+      continue;
+    }
+    const wx = origin.x + drape.baseXZ[i * 2]! * radius;
+    const wz = origin.z + drape.baseXZ[i * 2 + 1]! * radius;
+    pos.setY(i, sampleRenderTerrainHeight(terrain, wx, wz) + lift - origin.y);
+  }
+  pos.needsUpdate = true;
+  drape.geometry.computeBoundingSphere();
 }
 
 export interface TrajectoryOverlayHandle {
@@ -25,7 +74,11 @@ const SAFE_RETICLE_COLOR = '#fef3c7';
 const RISK_COLOR = '#f87171';
 const GHOST_COLOR = '#cbd5e1';
 
-function writePointsToGeometry(geometry: THREE.BufferGeometry, points: readonly Vec3[], yLift: number): void {
+/**
+ * Writes lifted arc points into the geometry's reusable position attribute
+ * (no `setAttribute` per update, so no leaked GL buffers). Returns the packed coords.
+ */
+function writePointsToGeometry(geometry: THREE.BufferGeometry, points: readonly Vec3[], yLift: number): Float32Array {
   const coords = new Float32Array(points.length * 3);
   for (let i = 0; i < points.length; i += 1) {
     const pt = points[i]!;
@@ -33,8 +86,8 @@ function writePointsToGeometry(geometry: THREE.BufferGeometry, points: readonly 
     coords[i * 3 + 1] = pt.y + yLift;
     coords[i * 3 + 2] = pt.z;
   }
-  geometry.setAttribute('position', new THREE.BufferAttribute(coords, 3));
-  geometry.computeBoundingSphere();
+  writeDynamicPositions(geometry, coords);
+  return coords;
 }
 
 export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
@@ -43,6 +96,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
 
   // 1. Live wind-uncorrected gravity parabola arc
   const arcGeo = new THREE.BufferGeometry();
+  writeDynamicPositions(arcGeo, new Float32Array(0));
   const arcMat = new THREE.LineBasicMaterial({
     color: SAFE_ARC_COLOR,
     transparent: true,
@@ -100,6 +154,8 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
   salvoRingGroup.name = 'mlrs-salvo-dispersion-ring';
   salvoRingGroup.visible = false;
 
+  // Draped on the terrain each update (was a flat disc, half-buried on slopes -> a "C").
+  // The faint fill is a coarse fan, so it also skips the depth test to never be swallowed.
   const salvoFillGeo = new THREE.CircleGeometry(0.96, 48);
   salvoFillGeo.rotateX(-Math.PI / 2);
   const salvoFillMat = new THREE.MeshBasicMaterial({
@@ -108,6 +164,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
     opacity: 0.14,
     side: THREE.DoubleSide,
     depthWrite: false,
+    depthTest: false,
   });
   const salvoFill = new THREE.Mesh(salvoFillGeo, salvoFillMat);
   salvoFill.renderOrder = OVERLAY_RENDER_ORDER.salvoRing;
@@ -140,6 +197,11 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
   salvoRingGroup.add(salvoInnerRing);
 
   reticleGroup.add(salvoRingGroup);
+  const salvoDrapes = [
+    makeDrapeable(salvoFillGeo),
+    makeDrapeable(salvoRingGeo),
+    makeDrapeable(salvoInnerRingGeo),
+  ];
 
   group.add(reticleGroup);
 
@@ -178,6 +240,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
 
   // 4. Faint dotted ghost arc of active Unit's previous firing solution
   const ghostGeo = new THREE.BufferGeometry();
+  writeDynamicPositions(ghostGeo, new Float32Array(0));
   const ghostMat = new THREE.LineDashedMaterial({
     color: GHOST_COLOR,
     dashSize: 1.6,
@@ -249,7 +312,18 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
             preview.salvoDispersionRadiusMeters > 0
           ) {
             salvoRingGroup.visible = true;
-            salvoRingGroup.scale.setScalar(preview.salvoDispersionRadiusMeters);
+            const radius = preview.salvoDispersionRadiusMeters;
+            // Scale X/Z only; local Y carries the per-vertex terrain drape (world metres).
+            salvoRingGroup.scale.set(radius, 1, radius);
+            const ringOrigin = {
+              x: preview.landingPoint.x,
+              y: reticleGroup.position.y,
+              z: preview.landingPoint.z,
+            };
+            const terrain = input.terrain ?? null;
+            for (const drape of salvoDrapes) {
+              drapeUnitCircle(drape, ringOrigin, radius, terrain, SALVO_DRAPE_LIFT);
+            }
           } else {
             salvoRingGroup.visible = false;
           }
@@ -276,8 +350,9 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
 
       if (hasGhost && input.ghostArcPoints) {
         ghostLine.visible = true;
-        writePointsToGeometry(ghostGeo, input.ghostArcPoints, 0.1);
-        ghostLine.computeLineDistances();
+        const ghostCoords = writePointsToGeometry(ghostGeo, input.ghostArcPoints, 0.1);
+        // Line.computeLineDistances() would allocate a fresh lineDistance attribute (GL leak).
+        writeDynamicLineDistances(ghostGeo, ghostCoords);
 
         const lastPt = input.ghostArcPoints[input.ghostArcPoints.length - 1]!;
         ghostReticle.visible = true;

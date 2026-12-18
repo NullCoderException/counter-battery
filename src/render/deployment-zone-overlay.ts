@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { writeDynamicPositions } from './dynamic-geometry';
 import {
   BATTLEFIELD_CONFIG,
   type DeploymentZoneIntel,
@@ -150,7 +151,9 @@ export function createDeploymentZoneOverlay(): DeploymentZoneOverlayHandle {
   group.visible = false;
 
   const lineGeo = new THREE.BufferGeometry();
-  lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+  writeDynamicPositions(lineGeo, new Float32Array(0));
+  let lastZone: DeploymentZoneIntel | null = null;
+  let lastHeights: Float32Array | null = null;
   const lineMat = new THREE.LineBasicMaterial({
     color: DEPLOY_GOLD,
     transparent: true,
@@ -188,10 +191,11 @@ export function createDeploymentZoneOverlay(): DeploymentZoneOverlayHandle {
       }
 
       group.visible = true;
-      const positions = buildDottedPerimeterPositions(zone, terrain.heights);
-      lineGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      lineGeo.computeBoundingBox();
-      lineGeo.computeBoundingSphere();
+      if (zone === lastZone && terrain.heights === lastHeights) return;
+      lastZone = zone;
+      lastHeights = terrain.heights;
+      // Reuse the preallocated attribute: replacing it per sync leaked a GL buffer each time.
+      writeDynamicPositions(lineGeo, buildDottedPerimeterPositions(zone, terrain.heights));
 
       const centerY = sampleTerrainHeight(terrain.heights, zone.center.x, zone.center.z);
       badgeSprite.position.set(zone.center.x, centerY + 9.5, zone.center.z);

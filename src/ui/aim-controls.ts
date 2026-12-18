@@ -32,6 +32,15 @@ function formatAimNumber(value: number): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
+/**
+ * Fixed one-decimal precision for the Azimuth / Elevation / Power inputs (e.g. `215.3`,
+ * `45.0`) so all three read consistently and widths are predictable (`359.9` must fit).
+ */
+export function formatAimFieldValue(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  return (Object.is(rounded, -0) ? 0 : rounded).toFixed(1);
+}
+
 function formatPrevSolution(aim: AimSolution | null): string {
   if (!aim) return 'Prev: —';
   return `Prev: ${formatAimNumber(aim.azimuthDeg)}° · ${formatAimNumber(aim.elevationDeg)}° · ${formatAimNumber(aim.powerPct)}%`;
@@ -247,7 +256,7 @@ export function createAimControls(handlers: HudHandlers): AimControlsView {
       }
 
       const syncInput = (input: HTMLInputElement, value: number): void => {
-        const formatted = formatAimNumber(value);
+        const formatted = formatAimFieldValue(value);
         if (document.activeElement !== input && input.value !== formatted) {
           input.value = formatted;
         }
