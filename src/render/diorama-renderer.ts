@@ -616,6 +616,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
         showPreview,
         showGhostArc: interactionState.showGhostArc,
         ghostArcPoints: interactionState.ghostArcPoints,
+        terrain: liveTerrain ?? view.terrain,
       });
       scootOverlay?.sync(view, interactionState);
     },

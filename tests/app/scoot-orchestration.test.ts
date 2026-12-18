@@ -289,6 +289,7 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
       wind: baseView.wind,
       previousWind: null,
       cameraYawRad: 0,
+      activeBookmark: 'valley',
       friendlyUnits: pinnedUnits,
       opposingUnits: baseView.opposingUnits,
       intel: baseView.intel,
