@@ -16,13 +16,14 @@ Take the first open sub-issue of #20 that is labelled `ready-for-agent`, has no 
 
 - `npm ci` to install, `npm run dev` to run locally.
 - `npm run typecheck`, `npm test`, `npm run build` before opening a PR.
+- `npm run test:e2e` runs the Playwright headless-Chromium WebGL smoke test (`e2e/`, separate from Vitest; CI runs it as its own job after `build`). It builds and serves the app on port 5174. Always enter an explicit seed in e2e flows; do not rely on the blank Match-Start seed default. Set `PW_CHROMIUM_PATH` to reuse a preinstalled Chromium instead of `npx playwright install chromium`.
 - `npm run check:seams` runs only the ADR-0003 import-seam guardrail (`sim`, `render`, `ui`, `app`, `contracts`). Never weaken it to make a change pass.
 
 ## Git & PR workflow
 
 - **Conventional Commits**: Use [Conventional Commits](https://www.conventionalcommits.org/) for all commit messages (e.g., `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`, with an optional scope like `feat(sim): ...`).
 - **Pull Requests for ticket changes**: Whenever completing a ticket that includes repository changes, work on a branch and open a Pull Request against `main` referencing the ticket rather than committing directly to `main`.
-- **Green CI before merge**: Wait for the `CI` GitHub Actions check (`typecheck`, `test`, `build`) to pass before merging a PR.
+- **Green CI before merge**: Wait for the `CI` GitHub Actions checks (`typecheck`, `test`, `build`, then the `e2e` smoke-test job) to pass before merging a PR.
 
 ## Agent skills
 
