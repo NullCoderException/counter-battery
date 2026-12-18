@@ -614,6 +614,11 @@ function collectTsFiles(rootDir: string, relDir: string): VirtualSourceFile[] {
 }
 
 export function analyzeWorkspaceSeamViolations(rootDir: string): SeamViolation[] {
-  const files = [...collectTsFiles(rootDir, 'src'), ...collectTsFiles(rootDir, 'tests')];
+  const files = [
+    ...collectTsFiles(rootDir, 'src'),
+    ...collectTsFiles(rootDir, 'tests'),
+    // Tooling such as the balance harness (scripts/balance/) must also use the public sim seam.
+    ...collectTsFiles(rootDir, 'scripts'),
+  ];
   return analyzeVirtualFiles(files);
 }

@@ -1,0 +1,183 @@
+/**
+ * Headless balance harness (issue #57): plays scripted player profiles against the Fair AI
+ * through the public `src/sim` seam and aggregates pacing metrics.
+ *
+ * The harness itself is an omniscient observer: it reads both `FactionView('player')` and
+ * `FactionView('ai')` to measure damage. The scripted player only ever sees the player view.
+ */
+
+import type { DifficultyPreset, FactionSide, MatchEngine } from '../../src/contracts/sim';
+import { createMatch } from '../../src/sim';
+import { playPlayerTurn, type PlayerProfile } from './player-bot';
+import { createRng, hashSeed } from './rng';
+
+export type MatchResult = 'win' | 'draw' | 'loss' | 'unfinished';
+
+export interface MatchRecord {
+  readonly seed: number;
+  readonly result: MatchResult;
+  /** Round in which the match ended (one round = one player turn + one AI turn). */
+  readonly rounds: number;
+  readonly playerTurns: number;
+  readonly aiTurns: number;
+  readonly playerFireActions: number;
+  /** Player Fire Actions that damaged at least one AI Unit (i.e. produced an Impact Contact or kill). */
+  readonly playerContacts: number;
+  readonly playerScoots: number;
+  readonly aiFireActions: number;
+  /** AI Fire Actions that damaged at least one player Unit. */
+  readonly aiContacts: number;
+  readonly aiHeldFireTurns: number;
+  /** AI HP lost during player turns. */
+  readonly damageToAi: number;
+  /** Player HP lost during AI turns. */
+  readonly damageToPlayer: number;
+}
+
+export interface MatchSpec {
+  readonly seed: number;
+  readonly difficulty: DifficultyPreset;
+  readonly profile: PlayerProfile;
+  readonly maxRounds: number;
+}
+
+function sideHp(engine: MatchEngine, side: FactionSide): number {
+  let hp = 0;
+  for (const u of engine.getFactionView(side).friendlyUnits) hp += Math.max(0, u.hp);
+  return hp;
+}
+
+export function runMatch(spec: MatchSpec): MatchRecord {
+  const engine = createMatch({ seed: spec.seed, difficulty: spec.difficulty });
+  const rng = createRng(hashSeed(`${spec.seed}|${spec.difficulty}|${spec.profile.name}`));
+
+  let playerTurns = 0;
+  let aiTurns = 0;
+  let playerFireActions = 0;
+  let playerContacts = 0;
+  let playerScoots = 0;
+  let aiFireActions = 0;
+  let aiContacts = 0;
+  let aiHeldFireTurns = 0;
+  let damageToAi = 0;
+  let damageToPlayer = 0;
+  let rounds = 0;
+
+  while (engine.isMatchOver() === null) {
+    const view = engine.getFactionView('player');
+    rounds = view.turnNumber;
+    if (rounds > spec.maxRounds) {
+      rounds = spec.maxRounds;
+      break;
+    }
+
+    if (view.activeSide === 'player') {
+      const aiBefore = sideHp(engine, 'ai');
+      const report = playPlayerTurn(engine, spec.profile, rng);
+      const dealt = aiBefore - sideHp(engine, 'ai');
+      playerTurns += 1;
+      damageToAi += dealt;
+      if (report.fired) {
+        playerFireActions += 1;
+        if (dealt > 0) playerContacts += 1;
+      }
+      if (report.scooted) playerScoots += 1;
+      continue;
+    }
+
+    // Only step the AI on its own turn (MatchEngine.stepAiTurn is a no-op otherwise).
+    const playerBefore = sideHp(engine, 'player');
+    const { timeline } = engine.stepAiTurn();
+    const dealt = playerBefore - sideHp(engine, 'player');
+    aiTurns += 1;
+    damageToPlayer += dealt;
+    if (timeline.events.some((e) => e.type === 'ai_held_fire')) {
+      aiHeldFireTurns += 1;
+    } else {
+      aiFireActions += 1;
+      if (dealt > 0) aiContacts += 1;
+    }
+  }
+
+  const outcome = engine.isMatchOver();
+  let result: MatchResult = 'unfinished';
+  if (outcome) {
+    rounds = engine.getFactionView('player').turnNumber;
+    result = outcome.result === 'victory' ? 'win' : outcome.result === 'defeat' ? 'loss' : 'draw';
+  }
+
+  return {
+    seed: spec.seed,
+    result,
+    rounds,
+    playerTurns,
+    aiTurns,
+    playerFireActions,
+    playerContacts,
+    playerScoots,
+    aiFireActions,
+    aiContacts,
+    aiHeldFireTurns,
+    damageToAi,
+    damageToPlayer,
+  };
+}
+
+export interface CellSummary {
+  readonly difficulty: DifficultyPreset;
+  readonly profile: string;
+  readonly matches: number;
+  readonly winRate: number;
+  readonly drawRate: number;
+  readonly lossRate: number;
+  readonly unfinishedRate: number;
+  /** Rounds percentile over all matches; `null` means the percentile falls among unfinished matches. */
+  readonly medianRounds: number | null;
+  readonly p90Rounds: number | null;
+  readonly playerContactRate: number;
+  readonly aiContactRate: number;
+  readonly playerDamagePerTurn: number;
+  readonly aiDamagePerTurn: number;
+  readonly aiHeldFireRate: number;
+}
+
+/** Nearest-rank percentile; unfinished matches sort last as +Infinity. */
+function percentile(sorted: readonly number[], p: number): number | null {
+  if (sorted.length === 0) return null;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1));
+  const v = sorted[idx]!;
+  return Number.isFinite(v) ? v : null;
+}
+
+function ratio(a: number, b: number): number {
+  return b > 0 ? a / b : 0;
+}
+
+export function summarize(
+  difficulty: DifficultyPreset,
+  profile: string,
+  records: readonly MatchRecord[],
+): CellSummary {
+  const n = records.length;
+  const count = (r: MatchResult) => records.filter((m) => m.result === r).length;
+  const lengths = records
+    .map((m) => (m.result === 'unfinished' ? Number.POSITIVE_INFINITY : m.rounds))
+    .sort((a, b) => a - b);
+  const sum = (f: (m: MatchRecord) => number) => records.reduce((acc, m) => acc + f(m), 0);
+  return {
+    difficulty,
+    profile,
+    matches: n,
+    winRate: ratio(count('win'), n),
+    drawRate: ratio(count('draw'), n),
+    lossRate: ratio(count('loss'), n),
+    unfinishedRate: ratio(count('unfinished'), n),
+    medianRounds: percentile(lengths, 0.5),
+    p90Rounds: percentile(lengths, 0.9),
+    playerContactRate: ratio(sum((m) => m.playerContacts), sum((m) => m.playerFireActions)),
+    aiContactRate: ratio(sum((m) => m.aiContacts), sum((m) => m.aiFireActions)),
+    playerDamagePerTurn: ratio(sum((m) => m.damageToAi), sum((m) => m.playerTurns)),
+    aiDamagePerTurn: ratio(sum((m) => m.damageToPlayer), sum((m) => m.aiTurns)),
+    aiHeldFireRate: ratio(sum((m) => m.aiHeldFireTurns), sum((m) => m.aiTurns)),
+  };
+}

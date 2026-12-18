@@ -16,6 +16,8 @@ Take the first open sub-issue of #20 that is labelled `ready-for-agent`, has no 
 
 - `npm ci` to install, `npm run dev` to run locally.
 - `npm run typecheck`, `npm test`, `npm run build` before opening a PR.
+- `npm run balance` runs the headless balance harness (`scripts/balance/`, issue #57): scripted player profiles vs. the Fair AI through the public `src/sim` seam. Deterministic for a seed set, about 25 s by default, not part of `npm test`. Candidate constant sets are applied at runtime via `--ruleset`/`--overrides`; never change `src/contracts/sim.ts` defaults from it without the owner's sign-off.
+- `npm run balance` runs the headless balance harness (`scripts/balance/`, issue #57): scripted player profiles vs. the Fair AI through the public `src/sim` seam. Deterministic for a seed set, about 25 s by default, not part of `npm test`. Candidate constant sets are applied at runtime via `--ruleset`/`--overrides`; never change `src/contracts/sim.ts` defaults from it without the owner's sign-off.
 - `npm run check:seams` runs only the ADR-0003 import-seam guardrail (`sim`, `render`, `ui`, `app`, `contracts`). Never weaken it to make a change pass.
 
 ## Git & PR workflow

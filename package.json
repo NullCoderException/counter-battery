@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.sim.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "check:seams": "vitest run tests/architecture/import-seams.test.ts"
+    "check:seams": "vitest run tests/architecture/import-seams.test.ts",
+    "balance": "node scripts/balance/run.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"
