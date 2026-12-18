@@ -81,6 +81,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let disposePointerAim: (() => void) | null = null;
   let latestView: FactionView | null = null;
   let latestInteraction: InteractionState | null = null;
+  /** Set when playback mutates live terrain/intel/meshes, forcing the next syncView to be a full one. */
+  let liveStateDirty = false;
 
   const handleResize = (): void => {
     if (!hostContainer || !webglRenderer || !cameraRig) return;
@@ -579,24 +581,32 @@ export function buildDioramaRenderer(): DioramaRenderer {
     },
 
     syncView(view: FactionView, interactionState: InteractionState): void {
-      cloneTerrainSnapshot(view.terrain);
+      // Cheap path: the app re-syncs with the *same* FactionView object for pure
+      // interaction changes (Scoot hover, aim nudges, mode toggles). Only a new view,
+      // or live playback mutations since the last sync, warrant the full view resync.
+      const viewChanged = view !== latestView || liveStateDirty;
       latestView = view;
       latestInteraction = interactionState;
-      terrainMesh?.syncFromTerrainView(view.terrain);
-      liveOriginZones = [...view.intel.originZones];
-      terrainMesh?.setDeploymentZone(view.intel.deploymentZone);
-      terrainMesh?.setOriginZones(view.intel.originZones);
-      deploymentZoneOverlay?.sync(view.intel.deploymentZone, view.terrain);
-      originZoneOverlay?.sync(
-        view.intel.originZones,
-        view.intel.impactContacts,
-        view.terrain,
-      );
-      impactContactOverlay?.sync(view.intel.impactContacts, view.terrain);
-      cameraRig?.syncFromView(view);
+      if (viewChanged) {
+        liveStateDirty = false;
+        cloneTerrainSnapshot(view.terrain);
+        // Re-uploads the terrain grid only if its heights actually differ (crater, new match).
+        terrainMesh?.syncFromTerrainView(view.terrain);
+        liveOriginZones = [...view.intel.originZones];
+        terrainMesh?.setDeploymentZone(view.intel.deploymentZone);
+        terrainMesh?.setOriginZones(view.intel.originZones);
+        deploymentZoneOverlay?.sync(view.intel.deploymentZone, view.terrain);
+        originZoneOverlay?.sync(
+          view.intel.originZones,
+          view.intel.impactContacts,
+          view.terrain,
+        );
+        impactContactOverlay?.sync(view.intel.impactContacts, view.terrain);
+        cameraRig?.syncFromView(view);
+        syncWreckMeshes(view);
+        windStreaks?.updateWind(view.wind);
+      }
       syncUnitMeshes(view, interactionState);
-      syncWreckMeshes(view);
-      windStreaks?.updateWind(view.wind);
       const showPreview =
         interactionState.playbackPhase === 'idle' &&
         interactionState.mode === 'aim' &&
@@ -614,6 +624,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       if (!timelinePlayer) {
         return Promise.resolve();
       }
+      liveStateDirty = true;
       for (const visual of projectileVisuals.values()) {
         projectileGroup?.remove(visual.group);
         if (visual.trailObject) {

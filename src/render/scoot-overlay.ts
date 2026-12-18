@@ -14,6 +14,7 @@ import {
 } from '../contracts/sim';
 import { OVERLAY_RENDER_ORDER } from './origin-zone-overlay';
 import { sampleRenderTerrainHeight } from './unit-mesh';
+import { writeDynamicPositions } from './dynamic-geometry';
 
 export interface FriendlyClearanceRingState {
   readonly visible: boolean;
@@ -544,7 +545,7 @@ export function createScootOverlay(): ScootOverlayHandle {
   group.add(clearanceRingGroup);
 
   const clearanceRingGeo = new THREE.BufferGeometry();
-  clearanceRingGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+  writeDynamicPositions(clearanceRingGeo, new Float32Array(0));
   const clearanceRingMat = new THREE.LineBasicMaterial({
     color: FOOTPRINT_CYAN,
     transparent: true,
@@ -585,7 +586,7 @@ export function createScootOverlay(): ScootOverlayHandle {
 
   // 1. Soft translucent Cyan reachable footprint fill (<= 15% alpha so contours stay crisp)
   const fillGeo = new THREE.BufferGeometry();
-  fillGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+  writeDynamicPositions(fillGeo, new Float32Array(0));
   const fillMat = new THREE.MeshBasicMaterial({
     color: FOOTPRINT_CYAN,
     transparent: true,
@@ -600,7 +601,7 @@ export function createScootOverlay(): ScootOverlayHandle {
 
   // 2. Crisp draped Cyan-Mint reachable perimeter ribbon
   const perimeterGeo = new THREE.BufferGeometry();
-  perimeterGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+  writeDynamicPositions(perimeterGeo, new Float32Array(0));
   const perimeterMat = new THREE.LineBasicMaterial({
     color: PERIMETER_CYAN,
     transparent: true,
@@ -614,7 +615,7 @@ export function createScootOverlay(): ScootOverlayHandle {
 
   // 3. Rough Crater terrain diagonal hatching (1.75x cost)
   const roughGeo = new THREE.BufferGeometry();
-  roughGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+  writeDynamicPositions(roughGeo, new Float32Array(0));
   const roughMat = new THREE.LineBasicMaterial({
     color: ROUGH_HATCH_AMBER,
     transparent: true,
@@ -628,7 +629,7 @@ export function createScootOverlay(): ScootOverlayHandle {
 
   // 4. Steep > 32° blocker ticks
   const steepGeo = new THREE.BufferGeometry();
-  steepGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+  writeDynamicPositions(steepGeo, new Float32Array(0));
   const steepMat = new THREE.LineBasicMaterial({
     color: STEEP_RED,
     transparent: true,
@@ -642,7 +643,7 @@ export function createScootOverlay(): ScootOverlayHandle {
 
   // 5. Live hovered path line + destination ring + remaining-budget sprite readout
   const pathGeo = new THREE.BufferGeometry();
-  pathGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+  writeDynamicPositions(pathGeo, new Float32Array(0));
   const pathMat = new THREE.LineBasicMaterial({
     color: PATH_CYAN,
     transparent: true,
@@ -687,13 +688,14 @@ export function createScootOverlay(): ScootOverlayHandle {
   const pinnedMarkers = new Map<string, PinnedMarkerEntry>();
 
   let lastFieldRef: ScootField | null = null;
+  let lastClearanceRingKey: string | null = null;
+  let lastClearanceRingHeights: Float32Array | null = null;
   let lastBudgetLabel: string | null = null;
   let budgetTexture: THREE.CanvasTexture | null = null;
 
+  // Reuses each geometry's preallocated position attribute (no per-update GL buffer leak).
   const updateBuffer = (geo: THREE.BufferGeometry, data: Float32Array): void => {
-    geo.setAttribute('position', new THREE.BufferAttribute(data, 3));
-    geo.computeBoundingBox();
-    geo.computeBoundingSphere();
+    writeDynamicPositions(geo, data);
   };
 
   const syncPinnedMarkers = (units: readonly FriendlyUnitView[], terrain: TerrainView): void => {
@@ -756,14 +758,19 @@ export function createScootOverlay(): ScootOverlayHandle {
         clearanceRingGroup.visible = true;
         clearanceRingMat.color.set(ringState.colorHex);
         clearanceRingMat.opacity = ringState.opacity;
-        updateBuffer(
-          clearanceRingGeo,
-          buildFriendlyClearanceRingPositions(
-            selectedUnit.lastFiredPosition,
-            selectedUnit.scootClearanceRadiusMeters,
-            view.terrain,
-          ),
-        );
+        const ringKey = `${selectedUnit.lastFiredPosition.x},${selectedUnit.lastFiredPosition.z},${selectedUnit.scootClearanceRadiusMeters}`;
+        if (ringKey !== lastClearanceRingKey || view.terrain.heights !== lastClearanceRingHeights) {
+          lastClearanceRingKey = ringKey;
+          lastClearanceRingHeights = view.terrain.heights;
+          updateBuffer(
+            clearanceRingGeo,
+            buildFriendlyClearanceRingPositions(
+              selectedUnit.lastFiredPosition,
+              selectedUnit.scootClearanceRadiusMeters,
+              view.terrain,
+            ),
+          );
+        }
         if (ringState.showLockResetLabel) {
           const rimX = selectedUnit.lastFiredPosition.x;
           const rimZ = Math.max(

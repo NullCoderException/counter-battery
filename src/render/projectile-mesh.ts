@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { writeDynamicPositions } from './dynamic-geometry';
 import {
   ORDNANCE_SPECS,
   type AimPreviewResult,
@@ -411,8 +412,7 @@ export function createAimPreviewVisual(): AimPreviewVisualHandle {
         coords[i * 3 + 1] = pt.y + 0.12;
         coords[i * 3 + 2] = pt.z;
       }
-      lineGeo.setAttribute('position', new THREE.BufferAttribute(coords, 3));
-      lineGeo.computeBoundingSphere();
+      writeDynamicPositions(lineGeo, coords);
 
       const riskColor = preview.clipRisk.hasRisk ? '#f87171' : '#fbbf24';
       lineMat.color.set(riskColor);
