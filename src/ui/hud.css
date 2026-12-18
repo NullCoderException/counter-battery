@@ -1122,7 +1122,8 @@
 }
 
 .cb-aim-field__step {
-  width: 22px;
+  flex: 0 0 auto;
+  width: 18px;
   height: 24px;
   border: none;
   border-radius: 4px;
@@ -1145,6 +1146,7 @@
 .cb-aim-field__input {
   width: 100%;
   min-width: 0;
+  padding: 0;
   border: none;
   background: transparent;
   color: #f8fafc;
@@ -1306,9 +1308,11 @@
   gap: 10px;
 }
 
+/* Bottom-centre, in the gap between the battery cards and the fire dock, so it never
+   covers the top bookmark strip ([3] Target) or the toast stack in Inspect mode (#56). */
 .cb-show-summary-pill {
   position: fixed;
-  top: 16px;
+  bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
   pointer-events: auto;
