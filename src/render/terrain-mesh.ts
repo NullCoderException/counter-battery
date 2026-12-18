@@ -12,7 +12,12 @@ export interface TerrainMeshHandle {
   readonly group: THREE.Group;
   readonly mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   applyCraterPatch(patch: CraterPatch): void;
-  syncFromTerrainView(terrain: TerrainView): void;
+  /**
+   * Re-applies an authoritative TerrainView. A no-op (returns `false`, no GPU
+   * upload) when its heights and baseline match what the mesh already shows;
+   * returns `true` when the geometry was rewritten.
+   */
+  syncFromTerrainView(terrain: TerrainView): boolean;
   setDeploymentZone(zone: DeploymentZoneIntel | null): void;
   setOriginZones(zones: readonly OriginZoneIntel[]): void;
   dispose(): void;
@@ -333,7 +338,15 @@ export function createTerrainMesh(initialTerrain: TerrainView): TerrainMeshHandl
     }
   };
 
-  const syncFromTerrainView = (terrain: TerrainView): void => {
+  const heightsEqual = (a: Float32Array, b: Float32Array): boolean => {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i += 1) {
+      if (a[i] !== b[i]) return false;
+    }
+    return true;
+  };
+
+  const writeTerrain = (terrain: TerrainView): void => {
     baselineHeights = new Float32Array(terrain.initialHeights);
     currentHeights.set(terrain.heights);
     for (let idx = 0; idx < vertexCount; idx += 1) {
@@ -350,6 +363,19 @@ export function createTerrainMesh(initialTerrain: TerrainView): TerrainMeshHandl
 
     skirt.update(currentHeights);
     borderLine.update(currentHeights);
+  };
+
+  // Only rewrite/re-upload the 129x129 grid when heights actually changed (crater, new
+  // match, …). Comparing ~17k floats is far cheaper than recolouring + renormalling + upload.
+  const syncFromTerrainView = (terrain: TerrainView): boolean => {
+    if (
+      heightsEqual(currentHeights, terrain.heights) &&
+      heightsEqual(baselineHeights, terrain.initialHeights)
+    ) {
+      return false;
+    }
+    writeTerrain(terrain);
+    return true;
   };
 
   const applyCraterPatch = (patch: CraterPatch): void => {
@@ -402,7 +428,7 @@ export function createTerrainMesh(initialTerrain: TerrainView): TerrainMeshHandl
     borderLine.update(currentHeights);
   };
 
-  syncFromTerrainView(initialTerrain);
+  writeTerrain(initialTerrain);
 
   return {
     group,

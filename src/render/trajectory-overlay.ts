@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { AimPreviewResult, Vec3 } from '../contracts/sim';
+import { writeDynamicLineDistances, writeDynamicPositions } from './dynamic-geometry';
 import { OVERLAY_RENDER_ORDER } from './origin-zone-overlay';
 
 export interface TrajectoryOverlayInput {
@@ -25,7 +26,11 @@ const SAFE_RETICLE_COLOR = '#fef3c7';
 const RISK_COLOR = '#f87171';
 const GHOST_COLOR = '#cbd5e1';
 
-function writePointsToGeometry(geometry: THREE.BufferGeometry, points: readonly Vec3[], yLift: number): void {
+/**
+ * Writes lifted arc points into the geometry's reusable position attribute
+ * (no `setAttribute` per update, so no leaked GL buffers). Returns the packed coords.
+ */
+function writePointsToGeometry(geometry: THREE.BufferGeometry, points: readonly Vec3[], yLift: number): Float32Array {
   const coords = new Float32Array(points.length * 3);
   for (let i = 0; i < points.length; i += 1) {
     const pt = points[i]!;
@@ -33,8 +38,8 @@ function writePointsToGeometry(geometry: THREE.BufferGeometry, points: readonly 
     coords[i * 3 + 1] = pt.y + yLift;
     coords[i * 3 + 2] = pt.z;
   }
-  geometry.setAttribute('position', new THREE.BufferAttribute(coords, 3));
-  geometry.computeBoundingSphere();
+  writeDynamicPositions(geometry, coords);
+  return coords;
 }
 
 export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
@@ -43,6 +48,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
 
   // 1. Live wind-uncorrected gravity parabola arc
   const arcGeo = new THREE.BufferGeometry();
+  writeDynamicPositions(arcGeo, new Float32Array(0));
   const arcMat = new THREE.LineBasicMaterial({
     color: SAFE_ARC_COLOR,
     transparent: true,
@@ -178,6 +184,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
 
   // 4. Faint dotted ghost arc of active Unit's previous firing solution
   const ghostGeo = new THREE.BufferGeometry();
+  writeDynamicPositions(ghostGeo, new Float32Array(0));
   const ghostMat = new THREE.LineDashedMaterial({
     color: GHOST_COLOR,
     dashSize: 1.6,
@@ -276,8 +283,9 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
 
       if (hasGhost && input.ghostArcPoints) {
         ghostLine.visible = true;
-        writePointsToGeometry(ghostGeo, input.ghostArcPoints, 0.1);
-        ghostLine.computeLineDistances();
+        const ghostCoords = writePointsToGeometry(ghostGeo, input.ghostArcPoints, 0.1);
+        // Line.computeLineDistances() would allocate a fresh lineDistance attribute (GL leak).
+        writeDynamicLineDistances(ghostGeo, ghostCoords);
 
         const lastPt = input.ghostArcPoints[input.ghostArcPoints.length - 1]!;
         ghostReticle.visible = true;
