@@ -15,7 +15,10 @@ npm run typecheck  # strict TypeScript checks (app + sim)
 npm test           # Vitest (includes the architecture seam guardrail)
 npm run build      # typecheck + production build
 npm run test:e2e   # Playwright headless-Chromium WebGL smoke test (separate from Vitest)
+npm run balance    # headless balance harness: scripted players vs. the Fair AI (not part of npm test)
 ```
+
+`npm run balance` prints win/draw/loss/unfinished rates, match length, contact rates, damage per turn, and AI held-fire rate per difficulty and player profile. See `npm run balance -- --list-rulesets` and the options at the top of `scripts/balance/main.ts`; reports live in [docs/balance/](./docs/balance/).
 
 `npm run test:e2e` builds the app, serves it with `vite preview` on port 5174, and drives it in headless Chromium with SwiftShader WebGL: it starts a seeded match from the Match-Start modal, fires one Howitzer shot, plays one AI turn, and mounts every `?fixture=` route, failing on any page error or `console.error`. Install the browser once with `npx playwright install --with-deps chromium`, or point `PW_CHROMIUM_PATH` at an existing Chromium binary. Tracing is off by default.
 

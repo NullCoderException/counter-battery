@@ -11,7 +11,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
-    "check:seams": "vitest run tests/architecture/import-seams.test.ts"
+    "check:seams": "vitest run tests/architecture/import-seams.test.ts",
+    "balance": "node scripts/balance/run.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

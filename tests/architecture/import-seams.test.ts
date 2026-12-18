@@ -162,7 +162,7 @@ describe('ADR-0003 module-seam guardrail (intentional violation detection)', () 
     );
   });
 
-  it('rejects deep simulation imports and direct Three.js imports in src/app/ and tests/', () => {
+  it('rejects deep simulation imports and direct Three.js imports in src/app/, tests/, and scripts/', () => {
     expectViolation(
       'src/app/coordinator.ts',
       `import { traceArc } from '../sim/ballistics';\nexport const t = traceArc;`,
@@ -176,6 +176,11 @@ describe('ADR-0003 module-seam guardrail (intentional violation detection)', () 
     expectViolation(
       'tests/sim/ballistics.test.ts',
       `import { traceArc } from '../../src/sim/ballistics';\nexport const t = traceArc;`,
+      'sim-public-entrypoint-only',
+    );
+    expectViolation(
+      'scripts/balance/harness.ts',
+      `import { planAiTurnFromView } from '../../src/sim/ai-commander';\nexport const p = planAiTurnFromView;`,
       'sim-public-entrypoint-only',
     );
   });
