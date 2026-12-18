@@ -182,7 +182,9 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
     },
 
     stepAiTurn(): AiTurnResult {
-      if (evaluateMatchOutcome(state) !== null) {
+      // Turn guard: the AI only acts on its own turn. Outside it (or once the match is
+      // decided) this is a no-op returning an empty timeline and the unchanged player view.
+      if (state.activeSide !== 'ai' || evaluateMatchOutcome(state) !== null) {
         return {
           timeline: {
             viewerSide: 'player',
