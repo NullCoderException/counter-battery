@@ -72,6 +72,7 @@ export function createHudController(
     update(hudState: HudState): void {
       statusBanner.update(hudState);
       windCompass.update(hudState);
+      bookmarkStrip.update(hudState);
       intelFeed.update(hudState);
       batteryCards.update(hudState);
       fireDock.update(hudState);

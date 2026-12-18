@@ -38,6 +38,19 @@ export interface BootstrapAppOptions {
   readonly matchConfig?: MatchConfig;
   readonly engine?: MatchEngine;
   readonly search?: string;
+  /** Seed source for Start Match with a blank seed (injectable for tests). */
+  readonly randomSeed?: () => number;
+}
+
+/** Fresh human-readable 6-digit seed, same range as the Match-Start "Random Seed" button. */
+export function pickRandomSeed(): number {
+  let r: number;
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    r = crypto.getRandomValues(new Uint32Array(1))[0]! / 2 ** 32;
+  } else {
+    r = Math.random();
+  }
+  return 100000 + Math.floor(r * 900000);
 }
 
 export interface AppShellHandle {
@@ -69,6 +82,7 @@ export function createAppCoordinator(
     (fixture.createEngine ? fixture.createEngine() : createMatch(fixture.matchConfig));
   const renderer: DioramaRenderer = options.renderer ?? createDioramaRenderer();
   const mountHudImpl: MountHudFn = options.mountHudFn ?? mountHud;
+  const randomSeed = options.randomSeed ?? pickRandomSeed;
 
   let currentView: FactionView = engine.getFactionView('player');
   let session: ClientSessionState = createInitialSessionState(
@@ -143,6 +157,9 @@ export function createAppCoordinator(
       ...session,
       mode: nextMode,
       cachedScootField: null,
+      // Drop the stale hover sample (last aim point / just-reached move destination) so the
+      // Scoot readout doesn't claim "Unreachable" or "Path 0 m" before the next real hover.
+      hoveredTerrainPoint: null,
       hoveredScootPath: null,
     };
     rebuildScootField(true);
@@ -479,7 +496,13 @@ export function createAppCoordinator(
           return;
         }
       }
-      session = { ...session, mode, confirmingHoldFire: false, hoveredScootPath: null };
+      session = {
+        ...session,
+        mode,
+        confirmingHoldFire: false,
+        hoveredTerrainPoint: null,
+        hoveredScootPath: null,
+      };
       rebuildScootField(true);
       syncAll();
     },
@@ -538,14 +561,27 @@ export function createAppCoordinator(
       void runEndTurn();
     },
     onFocusBookmark: (bookmark) => {
+      if (disposed) return;
       renderer.focusCamera({ kind: 'bookmark', bookmark });
+      session = { ...session, activeBookmark: bookmark };
+      updateHudOnly();
     },
     onFocusIntel: (intelId) => {
+      if (disposed) return;
       renderer.focusCamera({ kind: 'intel', intelId });
+      session = { ...session, activeBookmark: null };
+      updateHudOnly();
     },
     onNewMatch: (difficulty, seed) => {
       if (disposed || session.playbackPhase !== 'idle') return;
-      const nextSeed = seed ?? ((currentView.seed + 1) >>> 0);
+      // Blank seed -> fresh random map; typed seeds (and ?seed=) stay deterministic.
+      let nextSeed: number | string;
+      if (seed !== undefined) {
+        nextSeed = seed;
+      } else {
+        const fresh = randomSeed() >>> 0;
+        nextSeed = fresh === currentView.seed ? (fresh + 1) >>> 0 : fresh;
+      }
       engine = createMatch({
         ...fixture.matchConfig,
         difficulty,
@@ -553,7 +589,13 @@ export function createAppCoordinator(
       });
       pinnedGroundTarget = null;
       currentView = engine.getFactionView('player');
-      session = createInitialSessionState(currentView, fixture.initialAim, false);
+      session = {
+        ...createInitialSessionState(currentView, fixture.initialAim, false),
+        // The camera does not move on New Match and the rig only emits yaw on change, so
+        // carry the live yaw (and bookmark) over instead of resetting the compass to 0.
+        cameraYawRad: session.cameraYawRad,
+        activeBookmark: session.activeBookmark,
+      };
       syncAll();
     },
     onOpenMatchStart: () => {

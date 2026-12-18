@@ -141,6 +141,8 @@ export interface HudState {
   readonly previousWind: WindVector | null;
   /** Clockwise from North (`-Z`) in radians, matching `sim` compass azimuth sign. */
   readonly cameraYawRad: number;
+  /** Sector Bookmark the camera was last sent to (click or `1`/`2`/`3`), or `null` after an intel focus. */
+  readonly activeBookmark: SectorBookmark | null;
   readonly friendlyUnits: readonly FriendlyUnitView[];
   readonly opposingUnits: readonly OpposingUnitSummary[];
   readonly intel: BattlefieldIntelView;
@@ -210,4 +212,6 @@ export interface ClientSessionState {
   readonly matchStartOpen: boolean;
   /** Clockwise from North (`-Z`) in radians, matching `sim` compass azimuth sign. */
   readonly cameraYawRad: number;
+  /** Sector Bookmark the camera was last sent to (drives the bookmark strip highlight). */
+  readonly activeBookmark: SectorBookmark | null;
 }
