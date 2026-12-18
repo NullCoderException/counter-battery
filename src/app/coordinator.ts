@@ -8,6 +8,7 @@ import type {
 } from '../contracts/client';
 import {
   DEFAULT_DIFFICULTY_PRESET,
+  type AiTurnResult,
   type AimPreviewResult,
   type FactionView,
   type MatchConfig,
@@ -234,6 +235,30 @@ export function createAppCoordinator(
     }
   };
 
+  /**
+   * Plays a timeline but never lets a renderer failure escape: a rejected/throwing
+   * playTimeline would otherwise leave `playbackPhase` / `isAnimatingMove` stuck and
+   * lock the game. The sim has already resolved, so callers always continue to adopt
+   * the authoritative view, restore an idle state and resync.
+   */
+  const playTimelineSafely = async (timeline: ResolutionTimeline): Promise<void> => {
+    try {
+      await renderer.playTimeline(timeline, handlePlaybackCue);
+    } catch (error) {
+      reportPlaybackFailure(error);
+    }
+  };
+
+  const reportPlaybackFailure = (error: unknown): void => {
+    if (disposed) return;
+    console.error('[counter-battery] playback failed; resyncing view', error);
+    hud.pushToast({
+      message: 'Playback interrupted — battlefield resynced',
+      tone: 'warning',
+      durationMs: 2500,
+    });
+  };
+
   const runFire = async (): Promise<void> => {
     if (
       disposed ||
@@ -268,7 +293,7 @@ export function createAppCoordinator(
     // Lock HUD during playback; DEFER authoritative renderer.syncView until playTimeline resolves (ADR-0003).
     updateHudOnly();
 
-    await renderer.playTimeline(result.timeline, handlePlaybackCue);
+    await playTimelineSafely(result.timeline);
     if (disposed) return;
 
     currentView = result.view;
@@ -320,8 +345,11 @@ export function createAppCoordinator(
     };
 
     // Defer authoritative renderer.syncView until movement timeline completes (ADR-0003).
-    await renderer.playTimeline(result.timeline, handlePlaybackCue);
-    isAnimatingMove = false;
+    try {
+      await playTimelineSafely(result.timeline);
+    } finally {
+      isAnimatingMove = false;
+    }
     if (disposed) return;
 
     currentView = result.view;
@@ -359,16 +387,22 @@ export function createAppCoordinator(
     session = { ...session, playbackPhase: 'ai_turn' };
     updateHudOnly();
 
-    if (endRes.timeline.durationSec > 0) {
-      await renderer.playTimeline(endRes.timeline, handlePlaybackCue);
-      if (disposed) return;
-    }
+    let aiRes: AiTurnResult | null = null;
+    try {
+      if (endRes.timeline.durationSec > 0) {
+        await playTimelineSafely(endRes.timeline);
+        if (disposed) return;
+      }
 
-    const aiRes = engine.stepAiTurn();
-    await renderer.playTimeline(aiRes.timeline, handlePlaybackCue);
+      aiRes = engine.stepAiTurn();
+      await playTimelineSafely(aiRes.timeline);
+    } catch (error) {
+      // stepAiTurn itself threw: still hand control back rather than locking the game.
+      reportPlaybackFailure(error);
+    }
     if (disposed) return;
 
-    currentView = aiRes.view;
+    currentView = aiRes?.view ?? engine.getFactionView('player');
     const stillAliveSelected = currentView.friendlyUnits.some(
       (u) => u.id === session.selectedUnitId && !u.destroyed,
     );
@@ -387,7 +421,7 @@ export function createAppCoordinator(
     };
     applySmartMode('turn_start');
     syncAll();
-    emitFriendlyDamageToasts(aiRes.timeline, currentView);
+    if (aiRes) emitFriendlyDamageToasts(aiRes.timeline, currentView);
   };
 
   const canAdjustSelectedUnitAim = (): boolean => {
