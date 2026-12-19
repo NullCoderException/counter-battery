@@ -95,3 +95,7 @@ _Avoid_: Radar ping, radar blip, blast circle, enemy marker
 **Counter-Battery Lock**:
 The progressive tightening of a Unit's Origin Zone radius across three Lock Levels (`L1` 100%, `L2` 65%, `L3` 40%) on consecutive shots when it fires again without scooting past its friendly scoot-clearance ring (`≥ 50%` of its Movement Budget from its prior firing coordinate, indicated as `Lock Reset ✓`).
 _Avoid_: Lock-on, triangulation stack, camping penalty, Scoot Clear
+
+**Revealed History**:
+The true, unmasked record of a finished match—every Unit position and HP per turn, every Scoot path, every Fire Action with its real launch point, flight and impacts, and the Battlefield Intel each side was issued—which the simulation hands out only once the match is decided.
+_Avoid_: Replay data, match log, debug view, truth view
