@@ -21,6 +21,14 @@ export interface UnitMeshHandle {
     isStandby?: boolean,
     terrain?: TerrainView | null,
   ): void;
+  /**
+   * Cosmetic turret slew (issue #84). With a positive duration, turret yaw and weapon elevation
+   * ease to the drafted aim and arrive within that time of the last aim change; `0` (the default)
+   * snaps immediately. The preview arc and the fired shot never read these rotations.
+   */
+  setTurretSlewSec(seconds: number): void;
+  /** Advances the turret slew. No-op when the turret is already on its target. */
+  tick(dtSec: number): void;
   settleOnTerrain(terrain: TerrainView): void;
   setWorldPose(position: Vec3, terrain: TerrainView | null, headingRad?: number): void;
   dispose(): void;
@@ -30,6 +38,18 @@ export interface UnitMeshHandle {
 export type HowitzerMeshHandle = UnitMeshHandle;
 
 const DEG_TO_RAD = Math.PI / 180;
+const TWO_PI = Math.PI * 2;
+
+/** Upper bound for the cosmetic turret slew (issue #84); shorten it if aiming ever feels laggy. */
+export const TURRET_SLEW_SEC = 0.15;
+
+/** Signed shortest rotation from `from` to `to`, in (-PI, PI]. */
+function shortestAngleDelta(from: number, to: number): number {
+  let delta = (to - from) % TWO_PI;
+  if (delta > Math.PI) delta -= TWO_PI;
+  if (delta <= -Math.PI) delta += TWO_PI;
+  return delta;
+}
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const SCRATCH_OFFSET = new THREE.Vector3();
 
@@ -382,6 +402,31 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
   let lastX = 0;
   let lastZ = 0;
   let chassisHeadingRad = 0;
+  let turretSlewSec = 0;
+  let slewRemainingSec = 0;
+  let targetYawRad = 0;
+  let targetPitchRad = 0;
+  let hasAimedOnce = false;
+
+  const snapTurret = (): void => {
+    slewRemainingSec = 0;
+    turretPivot.rotation.y = targetYawRad;
+    weaponPivot.rotation.x = targetPitchRad;
+  };
+
+  const aimTurretAt = (yawRad: number, pitchRad: number): void => {
+    const changed = yawRad !== targetYawRad || pitchRad !== targetPitchRad;
+    targetYawRad = yawRad;
+    targetPitchRad = pitchRad;
+    // The first pose after creation has nothing to slew from, so it always snaps.
+    if (turretSlewSec <= 0 || !hasAimedOnce) {
+      hasAimedOnce = true;
+      snapTurret();
+    } else if (changed) {
+      slewRemainingSec = turretSlewSec;
+    }
+  };
+
   const headingQuat = new THREE.Quaternion();
   const slopeQuat = new THREE.Quaternion();
 
@@ -435,14 +480,36 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
 
       if (isReloading && unitClass === 'mlrs') {
         // Stow MLRS rocket pod flat along flatbed during Reload Cooldown
-        turretPivot.rotation.y = 0;
-        weaponPivot.rotation.x = 0;
+        aimTurretAt(0, 0);
       } else if (draftAim) {
         // Canonical compass azimuth: 0° = -Z, 90° = +X -> rotation.y = -azRad
-        turretPivot.rotation.y = -draftAim.azimuthDeg * DEG_TO_RAD;
         // Positive X rotation pitches -Z weapon axis upward by world-horizontal elevationDeg
-        weaponPivot.rotation.x = draftAim.elevationDeg * DEG_TO_RAD;
+        aimTurretAt(-draftAim.azimuthDeg * DEG_TO_RAD, draftAim.elevationDeg * DEG_TO_RAD);
       }
+    },
+
+    setTurretSlewSec(seconds: number): void {
+      turretSlewSec = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+      if (turretSlewSec <= 0 && slewRemainingSec > 0) {
+        snapTurret();
+      } else {
+        slewRemainingSec = Math.min(slewRemainingSec, turretSlewSec);
+      }
+    },
+
+    tick(dtSec: number): void {
+      if (slewRemainingSec <= 0) return;
+      const dt = Math.max(0, dtSec);
+      if (dt >= slewRemainingSec) {
+        snapTurret();
+        return;
+      }
+      // Ease-out: cover most of the remaining error early so the turret feels responsive.
+      const linear = dt / slewRemainingSec;
+      const fraction = 1 - (1 - linear) * (1 - linear);
+      slewRemainingSec -= dt;
+      turretPivot.rotation.y += shortestAngleDelta(turretPivot.rotation.y, targetYawRad) * fraction;
+      weaponPivot.rotation.x += (targetPitchRad - weaponPivot.rotation.x) * fraction;
     },
 
     settleOnTerrain(terrain: TerrainView): void {

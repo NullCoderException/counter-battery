@@ -57,7 +57,12 @@ import {
   type TimelinePlayer,
 } from './timeline-player';
 import { createTrajectoryOverlay, type TrajectoryOverlayHandle } from './trajectory-overlay';
-import { createUnitMesh, type UnitMeshHandle } from './unit-mesh';
+import {
+  createUnitLifeEffects,
+  isDamageSmoking,
+  type UnitLifeEffectsHandle,
+} from './unit-life-effects';
+import { createUnitMesh, TURRET_SLEW_SEC, type UnitMeshHandle } from './unit-mesh';
 import { createWindStreaks, type WindStreaksHandle } from './wind-streaks';
 import { createWreckMesh, type WreckMeshHandle } from './wreck-mesh';
 
@@ -81,6 +86,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let shockwaveRings: ShockwaveRingsHandle | null = null;
   const cameraShake: CameraShakeHandle = createCameraShake();
   let particlePool: ParticlePoolHandle | null = null;
+  let unitLifeEffects: UnitLifeEffectsHandle | null = null;
+  /** Friendly Units below half HP (issue #84). Enemy Units never enter this set (ADR-0001). */
+  const smokingUnitIds = new Set<string>();
   let clientSettings: ClientSettings = DEFAULT_CLIENT_SETTINGS;
   let backdropTexture: THREE.Texture | null = null;
   let timelinePlayer: TimelinePlayer | null = null;
@@ -118,6 +126,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
     }
   };
 
+  /** Reduced motion keeps today's behaviour: the turret snaps to the drafted aim. */
+  const turretSlewSec = (): number => (clientSettings.reducedMotion ? 0 : TURRET_SLEW_SEC);
+
   const handleResize = (): void => {
     if (!hostContainer || !webglRenderer || !cameraRig) return;
     const width = Math.max(1, hostContainer.clientWidth);
@@ -144,6 +155,17 @@ export function buildDioramaRenderer(): DioramaRenderer {
       for (const [id, visual] of projectileVisuals.entries()) {
         if (!activeProjectileIds.has(id)) {
           visual.fadeTrail(dtSec);
+        }
+      }
+      for (const handle of unitMeshes.values()) {
+        handle.tick(dtSec);
+      }
+      if (unitLifeEffects) {
+        for (const unitId of smokingUnitIds) {
+          const handle = unitMeshes.get(unitId);
+          if (handle?.group.visible) {
+            unitLifeEffects.smokeTick(unitId, handle.group.position, dtSec);
+          }
         }
       }
       shockwaveRings?.tick(dtSec);
@@ -230,8 +252,10 @@ export function buildDioramaRenderer(): DioramaRenderer {
   const syncUnitMeshes = (view: FactionView, interactionState: InteractionState | null): void => {
     if (!scene) return;
     const seenIds = new Set<string>();
+    smokingUnitIds.clear();
     for (const unit of view.friendlyUnits) {
       seenIds.add(unit.id);
+      if (isDamageSmoking(unit)) smokingUnitIds.add(unit.id);
       let handle = unitMeshes.get(unit.id);
       if (handle && handle.unitClass !== unit.unitClass) {
         scene.remove(handle.group);
@@ -241,6 +265,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       }
       if (!handle) {
         handle = createUnitMesh(unit.id, unit.unitClass);
+        handle.setTurretSlewSec(turretSlewSec());
         unitMeshes.set(unit.id, handle);
         scene.add(handle.group);
       }
@@ -376,6 +401,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
       if (cameraRig) {
         particlePool.setViewport(webglRenderer.domElement.height, cameraRig.camera.fov);
       }
+      unitLifeEffects = createUnitLifeEffects(particlePool);
+      unitLifeEffects.setQuality(clientSettings.effectsQuality);
 
       cloneTerrainSnapshot(initialView.terrain);
 
@@ -466,6 +493,20 @@ export function buildDioramaRenderer(): DioramaRenderer {
         },
         onUnitMovePose: (unitId, pos, headingRad) => {
           unitMeshes.get(unitId)?.setWorldPose(pos, liveTerrain, headingRad);
+        },
+        onFriendlyScootProgress: (unitId, _pos, headingRad) => {
+          // Dust rises from where the mesh actually sits on the live (cratered) terrain.
+          const handle = unitMeshes.get(unitId);
+          if (handle?.group.visible) {
+            unitLifeEffects?.scootProgress(unitId, handle.group.position, headingRad);
+          }
+        },
+        onFriendlyDamage: (report) => {
+          // Start smoking at the hit instead of waiting for the post-resolution view.
+          const unit = latestView?.friendlyUnits.find((u) => u.id === report.unitId);
+          if (unit && isDamageSmoking({ ...unit, hp: report.remainingHp })) {
+            smokingUnitIds.add(unit.id);
+          }
         },
       });
 
@@ -702,6 +743,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       }
       projectileVisuals.clear();
       activeProjectileIds.clear();
+      unitLifeEffects?.reset();
 
       trajectoryOverlay?.update({
         preview: null,
@@ -741,6 +783,10 @@ export function buildDioramaRenderer(): DioramaRenderer {
 
     applySettings(settings: ClientSettings): void {
       clientSettings = settings;
+      unitLifeEffects?.setQuality(settings.effectsQuality);
+      for (const handle of unitMeshes.values()) {
+        handle.setTurretSlewSec(turretSlewSec());
+      }
       cameraShake.setEnabled(!settings.reducedMotion);
       if (settings.reducedMotion && shotCamera?.isActive()) {
         shotCamera.overrideToManual();
@@ -819,6 +865,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
       cameraShake.cancel();
       particlePool?.dispose();
       particlePool = null;
+      unitLifeEffects = null;
+      smokingUnitIds.clear();
       backdropTexture?.dispose();
       backdropTexture = null;
       latestView = null;
