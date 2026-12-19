@@ -4,13 +4,14 @@ Browser-based 3D turn-based artillery duel (Vite + strict TypeScript + vanilla T
 
 ## Sources of truth
 
-- **Spec**: GitHub issue #20 (`Spec: Counter-Battery v1 MVP`). Its sub-issues (#31–#40) are the vertical tracer-bullet tickets, chained with native GitHub blocking edges.
+- **Spec**: GitHub issue #20 (`Spec: Counter-Battery v1 MVP`), now closed: v1 is complete and all its sub-issues are merged. It stays the reference for v1 behaviour.
+- **Roadmap**: GitHub issue #58 (`Roadmap: Post-v1 gameplay, feel, payoff and design`). Its sub-issues are the current tickets, with native GitHub blocking edges.
 - **Domain language**: `GLOSSARY.md`. **Decisions**: `docs/adr/` (ADR-0001 fog of war, ADR-0002 manual counter-battery, ADR-0003 module seams).
 - `DESIGN.md` is a superseded historical draft. Do not implement from it.
 
 ## Picking up work
 
-Take the first open sub-issue of #20 that is labelled `ready-for-agent`, has no open blockers, and has no assignee. #20 itself is the parent spec, not a ticket to implement in one go.
+Take the first open sub-issue of #58 that is labelled `ready-for-agent`, has no open blockers, and has no assignee, following the track order listed in the #58 body. #58 itself is the roadmap, not a ticket. Sub-issues labelled `needs-triage`, `ready-for-human` or `wayfinder:grilling`, or titled `Parked:`, are not agent tickets.
 
 ## Commands
 

@@ -2,7 +2,8 @@
 
 A 3D turn-based modern artillery duel built with **Three.js**, featuring shoot-and-scoot positioning, MLRS salvos, and counter-battery radar.
 
-- **Spec**: [#20 Spec: Counter-Battery v1 MVP](https://github.com/NullCoderException/counter-battery/issues/20) and its sub-issues.
+- **Spec**: [#20 Spec: Counter-Battery v1 MVP](https://github.com/NullCoderException/counter-battery/issues/20) (complete).
+- **Roadmap**: [#58 Post-v1 roadmap](https://github.com/NullCoderException/counter-battery/issues/58) and its sub-issues.
 - **Domain language**: [GLOSSARY.md](./GLOSSARY.md). **Decisions**: [docs/adr/](./docs/adr/).
 - [DESIGN.md](./DESIGN.md) is the original design draft, kept for history and superseded by the above.
 
