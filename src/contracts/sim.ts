@@ -368,6 +368,22 @@ export interface AiDifficultyConfig {
   readonly roleMatchedWeaponSelection: boolean;
   /** Boost Impact Contact confidence when player's intervening turn produced a Fresh Origin Zone elsewhere. */
   readonly crossTurnActivationDeduction: boolean;
+  /**
+   * Scoot prediction (issue #75): for Fresh and Aging Origin Zones, aim at where the source Unit has
+   * probably scooted to since firing instead of inside the zone, and rank those zones by how much of
+   * that estimate one shot covers. Built only from the AI's own `FactionView` and its own clean misses.
+   */
+  readonly scootPrediction: boolean;
+  /**
+   * Scoot prediction's assumed Scoot length, 0..1: 0 expects any distance from the lock-reset ring out
+   * to the full Movement Budget, 1 expects the full Movement Budget every time. Unused without `scootPrediction`.
+   */
+  readonly scootPredictionFarBias: number;
+  /**
+   * With `scootPrediction`, shoot at the opposing Howitzer's Origin Zone ahead of the MLRS's: the
+   * Howitzer has no Reload Cooldown, so destroying it first halves incoming fire. Unused without `scootPrediction`.
+   */
+  readonly howitzerFocus: boolean;
   /** Pre-fire commander beat duration in seconds before masked incoming descent (~0.6-1.0 s). */
   readonly preFireBeatSec: number;
   /** Held-fire status beat duration in seconds on AI Scoot-Only turns (~1.0-1.5 s). */
@@ -385,13 +401,17 @@ export type DiagnoseAiHoldFireFn = (aiView: FactionView) => AiHoldFireReason;
 
 export const DEFAULT_DIFFICULTY_PRESET: DifficultyPreset = 'standard';
 
+/**
+ * Tuned for scooting play in issue #75 (`docs/balance/difficulty-2026-12.md`): Recruit aims and
+ * scoots more loosely, Standard is unchanged, and Veteran predicts where a Unit scooted to.
+ */
 export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficultyConfig>> = {
   recruit: {
     preset: 'recruit',
     label: 'Recruit',
-    windCompensationFactor: 0.6,
-    aimGroundSpreadMeters: 14,
-    mlrsPostFireScootProbability: 0.5,
+    windCompensationFactor: 0.4,
+    aimGroundSpreadMeters: 26,
+    mlrsPostFireScootProbability: 0.3,
     howitzerPostFireScootOnExposedProbability: 0,
     howitzerMinLockLevelToForceScoot: 3,
     avoidPredictableTracks: false,
@@ -400,6 +420,9 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     plausibleTerrainSampling: false,
     roleMatchedWeaponSelection: false,
     crossTurnActivationDeduction: false,
+    scootPrediction: false,
+    scootPredictionFarBias: 0,
+    howitzerFocus: false,
     preFireBeatSec: 0.8,
     heldFireBeatSec: 1.25,
   },
@@ -417,6 +440,9 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     plausibleTerrainSampling: true,
     roleMatchedWeaponSelection: true,
     crossTurnActivationDeduction: true,
+    scootPrediction: false,
+    scootPredictionFarBias: 0,
+    howitzerFocus: false,
     preFireBeatSec: 0.8,
     heldFireBeatSec: 1.25,
   },
@@ -434,6 +460,9 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     plausibleTerrainSampling: true,
     roleMatchedWeaponSelection: true,
     crossTurnActivationDeduction: true,
+    scootPrediction: true,
+    scootPredictionFarBias: 0.5,
+    howitzerFocus: true,
     preFireBeatSec: 0.8,
     heldFireBeatSec: 1.25,
   },

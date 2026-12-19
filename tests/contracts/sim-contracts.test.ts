@@ -141,6 +141,16 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     expect(recruit.aimGroundSpreadMeters).toBeGreaterThan(standard.aimGroundSpreadMeters);
     expect(standard.aimGroundSpreadMeters).toBeGreaterThan(veteran.aimGroundSpreadMeters);
     expect(veteran.maxRememberedEmptyProbes).toBeNull();
+
+    // Issue #75: scooting play separates the presets. Recruit scoots its MLRS less reliably, and
+    // only Veteran predicts where a Unit scooted to (a deduction from its own view, ADR-0001).
+    expect(recruit.mlrsPostFireScootProbability).toBeLessThan(standard.mlrsPostFireScootProbability);
+    expect(recruit.scootPrediction).toBe(false);
+    expect(standard.scootPrediction).toBe(false);
+    expect(veteran.scootPrediction).toBe(true);
+    expect(veteran.howitzerFocus).toBe(true);
+    expect(veteran.scootPredictionFarBias).toBeGreaterThanOrEqual(0);
+    expect(veteran.scootPredictionFarBias).toBeLessThanOrEqual(1);
   });
 
   it('exposes all 11 typed command rejection codes and 3 qualitative enemy hit bands', () => {

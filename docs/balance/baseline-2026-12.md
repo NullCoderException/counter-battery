@@ -2,7 +2,7 @@
 
 Issue: #57 (parent spec #20). Produced with `npm run balance` on 2026-12-18 at commit `546c198` (main) plus the harness branch.
 
-**Status: applied.** On 2026-12-19 Chris picked a target of about 20 rounds, and `candidate-a` became the default in `src/contracts/sim.ts` (see [Applied 2026-12-19](#applied-2026-12-19)). Everything above that section was measured before the change: "baseline" and "current constants" there mean the old defaults, which the harness now reproduces as `--ruleset pre-tuning-2026-12`.
+**Status: applied.** On 2026-12-19 Chris picked a target of about 20 rounds, and `candidate-a` became the default in `src/contracts/sim.ts` (see [Applied 2026-12-19](#applied-2026-12-19)). The difficulty presets were tuned afterwards in [difficulty-2026-12.md](./difficulty-2026-12.md) (issue #75). Everything above that section was measured before the change: "baseline" and "current constants" there mean the old defaults, which the harness now reproduces as `--ruleset pre-tuning-2026-12`.
 
 ## How to reproduce
 

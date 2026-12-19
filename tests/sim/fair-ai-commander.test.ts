@@ -57,9 +57,10 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
       const snapA = JSON.parse(JSON.stringify(base.exportSnapshot())) as MatchSnapshot;
       const stateA = snapA.state as Record<string, unknown>;
       stateA.aiMemory = {
+        // One undated probe (older snapshots) and one dated probe that scoot prediction may use (#75)
         probedEmptySpots: [
           { x: -18, z: -66 },
-          { x: 14, z: -74 },
+          { x: 14, z: -74, turnNumber: 1, clearRadiusMeters: 18 },
         ],
         lastScootDirByUnit: {
           'ai-howitzer': { x: 1, z: 0 },
@@ -118,6 +119,67 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
         (postSnapB.state as Record<string, unknown>).aiMemory,
       );
     }
+  });
+
+  it('records each clean miss with its round and cleared radius, and keeps both through a snapshot (#75)', () => {
+    const engine = createMatch({ seed: 4040, difficulty: 'veteran' });
+    const pView = engine.getFactionView('player');
+    const dz = pView.intel.deploymentZone!;
+    const solved = solveAimForTarget(
+      pView,
+      'player-howitzer',
+      { x: dz.center.x, y: 12, z: dz.center.z },
+      45,
+    );
+    engine.dispatch({
+      type: 'fire',
+      unitId: 'player-howitzer',
+      aim: { azimuthDeg: solved.azimuthDeg, elevationDeg: 45, powerPct: solved.powerPct },
+    });
+    engine.dispatch({ type: 'end_turn' });
+
+    // Park the player Units in a far corner so the AI's shot is a clean miss whatever it aims at.
+    const snap = JSON.parse(JSON.stringify(engine.exportSnapshot())) as MatchSnapshot;
+    const units = (snap.state as Record<string, unknown>).units as Array<{
+      id: string;
+      side: string;
+      x: number;
+      z: number;
+    }>;
+    for (const u of units) {
+      if (u.side === 'player') {
+        u.x = u.id === 'player-howitzer' ? 108 : 100;
+        u.z = 108;
+      }
+    }
+    const restored = restoreMatch(snap);
+    const { timeline } = restored.stepAiTurn();
+    expect(timeline.events.some((e) => e.type === 'ai_held_fire')).toBe(false);
+
+    const after = restored.exportSnapshot();
+    const memory = (after.state as Record<string, unknown>).aiMemory as {
+      probedEmptySpots: Array<{ x: number; z: number; turnNumber?: number; clearRadiusMeters?: number }>;
+    };
+    expect(memory.probedEmptySpots).toHaveLength(1);
+    const probe = memory.probedEmptySpots[0]!;
+    expect(probe.turnNumber).toBe(1);
+    expect([
+      UNIT_PROFILES.howitzer.splashRadiusMeters,
+      UNIT_PROFILES.mlrs.splashRadiusMeters,
+    ]).toContain(probe.clearRadiusMeters);
+
+    // Round trip keeps the new fields; a probe from an older snapshot (no fields) still restores.
+    const roundTrip = restoreMatch(JSON.parse(JSON.stringify(after)) as MatchSnapshot).exportSnapshot();
+    expect((roundTrip.state as Record<string, unknown>).aiMemory).toEqual(memory);
+
+    const legacy = JSON.parse(JSON.stringify(after)) as MatchSnapshot;
+    (legacy.state as Record<string, unknown>).aiMemory = {
+      probedEmptySpots: [{ x: probe.x, z: probe.z }],
+      lastScootDirByUnit: {},
+    };
+    const legacyMemory = (restoreMatch(legacy).exportSnapshot().state as Record<string, unknown>)
+      .aiMemory as typeof memory;
+    expect(legacyMemory.probedEmptySpots).toEqual([{ x: probe.x, z: probe.z }]);
   });
 
   it('diagnoses a held-fire turn with a ready Unit and no Battlefield Intel as no_intel (#74)', () => {

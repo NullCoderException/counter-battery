@@ -16,11 +16,11 @@ const PRESET_ORDER: readonly DifficultyPreset[] = ['recruit', 'standard', 'veter
 
 const PRESET_SUMMARIES: Readonly<Record<DifficultyPreset, string>> = {
   recruit:
-    '~60% wind solve · ±14 m spread · Cautious Scoot discipline · Short probe memory (2 spots)',
+    '~40% wind solve · ±26 m spread · Loose Scoot discipline · Short probe memory (2 spots)',
   standard:
     '~85% wind solve · ±6 m spread · Role-matched Howitzer/MLRS · Reliable Scoot & Activation deduction',
   veteran:
-    '~98% wind solve · ±2.5 m spread · Full probe memory · Unpredictable angled Scoot tracks',
+    '~98% wind solve · ±2.5 m spread · Predicts your Scoot · Hunts your Howitzer first',
 };
 
 function parseOptionalSeed(raw: string): number | string | undefined {

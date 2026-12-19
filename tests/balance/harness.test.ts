@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { COUNTER_BATTERY_CONFIG, UNIT_PROFILES } from '../../src/contracts/sim';
+import {
+  AI_DIFFICULTY_PRESETS,
+  COUNTER_BATTERY_CONFIG,
+  UNIT_PROFILES,
+} from '../../src/contracts/sim';
 import { runMatch, summarize } from '../../scripts/balance/harness';
 import { makeProfile } from '../../scripts/balance/player-bot';
 import {
@@ -35,6 +39,64 @@ describe('balance harness ruleset overrides (issue #57)', () => {
       }),
     ).toThrow(/bogus/);
     expect(UNIT_PROFILES.howitzer.maxHp).toBe(100);
+  });
+
+  it('patches Fair AI on/off knobs and the nullable probe memory, and restores them (issue #75)', () => {
+    const before = JSON.parse(JSON.stringify(AI_DIFFICULTY_PRESETS));
+    const restore = applyRulesetOverrides({
+      aiDifficulty: {
+        standard: { scootPrediction: true, maxRememberedEmptyProbes: null, howitzerFocus: true },
+        veteran: { scootPrediction: false, maxRememberedEmptyProbes: 3 },
+      },
+    });
+    try {
+      expect(AI_DIFFICULTY_PRESETS.standard.scootPrediction).toBe(true);
+      expect(AI_DIFFICULTY_PRESETS.standard.maxRememberedEmptyProbes).toBeNull();
+      expect(AI_DIFFICULTY_PRESETS.veteran.scootPrediction).toBe(false);
+      expect(AI_DIFFICULTY_PRESETS.veteran.maxRememberedEmptyProbes).toBe(3);
+    } finally {
+      restore();
+    }
+    expect(JSON.parse(JSON.stringify(AI_DIFFICULTY_PRESETS))).toEqual(before);
+  });
+
+  it('rejects AI overrides of the wrong kind and leaves defaults intact (issue #75)', () => {
+    const before = JSON.parse(JSON.stringify(AI_DIFFICULTY_PRESETS));
+    expect(() =>
+      applyRulesetOverrides({
+        aiDifficulty: { veteran: { aimGroundSpreadMeters: 1, scootPrediction: 1 as never } },
+      }),
+    ).toThrow(/scootPrediction/);
+    expect(() =>
+      applyRulesetOverrides({
+        aiDifficulty: { veteran: { aimGroundSpreadMeters: null as never } },
+      }),
+    ).toThrow(/aimGroundSpreadMeters/);
+    expect(JSON.parse(JSON.stringify(AI_DIFFICULTY_PRESETS))).toEqual(before);
+  });
+
+  it('keeps difficulty-a equal to the shipped AI presets and reproduces the presets before it (issue #75)', () => {
+    const difficultyA = findRuleset('difficulty-a').overrides.aiDifficulty!;
+    for (const preset of ['recruit', 'veteran'] as const) {
+      for (const [key, value] of Object.entries(difficultyA[preset]!)) {
+        expect(AI_DIFFICULTY_PRESETS[preset][key as keyof (typeof AI_DIFFICULTY_PRESETS)[typeof preset]]).toBe(
+          value,
+        );
+      }
+    }
+    expect(difficultyA.standard).toBeUndefined();
+
+    const restore = applyRulesetOverrides(findRuleset('pre-difficulty-2026-12').overrides);
+    try {
+      expect(AI_DIFFICULTY_PRESETS.recruit.windCompensationFactor).toBe(0.6);
+      expect(AI_DIFFICULTY_PRESETS.recruit.aimGroundSpreadMeters).toBe(14);
+      expect(AI_DIFFICULTY_PRESETS.recruit.mlrsPostFireScootProbability).toBe(0.5);
+      expect(AI_DIFFICULTY_PRESETS.veteran.scootPrediction).toBe(false);
+      expect(AI_DIFFICULTY_PRESETS.veteran.howitzerFocus).toBe(false);
+    } finally {
+      restore();
+    }
+    expect(AI_DIFFICULTY_PRESETS.veteran.scootPrediction).toBe(true);
   });
 
   it('ships a baseline ruleset with no overrides', () => {
@@ -94,4 +156,34 @@ describe('balance harness match runner (issue #57)', () => {
       summary.aiHeldNoIntelRate + summary.aiHeldOutOfReachRate + summary.aiHeldGuardrailRate,
     ).toBeCloseTo(summary.aiHeldNoShotRate);
   });
+});
+
+describe('Veteran scoot prediction against a scooting player (issue #75)', () => {
+  it('lands more Fire Actions on an always-scooting player than the same AI without it', () => {
+    const play = () => {
+      const records = Array.from({ length: 8 }, (_, i) =>
+        runMatch({
+          seed: i + 1,
+          difficulty: 'veteran',
+          profile: makeProfile('always', true),
+          maxRounds: 40,
+        }),
+      );
+      return summarize('veteran', 'always-scoot+wind', records);
+    };
+
+    const withPrediction = play();
+    const restore = applyRulesetOverrides({
+      aiDifficulty: { veteran: { scootPrediction: false, howitzerFocus: false } },
+    });
+    let withoutPrediction;
+    try {
+      withoutPrediction = play();
+    } finally {
+      restore();
+    }
+
+    expect(withPrediction.aiContactRate).toBeGreaterThan(withoutPrediction.aiContactRate);
+    expect(withPrediction.aiDamagePerTurn).toBeGreaterThan(withoutPrediction.aiDamagePerTurn);
+  }, 30_000);
 });
