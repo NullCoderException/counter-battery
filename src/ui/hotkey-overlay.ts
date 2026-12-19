@@ -1,4 +1,5 @@
 import type { HudHandlers, HudState } from '../contracts/client';
+import { UNIT_PROFILES } from '../contracts/sim';
 
 export interface HotkeyOverlayView {
   readonly triggerBtnEl: HTMLButtonElement;
@@ -152,7 +153,7 @@ export function createHotkeyOverlay(handlers: HudHandlers): HotkeyOverlayView {
 
   const calloutTitle = document.createElement('div');
   calloutTitle.className = 'cb-hotkey-callout__title';
-  calloutTitle.textContent = 'Counter-Battery Cyan Ring (15 m Howitzer / 24 m MLRS)';
+  calloutTitle.textContent = `Counter-Battery Cyan Ring (${UNIT_PROFILES.howitzer.scootClearanceDistanceMeters} m Howitzer / ${UNIT_PROFILES.mlrs.scootClearanceDistanceMeters} m MLRS)`;
 
   const calloutBody = document.createElement('p');
   calloutBody.className = 'cb-hotkey-callout__body';

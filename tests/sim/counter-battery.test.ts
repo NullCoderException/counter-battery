@@ -153,7 +153,9 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
     // Shooter sees ONLY their own true firing coordinate and scoot-clearance radius
     const shooterView = oobShot.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
     expect(shooterView.lastFiredPosition).toEqual({ x: -108, z: -108 });
-    expect(shooterView.scootClearanceRadiusMeters).toBe(15);
+    expect(shooterView.scootClearanceRadiusMeters).toBe(
+      UNIT_PROFILES.howitzer.scootClearanceDistanceMeters,
+    );
     expect(shooterView.lockResetCleared).toBe(false);
     expect(shooterView.counterBatteryLockLevel).toBe(1);
 
@@ -232,6 +234,9 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
       engine = restoreMatch(postSnap);
     };
 
+    const howRing = UNIT_PROFILES.howitzer.scootClearanceDistanceMeters;
+    const mlrsRing = UNIT_PROFILES.mlrs.scootClearanceDistanceMeters;
+
     // --- HOWITZER LOCK PROGRESSION (36m -> 23.4m -> 14.4m) ---
     // Turn 1: Shot 1 from (0, -80) -> L1 (36m)
     expect(
@@ -251,11 +256,12 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
     advanceToNextPlayerTurn();
     advanceToNextPlayerTurn();
 
-    // Move only 10m (< 15m clearance threshold) -> still Exposed, next shot escalates to L2 (23.4m)
+    // Move only 3m short of the Howitzer clearance ring -> still Exposed, next shot escalates to L2 (23.4m)
+    const howShortX = howRing - 3;
     const shortMove = engine.dispatch({
       type: 'move',
       unitId: 'player-howitzer',
-      destination: { x: 10, z: -80 },
+      destination: { x: howShortX, z: -80 },
     });
     expect(shortMove.ok).toBe(true);
     if (!shortMove.ok) return;
@@ -289,12 +295,12 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
     expect(oz.radiusMeters).toBeCloseTo(36 * 0.4, 5);
     expect(engine.getFactionView('player').friendlyUnits.find((u) => u.id === 'player-howitzer')!.counterBatteryLockLevel).toBe(3);
 
-    // Next turn: Scoot >= 15m (e.g., 16m East to x=26) -> lockResetCleared flips true -> firing resets spatially to L1!
+    // Next turn: Scoot past the clearance ring (ring + 1 m East) -> lockResetCleared flips true -> firing resets spatially to L1!
     advanceToNextPlayerTurn();
     const clearMove = engine.dispatch({
       type: 'move',
       unitId: 'player-howitzer',
-      destination: { x: 26, z: -80 },
+      destination: { x: howShortX + howRing + 1, z: -80 },
     });
     expect(clearMove.ok).toBe(true);
     if (!clearMove.ok) return;
@@ -311,7 +317,7 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
     expect(oz.lockLevel).toBe(1);
     expect(oz.radiusMeters).toBeCloseTo(36, 5);
 
-    // --- MLRS LOCK PROGRESSION (15m -> 9.75m -> 6m floor) & 24m SPATIAL RESET ---
+    // --- MLRS LOCK PROGRESSION (15m -> 9.75m -> 6m floor) & CLEARANCE-RING SPATIAL RESET ---
     advanceToNextPlayerTurn();
     expect(
       engine.dispatch({
@@ -338,14 +344,15 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
     expect(mlrsOz.lockLevel).toBe(2);
     expect(mlrsOz.radiusMeters).toBeCloseTo(15 * 0.65, 5);
 
-    // Pass cooldown turn, move 18m (< 24m clearance) -> still fails reset -> L3 hits 6m minimum floor!
+    // Pass cooldown turn, move 4m short of the MLRS clearance ring -> still fails reset -> L3 hits 6m minimum floor!
     advanceToNextPlayerTurn();
     advanceToNextPlayerTurn();
+    const mlrsShortX = 50 + mlrsRing - 4;
     expect(
       engine.dispatch({
         type: 'move',
         unitId: 'player-mlrs',
-        destination: { x: 68, z: -70 },
+        destination: { x: mlrsShortX, z: -70 },
       }).ok,
     ).toBe(true);
     expect(
@@ -359,13 +366,13 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
     expect(mlrsOz.lockLevel).toBe(3);
     expect(mlrsOz.radiusMeters).toBeCloseTo(COUNTER_BATTERY_CONFIG.originZoneMinRadiusMeters, 5);
 
-    // Pass cooldown turn, scoot >= 24m West -> resets to L1 (15m)
+    // Pass cooldown turn, scoot past the clearance ring West (ring + 1 m) -> resets to L1 (15m)
     advanceToNextPlayerTurn();
     advanceToNextPlayerTurn();
     const mlrsClearMove = engine.dispatch({
       type: 'move',
       unitId: 'player-mlrs',
-      destination: { x: 42, z: -70 },
+      destination: { x: mlrsShortX - (mlrsRing + 1), z: -70 },
     });
     expect(mlrsClearMove.ok).toBe(true);
     if (!mlrsClearMove.ok) return;

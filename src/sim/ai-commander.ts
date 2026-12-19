@@ -348,7 +348,7 @@ export function isImpactContactDeducedStationary(
  * (2) Fresh Lock L2-3 and tight Fresh MLRS Origin Zones
  * (3) Fresh wide Howitzer Origin Zones
  * (4) Aging intel (Contacts + Origin Zones)
- * (5) Turn 1 Deployment Zone and Stale Origin Zones (expanded by +30m Howitzer / +48m MLRS when only Stale exists)
+ * (5) Turn 1 Deployment Zone and Stale Origin Zones (expanded by the source Unit's Movement Budget, +18m Howitzer / +28m MLRS, when only Stale exists)
  */
 function buildPrioritizedTargetRegions(view: FactionView): TargetRegion[] {
   const preset = AI_DIFFICULTY_PRESETS[view.difficulty];
@@ -412,7 +412,7 @@ function buildPrioritizedTargetRegions(view: FactionView): TargetRegion[] {
         priorityScore: baseScore,
       });
     } else {
-      // Stale (3+ turns): expand search disk by up to +30m Howitzer / +48m MLRS when only Stale intel exists
+      // Stale (3+ turns): expand search disk by up to one Movement Budget (+18m Howitzer / +28m MLRS) when only Stale intel exists
       const scootExpansion = !hasFreshOrAgingIntel
         ? UNIT_PROFILES[oz.unitClass].movementBudgetMeters
         : 0;
@@ -700,7 +700,7 @@ function findPreFireScootAndAim(
  * Selects a disciplined Scoot destination strictly from `aiView` and own firing/scoot history (ADR-0002).
  *
  * Used for:
- * - Post-fire Scoot to clear spatial `>= 50%` Counter-Battery Lock (`15 m` Howitzer / `24 m` MLRS)
+ * - Post-fire Scoot to clear spatial `>= 50%` Counter-Battery Lock (`9 m` Howitzer / `14 m` MLRS)
  * - Solo-MLRS Reload Cooldown repositioning
  * - Held-fire defensive repositioning when exposed
  */
@@ -768,7 +768,7 @@ export function chooseAiScootDestination(
 
       let score = 0;
 
-      // Primary objective: clear spatial >= 50% Lock Reset ring (15m Howitzer / 24m MLRS)
+      // Primary objective: clear spatial >= 50% Lock Reset ring (9m Howitzer / 14m MLRS)
       if (distFromAnchor >= clearanceDist) {
         score += 110 + Math.min(18, (distFromAnchor - clearanceDist) * 1.1);
       } else {

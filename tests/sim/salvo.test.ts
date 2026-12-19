@@ -152,7 +152,7 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
     expect(Math.max(...resA.view.terrain.heights)).toBeGreaterThan(0.1);
   });
 
-  it('resolves direct (28 dmg) and Splash (20->4 dmg over 2.5-10 m) damage and mid-Salvo Unit destruction chronologically while remaining rockets continue carving Craters', () => {
+  it(`resolves direct (${UNIT_PROFILES.mlrs.directHitDamage} dmg) and Splash (${UNIT_PROFILES.mlrs.splashMaxDamage}->${UNIT_PROFILES.mlrs.splashMinDamage} dmg over ${UNIT_PROFILES.mlrs.directHitRadiusMeters}-${UNIT_PROFILES.mlrs.splashRadiusMeters} m) damage and mid-Salvo Unit destruction chronologically while remaining rockets continue carving Craters`, () => {
     // Place fragile enemy MLRS (10 HP) right at the target point (0, 50) so an early rocket destroys it mid-Salvo,
     // and keep a friendly Howitzer close enough to observe exact friendlyDamage per rocket against the MLRS curve.
     const engine = createZeroWindFixture(
@@ -202,7 +202,8 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
     expect(res.view.matchOutcome?.result).toBe('victory');
     expect(res.view.matchOutcome?.stats.cratersCarved).toBe(6);
 
-    // Verify exact MLRS direct (28) / Splash (20->4 over 2.5..10 m) curve on friendly Howitzer across all 6 impacts
+    // Verify exact MLRS direct / Splash (max -> min over direct-hit radius .. Splash radius) curve on friendly Howitzer across all 6 impacts
+    const mlrsProfile = UNIT_PROFILES.mlrs;
     let runningHp = 100;
     const howitzerStart = { x: 7, z: 50 };
     for (const imp of impacts) {
@@ -210,28 +211,28 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
       const horizDist = Math.hypot(imp.position.x - howitzerStart.x, imp.position.z - howitzerStart.z);
       if (report) {
         if (report.directHit) {
-          expect(report.damage).toBe(28);
+          expect(report.damage).toBe(mlrsProfile.directHitDamage);
         } else {
-          expect(report.damage).toBeGreaterThanOrEqual(4);
-          expect(report.damage).toBeLessThanOrEqual(20);
+          expect(report.damage).toBeGreaterThanOrEqual(mlrsProfile.splashMinDamage);
+          expect(report.damage).toBeLessThanOrEqual(mlrsProfile.splashMaxDamage);
         }
         runningHp = Math.max(0, runningHp - report.damage);
         expect(report.remainingHp).toBe(runningHp);
       } else {
-        // Outside 10 m splash radius
-        expect(horizDist).toBeGreaterThan(9.5);
+        // Outside the MLRS Splash radius
+        expect(horizDist).toBeGreaterThan(mlrsProfile.splashRadiusMeters - 0.5);
       }
     }
     expect(res.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!.hp).toBe(runningHp);
   });
 
-  it('applies the exact MLRS damage curve per rocket: 28 direct, round(20 -> 4) linear Splash across 2.5..10 m', () => {
+  it('applies the exact MLRS damage curve per rocket: 28 direct, round(24 -> 6) linear Splash across 2.5..13 m', () => {
     const mlrs = UNIT_PROFILES.mlrs;
     expect(mlrs.directHitDamage).toBe(28);
-    expect(mlrs.splashMaxDamage).toBe(20);
-    expect(mlrs.splashMinDamage).toBe(4);
+    expect(mlrs.splashMaxDamage).toBe(24);
+    expect(mlrs.splashMinDamage).toBe(6);
     expect(mlrs.directHitRadiusMeters).toBe(2.5);
-    expect(mlrs.splashRadiusMeters).toBe(10);
+    expect(mlrs.splashRadiusMeters).toBe(13);
 
     // Friendly Howitzer (the viewer gets exact HP deltas) sits 2 m off the 100 m aim point, so the
     // seeded Salvo mixes direct hits and Splash. Seed 12 yields both kinds deterministically.
@@ -266,7 +267,7 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
       const impact = impacts[i]!;
       const report = impact.friendlyDamage.find((d) => d.unitId === 'player-howitzer');
       if (report?.directHit) {
-        expect(report.damage).toBe(28);
+        expect(report.damage).toBe(mlrs.directHitDamage);
         directHits += 1;
         continue;
       }
@@ -281,13 +282,16 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
         impact.position.y - observerGroundY,
         impact.position.z - observer.z,
       );
-      if (dist > 10) {
+      if (dist > mlrs.splashRadiusMeters) {
         expect(report).toBeUndefined();
         continue;
       }
-      expect(dist).toBeGreaterThan(2.5);
-      const t = (dist - 2.5) / (10 - 2.5);
-      expect(report?.damage).toBe(Math.round(20 + t * (4 - 20)));
+      expect(dist).toBeGreaterThan(mlrs.directHitRadiusMeters);
+      const t =
+        (dist - mlrs.directHitRadiusMeters) / (mlrs.splashRadiusMeters - mlrs.directHitRadiusMeters);
+      expect(report?.damage).toBe(
+        Math.round(mlrs.splashMaxDamage + t * (mlrs.splashMinDamage - mlrs.splashMaxDamage)),
+      );
       expect(report?.directHit).toBe(false);
       exactSplashChecks += 1;
     }
@@ -359,12 +363,14 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
       expect(t1Fire.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!.reloadCooldownTurns).toBe(1);
       expect(t1Fire.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!.reloadCooldownTurns).toBe(0);
 
-      // Post-fire Scoot 36m East clears counter-battery Origin Zone while on Reload Cooldown
+      // Post-fire Scoot East past the lock-reset ring (within the Movement Budget) while on Reload Cooldown
+      const scootDist = UNIT_PROFILES.mlrs.scootClearanceDistanceMeters + 4;
+      expect(scootDist).toBeLessThan(UNIT_PROFILES.mlrs.movementBudgetMeters);
       const mlrsBeforeScoot = t1Fire.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!;
       const t1Scoot = engine.dispatch({
         type: 'move',
         unitId: 'player-mlrs',
-        destination: { x: mlrsBeforeScoot.position.x + 36, z: mlrsBeforeScoot.position.z },
+        destination: { x: mlrsBeforeScoot.position.x + scootDist, z: mlrsBeforeScoot.position.z },
       });
       expect(t1Scoot.ok).toBe(true);
 

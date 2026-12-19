@@ -71,21 +71,57 @@ export interface NamedRuleset {
 }
 
 /**
- * Candidate constant sets proposed in the balance report. These are NOT applied to the
- * shipped defaults; they exist so the report's before/after numbers are reproducible with
- * `npm run balance -- --ruleset <name>`.
+ * Unit profile constants as they stood before the 2026-12 tuning (issue #57). The owner picked
+ * `candidate-a` on 2026-12-19 and it became the shipped default, so rulesets that the balance
+ * report measured against the old constants spell these out explicitly to stay reproducible.
+ */
+const PRE_TUNING_2026_12_UNIT_PROFILES = {
+  howitzer: {
+    movementBudgetMeters: 30,
+    scootClearanceDistanceMeters: 15,
+    splashRadiusMeters: 14,
+    splashMaxDamage: 40,
+    splashMinDamage: 5,
+  },
+  mlrs: {
+    movementBudgetMeters: 48,
+    scootClearanceDistanceMeters: 24,
+    splashRadiusMeters: 10,
+    splashMaxDamage: 20,
+    splashMinDamage: 4,
+  },
+} as const satisfies RulesetOverrides['unitProfiles'];
+
+/**
+ * Named constant sets from the balance report (`docs/balance/baseline-2026-12.md`), so its
+ * before/after numbers are reproducible with `npm run balance -- --ruleset <name>`. Every set
+ * except `baseline` uses absolute values, so it means the same thing whatever the defaults are.
+ *
+ * Caveat: the wreck contact-clearing radius is cached from the Howitzer Splash radius at module
+ * load (see above), so `pre-tuning-2026-12` and the rulesets built on it run with the current
+ * 18 m value there rather than the old 14 m.
  */
 export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'baseline',
-    description: 'Current defaults from src/contracts/sim.ts (no overrides).',
+    description:
+      'Current defaults from src/contracts/sim.ts (no overrides). Since 2026-12-19 these are the candidate-a constants.',
     overrides: {},
+  },
+  {
+    name: 'pre-tuning-2026-12',
+    description:
+      'Defaults before the 2026-12 tuning (the report\'s baseline): Movement Budgets 30/48 m (clearance 15/24 m), Howitzer Splash 14 m 40/5 dmg, MLRS Splash 10 m 20/4 dmg.',
+    overrides: {
+      unitProfiles: PRE_TUNING_2026_12_UNIT_PROFILES,
+    },
   },
   {
     name: 'tight-radar',
     description:
-      'Radar only (negative result): Origin Zone base radii 36/15 -> 22/10 m, lock multipliers 1/0.65/0.4 -> 1/0.55/0.3, min radius 6 -> 4 m.',
+      'Radar only on the pre-tuning-2026-12 constants (negative result): Origin Zone base radii 36/15 -> 22/10 m, lock multipliers 1/0.65/0.4 -> 1/0.55/0.3, min radius 6 -> 4 m.',
     overrides: {
+      unitProfiles: PRE_TUNING_2026_12_UNIT_PROFILES,
       counterBattery: {
         originZoneBaseRadiusMeters: { howitzer: 22, mlrs: 10 },
         lockLevelRadiusMultiplier: { 1: 1, 2: 0.55, 3: 0.3 },
@@ -96,18 +132,26 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'movement-only',
     description:
-      'Shorter scoots only: Movement Budgets Howitzer 30 -> 20 m, MLRS 48 -> 32 m; clearance rings stay at 50% (10/16 m).',
+      'Shorter scoots only, on the pre-tuning-2026-12 constants: Movement Budgets Howitzer 30 -> 20 m, MLRS 48 -> 32 m; clearance rings stay at 50% (10/16 m); pre-tuning Splash.',
     overrides: {
       unitProfiles: {
-        howitzer: { movementBudgetMeters: 20, scootClearanceDistanceMeters: 10 },
-        mlrs: { movementBudgetMeters: 32, scootClearanceDistanceMeters: 16 },
+        howitzer: {
+          ...PRE_TUNING_2026_12_UNIT_PROFILES.howitzer,
+          movementBudgetMeters: 20,
+          scootClearanceDistanceMeters: 10,
+        },
+        mlrs: {
+          ...PRE_TUNING_2026_12_UNIT_PROFILES.mlrs,
+          movementBudgetMeters: 32,
+          scootClearanceDistanceMeters: 16,
+        },
       },
     },
   },
   {
     name: 'candidate-a',
     description:
-      'Target ~20 rounds: Movement Budgets 30/48 -> 18/28 m (clearance 9/14 m) and wider, harder Splash (Howitzer 14 -> 18 m, 40/5 -> 50/8 dmg; MLRS 10 -> 13 m, 20/4 -> 24/6 dmg).',
+      'Target ~20 rounds (applied as the default on 2026-12-19, so now the same as baseline): Movement Budgets 30/48 -> 18/28 m (clearance 9/14 m) and wider, harder Splash (Howitzer 14 -> 18 m, 40/5 -> 50/8 dmg; MLRS 10 -> 13 m, 20/4 -> 24/6 dmg).',
     overrides: {
       unitProfiles: {
         howitzer: {

@@ -60,7 +60,7 @@ function createScootFixture(options: {
 }
 
 describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes, and Pinned state (#37)', () => {
-  it('computes deterministic <1 ms Dijkstra ScootField and O(path-length) hover paths matching Howitzer (30 m) and MLRS (48 m) Movement Budgets', () => {
+  it(`computes deterministic <1 ms Dijkstra ScootField and O(path-length) hover paths matching Howitzer (${UNIT_PROFILES.howitzer.movementBudgetMeters} m) and MLRS (${UNIT_PROFILES.mlrs.movementBudgetMeters} m) Movement Budgets`, () => {
     const engine = createScootFixture({
       units: [
         { id: 'player-howitzer', side: 'player', unitClass: 'howitzer', x: -30, z: -50 },
@@ -77,7 +77,9 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(howField.unitId).toBe('player-howitzer');
     expect(howField.gridCells).toBe(BATTLEFIELD_CONFIG.gridCells);
     expect(howField.cellSizeMeters).toBe(BATTLEFIELD_CONFIG.cellSizeMeters);
-    expect(howField.remainingBudgetMeters).toBe(30);
+    const howBudget = UNIT_PROFILES.howitzer.movementBudgetMeters;
+    const mlrsBudget = UNIT_PROFILES.mlrs.movementBudgetMeters;
+    expect(howField.remainingBudgetMeters).toBe(howBudget);
     expect(howField.isPinned).toBe(false);
     expect(howField.costGrid.length).toBe(128 * 128);
     expect(howField.roughMask.length).toBe(128 * 128);
@@ -88,23 +90,30 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
       expect(poly[0]).toEqual(poly[poly.length - 1]);
     }
 
-    // Exact straight-line 20 m East move on flat terrain
-    const sample20 = sampleScootPath(howField, { x: -10, z: -50 });
-    expect(sample20.valid).toBe(true);
-    expect(sample20.costMeters).toBeCloseTo(20, 2);
-    expect(sample20.remainingBudgetMeters).toBeCloseTo(10, 2);
-    expect(sample20.waypoints.length).toBeGreaterThanOrEqual(2);
-    expect(sample20.waypoints[0]).toEqual({ x: -30, y: 0, z: -50 });
-    expect(sample20.waypoints[sample20.waypoints.length - 1]).toEqual({ x: -10, y: 0, z: -50 });
+    // Exact straight-line East move on flat terrain, 6 m short of the Howitzer budget
+    const howDist = howBudget - 6;
+    const sampleHow = sampleScootPath(howField, { x: -30 + howDist, z: -50 });
+    expect(sampleHow.valid).toBe(true);
+    expect(sampleHow.costMeters).toBeCloseTo(howDist, 2);
+    expect(sampleHow.remainingBudgetMeters).toBeCloseTo(6, 2);
+    expect(sampleHow.waypoints.length).toBeGreaterThanOrEqual(2);
+    expect(sampleHow.waypoints[0]).toEqual({ x: -30, y: 0, z: -50 });
+    expect(sampleHow.waypoints[sampleHow.waypoints.length - 1]).toEqual({
+      x: -30 + howDist,
+      y: 0,
+      z: -50,
+    });
 
-    // Beyond 30 m budget for Howitzer is invalid in sampleScootPath, but within 48 m for MLRS
-    const howOver = sampleScootPath(howField, { x: 6, z: -50 });
+    // Beyond the Howitzer budget is invalid in sampleScootPath, but a longer move is within the MLRS budget
+    const howOver = sampleScootPath(howField, { x: -30 + howBudget + 2, z: -50 });
     expect(howOver.valid).toBe(false);
 
-    const mlrs40 = sampleScootPath(mlrsField, { x: 70, z: -50 });
-    expect(mlrs40.valid).toBe(true);
-    expect(mlrs40.costMeters).toBeCloseTo(40, 2);
-    expect(mlrs40.remainingBudgetMeters).toBeCloseTo(8, 2);
+    const mlrsDist = mlrsBudget - 4;
+    expect(mlrsDist).toBeGreaterThan(howBudget);
+    const mlrsSample = sampleScootPath(mlrsField, { x: 30 + mlrsDist, z: -50 });
+    expect(mlrsSample.valid).toBe(true);
+    expect(mlrsSample.costMeters).toBeCloseTo(mlrsDist, 2);
+    expect(mlrsSample.remainingBudgetMeters).toBeCloseTo(4, 2);
 
     // Determinism across repeated calls
     const howField2 = computeScootField(view, 'player-howitzer');
@@ -147,8 +156,8 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
 
     const roughEngine = createScootFixture({
       units: [
-        { id: 'player-howitzer', side: 'player', unitClass: 'howitzer', x: -29, z: -49 },
-        { id: 'player-mlrs', side: 'player', unitClass: 'mlrs', x: 40, z: -50 },
+        { id: 'player-howitzer', side: 'player', unitClass: 'howitzer', x: 40, z: -50 },
+        { id: 'player-mlrs', side: 'player', unitClass: 'mlrs', x: -29, z: -49 },
         { id: 'ai-howitzer', side: 'ai', unitClass: 'howitzer', x: 30, z: 70 },
         { id: 'ai-mlrs', side: 'ai', unitClass: 'mlrs', x: -30, z: 70 },
       ],
@@ -158,15 +167,16 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
 
     const flatEngine = createScootFixture({
       units: [
-        { id: 'player-howitzer', side: 'player', unitClass: 'howitzer', x: -29, z: -49 },
-        { id: 'player-mlrs', side: 'player', unitClass: 'mlrs', x: 40, z: -50 },
+        { id: 'player-howitzer', side: 'player', unitClass: 'howitzer', x: 40, z: -50 },
+        { id: 'player-mlrs', side: 'player', unitClass: 'mlrs', x: -29, z: -49 },
         { id: 'ai-howitzer', side: 'ai', unitClass: 'howitzer', x: 30, z: 70 },
         { id: 'ai-mlrs', side: 'ai', unitClass: 'mlrs', x: -30, z: 70 },
       ],
     });
 
-    const roughField = computeScootField(roughEngine.getFactionView('player'), 'player-howitzer');
-    const flatField = computeScootField(flatEngine.getFactionView('player'), 'player-howitzer');
+    // The MLRS is the mover here: its Movement Budget covers the ~1.75x rough-ground crossing below.
+    const roughField = computeScootField(roughEngine.getFactionView('player'), 'player-mlrs');
+    const flatField = computeScootField(flatEngine.getFactionView('player'), 'player-mlrs');
 
     // Cell inside depressed rough terrace (wx = -15, wz = -49 -> ix = 56, iz = 39) is flagged rough
     const roughIx = Math.floor((-15 + 128) / 2);
@@ -183,6 +193,7 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     // Crossing ~8 m of rough ground adds ~0.75 * 8 = ~6 m extra cost
     expect(roughSample.costMeters).toBeGreaterThan(21);
     expect(roughSample.costMeters).toBeLessThan(26);
+    expect(roughSample.costMeters).toBeLessThanOrEqual(UNIT_PROFILES.mlrs.movementBudgetMeters);
 
     // Also verify a real carved Howitzer crater marks roughMask cells and remains traversable (< 28° single crater)
     const craterMatch = createMatch({ seed: 37, flatTerrain: true });
@@ -221,9 +232,10 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
 
     const engine = createScootFixture({
       units: [
-        { id: 'player-howitzer', side: 'player', unitClass: 'howitzer', x: -29, z: -49 },
-        // Place friendly MLRS directly East-South-East at (-29, -39) (10 m away) to test living Unit collision
-        { id: 'player-mlrs', side: 'player', unitClass: 'mlrs', x: -29, z: -39 },
+        // The MLRS is the mover here: its Movement Budget covers the detours below.
+        { id: 'player-mlrs', side: 'player', unitClass: 'mlrs', x: -29, z: -49 },
+        // Place friendly Howitzer directly South at (-29, -39) (10 m away) to test living Unit collision
+        { id: 'player-howitzer', side: 'player', unitClass: 'howitzer', x: -29, z: -39 },
         // Place Destroyed enemy wreck at (-39, -49) (10 m West) to test wreck collision
         { id: 'ai-mlrs', side: 'ai', unitClass: 'mlrs', x: -39, z: -49, hp: 0 },
         { id: 'ai-howitzer', side: 'ai', unitClass: 'howitzer', x: 50, z: 70 },
@@ -233,7 +245,7 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     });
 
     const view = engine.getFactionView('player');
-    const field = computeScootField(view, 'player-howitzer');
+    const field = computeScootField(view, 'player-mlrs');
 
     expect(field.isPinned).toBe(false);
     expect(field.steepEdges.length).toBeGreaterThan(0);
@@ -247,9 +259,9 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     const behindWall = sampleScootPath(field, { x: -11, z: -49 });
     expect(behindWall.valid).toBe(true);
     expect(behindWall.costMeters).toBeGreaterThan(20);
-    expect(behindWall.costMeters).toBeLessThanOrEqual(30);
+    expect(behindWall.costMeters).toBeLessThanOrEqual(UNIT_PROFILES.mlrs.movementBudgetMeters);
 
-    // Destination overlapping living friendly MLRS (within 5 m center-to-center = 2 * 2.5 m) is blocked
+    // Destination overlapping living friendly Howitzer (within 5 m center-to-center = 2 * 2.5 m) is blocked
     expect(sampleScootPath(field, { x: -29, z: -39 }).valid).toBe(false);
     expect(sampleScootPath(field, { x: -29, z: -42 }).valid).toBe(false); // 3 m < 5 m
 
@@ -340,7 +352,15 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(oob.ok).toBe(false);
     if (!oob.ok) expect(oob.code).toBe('out_of_bounds');
 
-    // 2. Insufficient budget rejection (flat reachable ground 40 m away > 30 m budget)
+    const howBudget = UNIT_PROFILES.howitzer.movementBudgetMeters;
+    const lockResetRing = UNIT_PROFILES.howitzer.scootClearanceDistanceMeters;
+    const move1Dist = 6;
+    const move2Dist = lockResetRing + 1;
+    const move3Dist = howBudget - move1Dist - move2Dist;
+    expect(move3Dist).toBeGreaterThan(0);
+
+    // 2. Insufficient budget rejection (flat reachable ground 40 m away > Howitzer budget)
+    expect(40).toBeGreaterThan(howBudget);
     const overBudget = engine.dispatch({
       type: 'move',
       unitId: 'player-howitzer',
@@ -353,11 +373,12 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     // Move MLRS pre-fire? No, keep Howitzer unactivated; first check that rejected moves did NOT lock Activation
     expect(engine.getFactionView('player').activatedUnitId).toBeNull();
 
-    // 4. Pre-fire Move 1: 10 m East (-30 -> -20) -> locks Activation, leaves 20 m budget
+    // 4. Pre-fire Move 1: 6 m East (-30 -> -24) -> locks Activation, leaves the rest of the budget
+    const firedX = -30 + move1Dist;
     const move1 = engine.dispatch({
       type: 'move',
       unitId: 'player-howitzer',
-      destination: { x: -20, z: -50 },
+      destination: { x: firedX, z: -50 },
     });
     expect(move1.ok).toBe(true);
     if (!move1.ok) return;
@@ -367,11 +388,11 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     );
     expect(moveEvt1).toBeDefined();
     expect(moveEvt1!.unitId).toBe('player-howitzer');
-    expect(moveEvt1!.costMeters).toBeCloseTo(10, 2);
-    expect(moveEvt1!.remainingBudgetMeters).toBeCloseTo(20, 2);
+    expect(moveEvt1!.costMeters).toBeCloseTo(move1Dist, 2);
+    expect(moveEvt1!.remainingBudgetMeters).toBeCloseTo(howBudget - move1Dist, 2);
     expect(moveEvt1!.durationSec).toBeGreaterThan(0);
     expect(moveEvt1!.waypoints[0]).toEqual({ x: -30, y: 0, z: -50 });
-    expect(moveEvt1!.waypoints[moveEvt1!.waypoints.length - 1]).toEqual({ x: -20, y: 0, z: -50 });
+    expect(moveEvt1!.waypoints[moveEvt1!.waypoints.length - 1]).toEqual({ x: firedX, y: 0, z: -50 });
     expect(move1.view.activatedUnitId).toBe('player-howitzer');
 
     // Sibling MLRS is now activation_locked
@@ -383,7 +404,7 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(siblingMove.ok).toBe(false);
     if (!siblingMove.ok) expect(siblingMove.code).toBe('activation_locked');
 
-    // 5. Fire mid-turn from (-20, -50) -> preserves remaining 20 m Movement Budget
+    // 5. Fire mid-turn from (-24, -50) -> preserves the remaining Movement Budget
     const fired = engine.dispatch({
       type: 'fire',
       unitId: 'player-howitzer',
@@ -392,30 +413,32 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(fired.ok).toBe(true);
     if (!fired.ok) return;
     const postFireHow = fired.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
-    expect(postFireHow.remainingBudgetMeters).toBeCloseTo(20, 2);
-    expect(postFireHow.lastFiredPosition).toEqual({ x: -20, z: -50 });
+    expect(postFireHow.remainingBudgetMeters).toBeCloseTo(howBudget - move1Dist, 2);
+    expect(postFireHow.lastFiredPosition).toEqual({ x: firedX, z: -50 });
     expect(postFireHow.lockResetCleared).toBe(false);
 
-    // 6. Post-fire Move 2: 16 m East (-20 -> -4) -> spends 16 m, clears 15 m Lock Reset ring!
+    // 6. Post-fire Move 2: 1 m past the Lock Reset ring East -> clears the Lock Reset ring!
+    const move2X = firedX + move2Dist;
     const move2 = engine.dispatch({
       type: 'move',
       unitId: 'player-howitzer',
-      destination: { x: -4, z: -50 },
+      destination: { x: move2X, z: -50 },
     });
     expect(move2.ok).toBe(true);
     if (!move2.ok) return;
     const moveEvt2 = move2.timeline.events.find(
       (e): e is UnitMovedEvent => e.type === 'unit_moved',
     )!;
-    expect(moveEvt2.costMeters).toBeCloseTo(16, 2);
-    expect(moveEvt2.remainingBudgetMeters).toBeCloseTo(4, 2);
+    expect(moveEvt2.costMeters).toBeCloseTo(move2Dist, 2);
+    expect(moveEvt2.remainingBudgetMeters).toBeCloseTo(move3Dist, 2);
     expect(moveEvt2.lockResetCleared).toBe(true);
 
-    // 7. Post-fire Move 3: spend exact remaining 4 m (-4 -> 0) -> 0 m left, NOT Pinned!
+    // 7. Post-fire Move 3: spend the exact remaining budget -> 0 m left, NOT Pinned!
+    const finalX = move2X + move3Dist;
     const move3 = engine.dispatch({
       type: 'move',
       unitId: 'player-howitzer',
-      destination: { x: 0, z: -50 },
+      destination: { x: finalX, z: -50 },
     });
     expect(move3.ok).toBe(true);
     if (!move3.ok) return;
@@ -427,17 +450,17 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     const overAfterDeplete = engine.dispatch({
       type: 'move',
       unitId: 'player-howitzer',
-      destination: { x: 2, z: -50 },
+      destination: { x: finalX + 2, z: -50 },
     });
     expect(overAfterDeplete.ok).toBe(false);
     if (!overAfterDeplete.ok) expect(overAfterDeplete.code).toBe('insufficient_budget');
 
-    // 8. End Turn + AI Turn -> next turn resets Movement Budget to exact 30 m (zero carryover!)
+    // 8. End Turn + AI Turn -> next turn resets Movement Budget to the exact full budget (zero carryover!)
     expect(engine.dispatch({ type: 'end_turn' }).ok).toBe(true);
     const nextTurnView = engine.stepAiTurn().view;
     const turn2How = nextTurnView.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
-    expect(turn2How.remainingBudgetMeters).toBe(30);
-    expect(turn2How.position.x).toBeCloseTo(0, 4);
+    expect(turn2How.remainingBudgetMeters).toBe(howBudget);
+    expect(turn2How.position.x).toBeCloseTo(finalX, 4);
   });
 
   it('rejects move onto an occupied collision footprint with unreachable_destination', () => {
@@ -465,7 +488,8 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     const verts = BATTLEFIELD_CONFIG.gridVertices;
     const heights = new Float32Array(verts * verts);
     // Gentle 21.8° ramp rising +0.4 m per 1 m East (tan(21.8°) = 0.4 <= tan(32°) = 0.6249)
-    // Over 20 m East, Δy = 8 m -> 3D surface distance = hypot(20, 8) = 21.5407 m
+    // Over 10 m East, Δy = 4 m -> 3D surface distance = hypot(10, 4) = 10.7703 m (Howitzer);
+    // over 20 m East, Δy = 8 m -> hypot(20, 8) = 21.5407 m (MLRS)
     for (let iz = 0; iz < verts; iz += 1) {
       for (let ix = 0; ix < verts; ix += 1) {
         const wx = -128 + ix * 2;
@@ -487,10 +511,10 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     });
 
     const field = computeScootField(engine.getFactionView('player'), 'player-howitzer');
-    const sample = sampleScootPath(field, { x: -10, z: -50 });
+    const sample = sampleScootPath(field, { x: -20, z: -50 });
     expect(sample.valid).toBe(true);
-    expect(sample.costMeters).toBeCloseTo(Math.hypot(20, 8), 1);
-    expect(sample.waypoints[sample.waypoints.length - 1]!.y).toBeCloseTo(8, 2);
+    expect(sample.costMeters).toBeCloseTo(Math.hypot(10, 4), 1);
+    expect(sample.waypoints[sample.waypoints.length - 1]!.y).toBeCloseTo(4, 2);
 
     // Fire MLRS on Turn 1 -> enters Reload Cooldown (1 turn); End Turn -> Turn 2: MLRS is still reloading,
     // cannot fire (`reloading`), but CAN Scoot freely!
@@ -504,7 +528,7 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     const turn2 = engine.stepAiTurn().view;
     const mlrs = turn2.friendlyUnits.find((u) => u.id === 'player-mlrs')!;
     expect(mlrs.reloadCooldownTurns).toBe(1);
-    expect(mlrs.remainingBudgetMeters).toBe(48);
+    expect(mlrs.remainingBudgetMeters).toBe(UNIT_PROFILES.mlrs.movementBudgetMeters);
 
     const blockedFire = engine.dispatch({
       type: 'fire',

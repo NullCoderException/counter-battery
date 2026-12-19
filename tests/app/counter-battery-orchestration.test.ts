@@ -177,6 +177,7 @@ describe('Counter-Battery Radar HUD pills, Enemy Intel click-to-focus & ?/H Hotk
     expect(text).toContain('A / D');
     expect(text).toContain('? / H');
     const ringNote = root.querySelector<HTMLElement>('[data-hotkey-ring-note="true"]')?.textContent ?? '';
+    expect(ringNote).toContain('9 m Howitzer / 14 m MLRS');
     expect(ringNote).toContain('Counter-Battery Lock');
     expect(ringNote).toContain('Lock Reset ✓');
     expect(ringNote).toContain('Origin Zone');

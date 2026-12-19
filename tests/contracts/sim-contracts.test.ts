@@ -49,24 +49,24 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     const mlrs = UNIT_PROFILES.mlrs;
 
     expect(howitzer.maxHp).toBe(100);
-    expect(howitzer.movementBudgetMeters).toBe(30);
-    expect(howitzer.scootClearanceDistanceMeters).toBe(15);
+    expect(howitzer.movementBudgetMeters).toBe(18);
+    expect(howitzer.scootClearanceDistanceMeters).toBe(9);
     expect(howitzer.reloadCooldownTurns).toBe(0);
     expect(howitzer.windSensitivity).toBe(1.0);
     expect(howitzer.minMuzzleSpeedMetersPerSec).toBe(20);
     expect(howitzer.maxMuzzleSpeedMetersPerSec).toBe(82);
     expect(howitzer.salvoCount).toBe(1);
     expect(howitzer.directHitDamage).toBe(60);
-    expect(howitzer.splashRadiusMeters).toBe(14);
-    expect(howitzer.splashMaxDamage).toBe(40);
-    expect(howitzer.splashMinDamage).toBe(5);
+    expect(howitzer.splashRadiusMeters).toBe(18);
+    expect(howitzer.splashMaxDamage).toBe(50);
+    expect(howitzer.splashMinDamage).toBe(8);
     expect(howitzer.crater.bowlRadiusMeters).toBe(7.0);
     expect(howitzer.crater.depthMeters).toBe(2.0);
     expect(howitzer.crater.rimHeightMeters).toBe(0.35);
 
     expect(mlrs.maxHp).toBe(70);
-    expect(mlrs.movementBudgetMeters).toBe(48);
-    expect(mlrs.scootClearanceDistanceMeters).toBe(24);
+    expect(mlrs.movementBudgetMeters).toBe(28);
+    expect(mlrs.scootClearanceDistanceMeters).toBe(14);
     expect(mlrs.reloadCooldownTurns).toBe(1);
     expect(mlrs.windSensitivity).toBe(1.5);
     expect(mlrs.minMuzzleSpeedMetersPerSec).toBe(20);
@@ -75,9 +75,9 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     expect(mlrs.salvoIntervalSec).toBe(0.2);
     expect(mlrs.dispersion).toEqual({ azimuthDeg: 2.5, elevationDeg: 1.5, speedPct: 3 });
     expect(mlrs.directHitDamage).toBe(28);
-    expect(mlrs.splashRadiusMeters).toBe(10);
-    expect(mlrs.splashMaxDamage).toBe(20);
-    expect(mlrs.splashMinDamage).toBe(4);
+    expect(mlrs.splashRadiusMeters).toBe(13);
+    expect(mlrs.splashMaxDamage).toBe(24);
+    expect(mlrs.splashMinDamage).toBe(6);
     expect(mlrs.crater.bowlRadiusMeters).toBe(4.5);
     expect(mlrs.crater.depthMeters).toBe(1.1);
     expect(mlrs.crater.rimHeightMeters).toBe(0.2);

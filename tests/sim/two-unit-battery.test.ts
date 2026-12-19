@@ -27,12 +27,12 @@ describe('Two-Unit Battery, Activation lock-in, and typed rejections (public src
 
     expect(howitzer!.hp).toBe(UNIT_PROFILES.howitzer.maxHp);
     expect(howitzer!.maxHp).toBe(100);
-    expect(howitzer!.movementBudgetMeters).toBe(30);
+    expect(howitzer!.movementBudgetMeters).toBe(UNIT_PROFILES.howitzer.movementBudgetMeters);
     expect(howitzer!.destroyed).toBe(false);
 
     expect(mlrs!.hp).toBe(UNIT_PROFILES.mlrs.maxHp);
     expect(mlrs!.maxHp).toBe(70);
-    expect(mlrs!.movementBudgetMeters).toBe(48);
+    expect(mlrs!.movementBudgetMeters).toBe(UNIT_PROFILES.mlrs.movementBudgetMeters);
     expect(mlrs!.destroyed).toBe(false);
 
     // Opposing units are hidden while alive (ADR-0001)
@@ -170,6 +170,17 @@ function createCombatFixture(
   return restoreMatch(modified);
 }
 
+/** Expected integer Splash damage at a 3D distance, from the contract damage curve. */
+function expectedSplashDamage(unitClass: 'howitzer' | 'mlrs', distMeters: number): number {
+  const p = UNIT_PROFILES[unitClass];
+  if (distMeters > p.splashRadiusMeters) return 0;
+  const t = Math.max(
+    0,
+    (distMeters - p.directHitRadiusMeters) / (p.splashRadiusMeters - p.directHitRadiusMeters),
+  );
+  return Math.round(p.splashMaxDamage + t * (p.splashMinDamage - p.splashMaxDamage));
+}
+
 /**
  * Solve exact flat-ground zero-wind Howitzer/MLRS powerPct for a given range at 45° elevation.
  * At 45°, range = v² / g -> v = sqrt(range * g).
@@ -258,13 +269,18 @@ describe('Combat collision (3D cylinder + DDA), mutually exclusive direct/Splash
   });
 
   it('applies pure 3D radial Splash linear taper with Math.round, self-damage, and friendly fire', () => {
-    // Player Howitzer at (0, -50), Friendly MLRS at (8.25, +50) -> 8.25m from impact at (0, +50)
-    // Howitzer Splash: 40 at 2.5m -> 5 at 14m. At d = 8.25m (midpoint t = 0.5): 40 - 0.5 * 35 = 22.5 -> Math.round = 23!
-    // Also place AI Howitzer at (14.5, +50) -> outside 14m splash -> 0 dmg!
+    // Player Howitzer at (0, -50), Friendly MLRS at (10, +50) -> 10 m from impact at (0, +50)
+    // Howitzer Splash: 50 at 2.5 m -> 8 at 18 m. At d = 10 m: t = 7.5 / 15.5 = 0.4839 ->
+    // 50 - 0.4839 * 42 = 29.68 -> Math.round = 30 (a truncating curve would give 29).
+    // Also place AI Howitzer at (18.5, +50) -> 0.5 m outside the 18 m Splash -> 0 dmg!
+    const howitzerSplash = UNIT_PROFILES.howitzer.splashRadiusMeters;
+    const friendlyDist = 10;
+    const expectedFriendlyDamage = expectedSplashDamage('howitzer', friendlyDist);
+    expect(expectedFriendlyDamage).toBe(30);
     const engine = createCombatFixture([
       { id: 'player-howitzer', side: 'player', unitClass: 'howitzer', x: 0, z: -50, hp: 100 },
-      { id: 'player-mlrs', side: 'player', unitClass: 'mlrs', x: 8.25, z: 50, hp: 70 },
-      { id: 'ai-howitzer', side: 'ai', unitClass: 'howitzer', x: 14.5, z: 50, hp: 100 },
+      { id: 'player-mlrs', side: 'player', unitClass: 'mlrs', x: friendlyDist, z: 50, hp: 70 },
+      { id: 'ai-howitzer', side: 'ai', unitClass: 'howitzer', x: howitzerSplash + 0.5, z: 50, hp: 100 },
       { id: 'ai-mlrs', side: 'ai', unitClass: 'mlrs', x: -60, z: 60, hp: 70 },
     ]);
 
@@ -284,12 +300,14 @@ describe('Combat collision (3D cylinder + DDA), mutually exclusive direct/Splash
     expect(impact.friendlyDamage).toEqual([
       {
         unitId: 'player-mlrs',
-        damage: 23,
-        remainingHp: 47,
+        damage: expectedFriendlyDamage,
+        remainingHp: 70 - expectedFriendlyDamage,
         directHit: false,
       },
     ]);
-    expect(res.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!.hp).toBe(47);
+    expect(res.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!.hp).toBe(
+      70 - expectedFriendlyDamage,
+    );
     expect(engine.getFactionView('ai').friendlyUnits.find((u) => u.id === 'ai-howitzer')!.hp).toBe(
       100,
     );
@@ -298,8 +316,8 @@ describe('Combat collision (3D cylinder + DDA), mutually exclusive direct/Splash
   it('measures 3D radial Splash to Unit ground-base (x, terrainY, z) using 3D Euclidean distance', () => {
     // Raise a plateau at z >= 50 by +10 m while impact lands at (0, 0, 44) (6 m horizontally from unit at (0, 10, 50))
     // 2D distance = 6 m, but 3D distance = hypot(0, 10, 6) = 11.6619 m
-    // Howitzer splash at 11.6619 m: t = (11.6619 - 2.5) / 11.5 = 0.7967 -> 40 - 0.7967 * 35 = 12.11 -> 12 dmg
-    // (Whereas 2D distance 6m would have been ~29 dmg!)
+    // Howitzer splash at 11.6619 m: t = (11.6619 - 2.5) / 15.5 = 0.5911 -> 50 - 0.5911 * 42 = 25.17 -> 25 dmg
+    // (Whereas 2D distance 6m would have been ~41 dmg!)
     const heights = new Float32Array(129 * 129);
     for (let iz = 0; iz < 129; iz += 1) {
       const wz = -128 + iz * 2;
@@ -331,8 +349,11 @@ describe('Combat collision (3D cylinder + DDA), mutually exclusive direct/Splash
     if (!res.ok) return;
 
     const aiHowitzer = engine.getFactionView('ai').friendlyUnits.find((u) => u.id === 'ai-howitzer')!;
-    // 100 - 12 = 88 HP (strictly 3D distance, not 2D 71 HP)
-    expect(aiHowitzer.hp).toBe(88);
+    // 100 - 25 = 75 HP (strictly 3D distance, not 2D 59 HP)
+    const dist3d = Math.hypot(10, 6);
+    expect(expectedSplashDamage('howitzer', dist3d)).toBe(25);
+    expect(expectedSplashDamage('howitzer', 6)).toBe(41);
+    expect(aiHowitzer.hp).toBe(100 - expectedSplashDamage('howitzer', dist3d));
   });
 
   it('transitions Unit at 0 HP to permanent Destroyed wreck, rejects unit_destroyed, and ends match on Victory / Defeat / Draw with match_over', () => {
@@ -429,15 +450,16 @@ describe('Combat collision (3D cylinder + DDA), mutually exclusive direct/Splash
     expect(drawEngine.isMatchOver()?.result).toBe('draw');
   });
 
-  it('applies MLRS Salvo direct (28) and Splash (20..4 across 2.5..10 m) damage and lets shots pass through Destroyed wrecks while settling wrecks into new Craters', () => {
+  it(`applies MLRS Salvo direct (${UNIT_PROFILES.mlrs.directHitDamage}) and Splash (${UNIT_PROFILES.mlrs.splashMaxDamage}..${UNIT_PROFILES.mlrs.splashMinDamage} across ${UNIT_PROFILES.mlrs.directHitRadiusMeters}..${UNIT_PROFILES.mlrs.splashRadiusMeters} m) damage and lets shots pass through Destroyed wrecks while settling wrecks into new Craters`, () => {
     // Player MLRS at (0, -50) fires a 6-rocket Salvo 100 m due South toward (0, +50)
     // AI MLRS is already a Destroyed wreck at (0, -20) in the flight path -> must NOT block any rocket!
-    // AI Howitzer sits at (0, +50) -> takes cumulative direct/Splash damage from the MLRS Salvo.
+    // AI Howitzer sits at (10, +50), 10 m off the aim point -> takes cumulative Splash damage from
+    // the MLRS Salvo but survives it, so the AI Battery is not annihilated before the wreck shot below.
     const engine = createCombatFixture([
       { id: 'player-howitzer', side: 'player', unitClass: 'howitzer', x: -60, z: -50, hp: 100 },
       { id: 'player-mlrs', side: 'player', unitClass: 'mlrs', x: 0, z: -50, hp: 70 },
       { id: 'ai-mlrs', side: 'ai', unitClass: 'mlrs', x: 0, z: -20, hp: 0 },
-      { id: 'ai-howitzer', side: 'ai', unitClass: 'howitzer', x: 0, z: 50, hp: 100 },
+      { id: 'ai-howitzer', side: 'ai', unitClass: 'howitzer', x: 10, z: 50, hp: 100 },
     ]);
 
     const powerPct = powerForFlatRangeAt45('mlrs', 100);
@@ -460,9 +482,10 @@ describe('Combat collision (3D cylinder + DDA), mutually exclusive direct/Splash
       expect(impact.position.z).toBeGreaterThan(35);
     }
 
-    // AI Howitzer at (0, +50) took MLRS Salvo damage (each rocket deals 28 direct or 20..4 Splash)
+    // AI Howitzer at (10, +50) took MLRS Salvo Splash damage but is still alive
     const aiHowitzer = engine.getFactionView('ai').friendlyUnits.find((u) => u.id === 'ai-howitzer')!;
     expect(aiHowitzer.hp).toBeLessThan(100);
+    expect(aiHowitzer.destroyed).toBe(false);
 
     // Next turn, fire Howitzer right onto the Destroyed wreck at (0, -20) -> wreck settles vertically into the new crater!
     // Compass azimuth from (-60, -50) to (0, -20): dx = +60, dz = +30 -> atan2(dx, -dz) = 116.565°
