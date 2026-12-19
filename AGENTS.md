@@ -19,6 +19,7 @@ Take the first open sub-issue of #58 that is labelled `ready-for-agent`, has no 
 - `npm run typecheck`, `npm test`, `npm run build` before opening a PR.
 - `npm run balance` runs the headless balance harness (`scripts/balance/`, issue #57): scripted player profiles vs. the Fair AI through the public `src/sim` seam. Deterministic for a seed set, about 25 s by default, not part of `npm test`. Candidate constant sets are applied at runtime via `--ruleset`/`--overrides`; never change `src/contracts/sim.ts` defaults from it without the owner's sign-off.
 - `npm run test:e2e` runs the Playwright headless-Chromium WebGL smoke test (`e2e/`, separate from Vitest; CI runs it as its own job after `build`). It builds and serves the app on port 5174. Always enter an explicit seed in e2e flows; do not rely on the blank Match-Start seed default. Set `PW_CHROMIUM_PATH` to reuse a preinstalled Chromium instead of `npx playwright install chromium`.
+- `?fixture=audio` (dev or preview server) opens the audio soundboard (issue #60): one button per procedural sound, driven by the same playback cues, engine and settings store as a match. Tune sounds in `src/audio/sounds.ts`.
 - `npm run check:seams` runs only the ADR-0003 import-seam guardrail (`sim`, `render`, `ui`, `app`, `audio`, `contracts`; ADR-0004 adds `audio`). Never weaken it to make a change pass.
 
 ## Git & PR workflow

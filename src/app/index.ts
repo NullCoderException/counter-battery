@@ -20,3 +20,10 @@ export function bootstrapApp(
 ): AppShellHandle {
   return createAppCoordinator(dioramaRoot, hudRoot, options);
 }
+
+export {
+  mountAudioSoundboard,
+  type AudioSoundboardHandle,
+  type AudioSoundboardOptions,
+} from './audio-soundboard';
+export { isAudioSoundboardRoute } from './fixture-harness';

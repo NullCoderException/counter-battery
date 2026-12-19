@@ -40,7 +40,22 @@ describe('Settings store (issue #77)', () => {
       volume: 0.35,
       reducedMotion: true,
       effectsQuality: 'low',
+      hints: true,
     });
+  });
+
+  it('stores the Hints switch and reports which settings were chosen explicitly (issue #81)', () => {
+    const storage = memoryStorage();
+    const first = createSettingsStore({ storage, prefersReducedMotion: () => false });
+    expect(first.get().hints).toBe(true);
+    expect(first.isExplicit('hints')).toBe(false);
+    first.update({ hints: false });
+    expect(first.isExplicit('hints')).toBe(true);
+    expect(first.isExplicit('muted')).toBe(false);
+
+    const reloaded = createSettingsStore({ storage, prefersReducedMotion: () => false });
+    expect(reloaded.get().hints).toBe(false);
+    expect(reloaded.isExplicit('hints')).toBe(true);
   });
 
   it('keeps following the OS reduced-motion preference until the player overrides it', () => {

@@ -11,6 +11,7 @@ import {
   type UnitClass,
   type Vec2,
 } from '../contracts/sim';
+import { recordIssuedOriginZone } from './history';
 import type { Prng } from './prng';
 import type {
   InternalMatchState,
@@ -173,6 +174,7 @@ export function recordFireOriginZone(
     ageTurns: 0,
   };
   existingZones.push(internal);
+  recordIssuedOriginZone(state, observerSide, projectOriginZone(internal));
 
   let deploymentClearedEvent: DeploymentZoneClearedEvent | null = null;
   const existingDeploy = state.deploymentZones[observerSide];

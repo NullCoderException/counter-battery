@@ -6,13 +6,21 @@
  * Because it hears the match only through cues, it inherits their ADR-0001 leak rule: nothing can
  * sound stronger, louder or different because of hidden enemy state.
  *
- * Issue #77 creates the seam only. This engine is silent; the procedural sounds arrive in #60.
+ * Issue #60 adds the procedural engine: Howitzer discharge, MLRS ignition and impacts.
  */
 
-import type { AudioEngine, CreateAudioEngineFn } from '../contracts/client';
+import type { CreateAudioEngineFn } from '../contracts/client';
+import { createAudioEngine } from './engine';
 
-export const createAudioEngine: CreateAudioEngineFn = (): AudioEngine => ({
-  handleCue(): void {},
-  applySettings(): void {},
-  dispose(): void {},
-});
+export {
+  AUDIO_VOICE_CAP,
+  createAudioEngine,
+  type AudioEngineOptions,
+  type ProceduralAudioEngine,
+  type VoiceTraceEvent,
+} from './engine';
+export type { SoundKind } from './sounds';
+
+// Compile-time check that the engine factory still satisfies the contracts port.
+const _portCheck: CreateAudioEngineFn = createAudioEngine;
+void _portCheck;

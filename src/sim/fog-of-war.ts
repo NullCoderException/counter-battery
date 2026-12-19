@@ -37,6 +37,7 @@ import type {
   InternalMatchState,
   InternalUnit,
 } from './snapshot';
+import { recordIssuedImpactContact } from './history';
 import { sampleHeight } from './terrain';
 
 const HIT_BAND_RANK: Readonly<Record<QualitativeHitBand, number>> = {
@@ -233,7 +234,9 @@ export function recordOpposingImpactContact(
   };
 
   state.impactContacts[shooterSide].push(internal);
-  return projectImpactContact(internal);
+  const projected = projectImpactContact(internal);
+  recordIssuedImpactContact(state, shooterSide, projected);
+  return projected;
 }
 
 /**

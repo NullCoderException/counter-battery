@@ -40,6 +40,7 @@ import {
   recordOpposingImpactContact,
   type RawProjectileFlightRecord,
 } from './fog-of-war';
+import { recordFireAction, recordTurnUnits } from './history';
 import type { Prng } from './prng';
 import type { InternalMatchState, InternalUnit } from './snapshot';
 import { sampleHeight } from './terrain';
@@ -156,6 +157,8 @@ export function resolveFireSalvo(
   } else {
     state.aiShotsFired += 1;
   }
+
+  const recordProjectile = recordFireAction(state, unit, profile.ordnanceType, aim, origin);
 
   const events: TimelineEvent[] = [];
   const rawFlights: RawProjectileFlightRecord[] = [];
@@ -277,6 +280,18 @@ export function resolveFireSalvo(
       }
     }
 
+    recordProjectile?.({
+      projectileId: resolved.projectileId,
+      origin: { ...resolved.origin },
+      initialVelocity: { ...resolved.initialVelocity },
+      windAccel: { ...windAccel },
+      launchTimeSec: resolved.launchTimeSec,
+      impactTimeSec: bestAbsTime,
+      impactPosition: { ...impact.position },
+      outOfBounds: impact.outOfBounds,
+      craterPatch,
+    });
+
     const launchEvent: VisibleProjectileLaunchedEvent = {
       type: 'projectile_launched',
       visibility: 'visible',
@@ -334,6 +349,8 @@ export function resolveFireSalvo(
     }
     return eventOrderPriority(a) - eventOrderPriority(b);
   });
+
+  recordTurnUnits(state);
 
   const matchOutcome = evaluateMatchOutcome(state);
   if (matchOutcome !== null) {

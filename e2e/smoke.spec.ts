@@ -125,3 +125,39 @@ test.describe('dev ?fixture= routes', () => {
     });
   }
 });
+
+test('?fixture=audio soundboard plays every sound without errors', async ({ page }) => {
+  const errors = await trackPageErrors(page);
+
+  await page.goto('/?fixture=audio');
+  const board = page.locator('[data-audio-soundboard]');
+  await expect(board).toBeVisible();
+  // The soundboard is a page of its own: no match and no diorama are mounted.
+  await expect(dioramaCanvas(page)).toHaveCount(0);
+
+  const sounds = board.locator('[data-sound]');
+  const count = await sounds.count();
+  expect(count).toBeGreaterThanOrEqual(6);
+  for (let i = 0; i < count; i += 1) {
+    await sounds.nth(i).click();
+  }
+  // With a real AudioContext (headless Chromium has one) the readout names the last voice.
+  const hasAudio = await page.evaluate(() => typeof AudioContext === 'function');
+  if (hasAudio) {
+    await expect(page.locator('[data-soundboard-readout]')).toContainText('Last voice:');
+  }
+
+  // Mute and volume persist across a reload.
+  await board.locator('[data-soundboard-action="toggle-mute"]').click();
+  await page.locator('[data-soundboard-volume]').fill('40');
+  await page.reload();
+  await expect(page.locator('[data-soundboard-action="toggle-mute"]')).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(page.locator('[data-soundboard-volume]')).toHaveValue('40');
+  // Let the staggered Salvo buttons and any late audio callbacks finish.
+  await page.waitForTimeout(1_500);
+
+  expect(errors, errors.join('\n')).toEqual([]);
+});
