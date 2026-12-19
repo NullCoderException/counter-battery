@@ -156,21 +156,14 @@ describe('Procedural audio engine (issue #60)', () => {
     }
   });
 
-  it('maps cues to sounds: discharge for a shell, ignition for a rocket, impact for an impact, silence for the rest', () => {
+  it('maps cues to sounds: discharge for a shell, ignition for a rocket, impact for an impact, silence for status cues', () => {
     const rig = createRig();
     gesture();
     rig.engine.handleCue(launch('howitzer_shell_155mm'));
     rig.engine.handleCue(launch('mlrs_rocket'));
     rig.engine.handleCue(impact('howitzer_shell_155mm', 100));
+    // (The per-projectile `projectile_visible` cue is the incoming whistle: issue #82 tests.)
     rig.engine.handleCue({ type: 'incoming_visible', timeSec: 0, unitClass: 'howitzer' });
-    rig.engine.handleCue({
-      type: 'projectile_visible',
-      timeSec: 0,
-      projectileId: 'masked',
-      unitClass: 'howitzer',
-      ordnanceType: 'howitzer_shell_155mm',
-      position: { x: 0, y: 40, z: 0 },
-    });
     rig.engine.handleCue({ type: 'ai_held_fire', timeSec: 0, durationSec: 1 });
     expect(rig.voices.map((v) => v.kind)).toEqual(['howitzer_discharge', 'mlrs_ignition', 'impact']);
   });

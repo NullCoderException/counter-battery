@@ -6,6 +6,7 @@ import {
   type DeploymentZoneClearedEvent,
   type DestroyedWreckView,
   type FactionSide,
+  type FriendlyDamageReport,
   type ImpactContactIntel,
   type ImpactContactPlottedEvent,
   type IntelId,
@@ -47,6 +48,13 @@ export interface TimelineVisualHooks {
   onUnitMovePose?: (unitId: string, position: Vec3, headingRad: number) => void;
   /** Current camera position, used to stamp impact cues with their camera distance (issue #60). */
   getCameraPosition?: () => Vec3 | null;
+  /**
+   * Fires every tick while one of the viewer's own Units is mid-Scoot (issue #84 scoot dust).
+   * Never fires for an opposing `unit_moved` event, nor once the move has finished (ADR-0001).
+   */
+  onFriendlyScootProgress?: (unitId: string, position: Vec3, headingRad: number) => void;
+  /** Exact friendly HP delta at the moment of impact; viewer-side Units only (ADR-0001). */
+  onFriendlyDamage?: (report: FriendlyDamageReport) => void;
 }
 
 export interface TimelinePlayOptions {
@@ -159,6 +167,9 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
         });
       }
       const endTimeSec = move.timeSec + move.durationSec;
+      if (t < endTimeSec) {
+        hooks.onFriendlyScootProgress?.(move.unitId, pose.position, pose.headingRad);
+      }
       if (t >= endTimeSec && !playback.emittedScootEndIndices.has(i)) {
         playback.emittedScootEndIndices.add(i);
         playback.onCue({
@@ -228,6 +239,8 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
             unitClass: masked.unitClass,
             ordnanceType: masked.ordnanceType,
             position: masked.entryPosition,
+            // The visible window only: both ends are in the masked event the player already has.
+            visibleWindowSec: Math.max(0, masked.impactTimeSec - masked.visibleFromTimeSec),
           });
         }
         if (t < masked.impactTimeSec) {
@@ -265,6 +278,9 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
         playback.appliedImpactIds.add(impact.projectileId);
         if (!impact.outOfBounds) {
           hooks.onImpactEffect(impact.position, impact.ordnanceType);
+          for (const report of impact.friendlyDamage) {
+            hooks.onFriendlyDamage?.(report);
+          }
           if (impact.craterPatch) {
             hooks.onApplyCraterPatch(impact.craterPatch);
           }
