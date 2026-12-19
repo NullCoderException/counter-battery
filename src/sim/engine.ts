@@ -252,6 +252,10 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
                 state.aiMemory,
                 { x: sumX / count, z: sumZ / count },
                 preset.maxRememberedEmptyProbes,
+                {
+                  turnNumber: state.turnNumber,
+                  clearRadiusMeters: UNIT_PROFILES[aiUnit.unitClass].splashRadiusMeters,
+                },
               );
             }
           }

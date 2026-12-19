@@ -7,6 +7,9 @@
  * of a run and restores them afterwards. This only ever happens inside the balance
  * process, so shipped defaults and game behaviour are untouched.
  *
+ * Unit, radar and wind overrides are numeric. Fair AI preset overrides (`aiDifficulty`) also take
+ * the on/off knobs and a `null` empty-probe memory, so AI candidates can be measured the same way.
+ *
  * Only call-time-read constants are overridable. A few values are cached at module load
  * inside `src/sim/` (playable bounds, traversable slope, crater roughness, and the wreck
  * contact-clearing radius derived from the Howitzer splash radius), so those are not
@@ -18,12 +21,21 @@ import {
   COUNTER_BATTERY_CONFIG,
   UNIT_PROFILES,
   WIND_CONFIG,
+  type AiDifficultyConfig,
   type DifficultyPreset,
   type UnitClass,
 } from '../../src/contracts/sim';
 
 type NumericLeaves<T> = {
   -readonly [K in keyof T]?: T[K] extends number ? number : T[K] extends object ? NumericLeaves<T[K]> : never;
+};
+
+/** Every Fair AI knob of a difficulty preset (numbers, switches and the nullable probe memory). */
+type AiDifficultyOverride = {
+  -readonly [K in Exclude<
+    keyof AiDifficultyConfig,
+    'preset' | 'label' | 'preFireBeatSec' | 'heldFireBeatSec'
+  >]?: AiDifficultyConfig[K];
 };
 
 type UnitProfileOverride = Pick<
@@ -50,18 +62,7 @@ export interface RulesetOverrides {
     | 'impactContactExpiryTurns'
   >;
   readonly wind?: NumericLeaves<typeof WIND_CONFIG>;
-  readonly aiDifficulty?: Partial<
-    Record<
-      DifficultyPreset,
-      Pick<
-        NumericLeaves<(typeof AI_DIFFICULTY_PRESETS)[DifficultyPreset]>,
-        | 'windCompensationFactor'
-        | 'aimGroundSpreadMeters'
-        | 'mlrsPostFireScootProbability'
-        | 'howitzerPostFireScootOnExposedProbability'
-      >
-    >
-  >;
+  readonly aiDifficulty?: Partial<Record<DifficultyPreset, AiDifficultyOverride>>;
 }
 
 export interface NamedRuleset {
@@ -105,7 +106,7 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'baseline',
     description:
-      'Current defaults from src/contracts/sim.ts (no overrides). Since 2026-12-19 these are the candidate-a constants.',
+      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19) with the difficulty-a Fair AI presets (issue #75).',
     overrides: {},
   },
   {
@@ -196,6 +197,44 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
       },
     },
   },
+  {
+    name: 'pre-difficulty-2026-12',
+    description:
+      'Fair AI presets before the 2026-12 difficulty tuning (issue #75): Recruit 60% wind compensation, 14 m aim spread, 50% MLRS post-fire Scoot; Veteran without scoot prediction or Howitzer focus. Standard is unchanged.',
+    overrides: {
+      aiDifficulty: {
+        recruit: {
+          windCompensationFactor: 0.6,
+          aimGroundSpreadMeters: 14,
+          mlrsPostFireScootProbability: 0.5,
+        },
+        veteran: {
+          scootPrediction: false,
+          scootPredictionFarBias: 0,
+          howitzerFocus: false,
+        },
+      },
+    },
+  },
+  {
+    name: 'difficulty-a',
+    description:
+      'Difficulty separation for scooting play (issue #75, the shipped default since that change, so the same as baseline): Recruit 40% wind compensation, 26 m aim spread, 30% MLRS post-fire Scoot; Veteran scoot prediction (far bias 0.5) with Howitzer focus. Standard is unchanged.',
+    overrides: {
+      aiDifficulty: {
+        recruit: {
+          windCompensationFactor: 0.4,
+          aimGroundSpreadMeters: 26,
+          mlrsPostFireScootProbability: 0.3,
+        },
+        veteran: {
+          scootPrediction: true,
+          scootPredictionFarBias: 0.5,
+          howitzerFocus: true,
+        },
+      },
+    },
+  },
 ];
 
 export function findRuleset(name: string): NamedRuleset {
@@ -209,7 +248,10 @@ export function findRuleset(name: string): NamedRuleset {
 
 type MutableRecord = Record<string, unknown>;
 
-function patchNumericLeaves(
+/** Constants where `null` is a legal value (here: unlimited empty-probe memory). */
+const NULLABLE_NUMERIC_KEYS: ReadonlySet<string> = new Set(['maxRememberedEmptyProbes']);
+
+function patchLeaves(
   target: MutableRecord,
   patch: MutableRecord,
   pathLabel: string,
@@ -222,22 +264,33 @@ function patchNumericLeaves(
       throw new Error(`Ruleset override '${label}' does not exist in the contracts.`);
     }
     const current = target[key];
+    const nullable = NULLABLE_NUMERIC_KEYS.has(key);
+    const set = (): void => {
+      target[key] = value;
+      undo.push(() => {
+        target[key] = current;
+      });
+    };
     if (typeof value === 'number') {
-      if (typeof current !== 'number') {
+      if (typeof current !== 'number' && !(nullable && current === null)) {
         throw new Error(`Ruleset override '${label}' must target a numeric constant.`);
       }
       if (!Number.isFinite(value)) {
         throw new Error(`Ruleset override '${label}' must be a finite number.`);
       }
-      target[key] = value;
-      undo.push(() => {
-        target[key] = current;
-      });
+      set();
+    } else if (typeof value === 'boolean') {
+      if (typeof current !== 'boolean') {
+        throw new Error(`Ruleset override '${label}' must target an on/off constant.`);
+      }
+      set();
+    } else if (value === null && nullable) {
+      set();
     } else if (value !== null && typeof value === 'object') {
       if (current === null || typeof current !== 'object') {
         throw new Error(`Ruleset override '${label}' must target an object.`);
       }
-      patchNumericLeaves(current as MutableRecord, value as MutableRecord, label, undo);
+      patchLeaves(current as MutableRecord, value as MutableRecord, label, undo);
     } else {
       throw new Error(`Ruleset override '${label}' has unsupported value ${String(value)}.`);
     }
@@ -267,7 +320,7 @@ export function applyRulesetOverrides(overrides: RulesetOverrides): () => void {
     ];
     for (const [target, patch, label] of roots) {
       if (patch !== undefined) {
-        patchNumericLeaves(target, patch as MutableRecord, label, undo);
+        patchLeaves(target, patch as MutableRecord, label, undo);
       }
     }
   } catch (err) {

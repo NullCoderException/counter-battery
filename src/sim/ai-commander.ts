@@ -33,10 +33,19 @@ import { computeUnitWindAccel } from './wind';
  * INVARIANTS:
  * - NEVER stores hidden opposing Unit coordinates, HP, cooldowns, or activation state.
  * - NEVER stores or intersects superseded Origin Zones (consumes only current `FactionView('ai')`).
- * - Stores ONLY the AI's own probed empty landing spots and own Unit scoot headings.
+ * - Stores ONLY the AI's own probed empty landing spots (with the round and the radius its own
+ *   shot cleared) and own Unit scoot headings.
  */
+/** One of the AI's own clean misses: a landing spot that damaged nothing. */
+export interface AiEmptyProbe extends Vec2 {
+  /** Round (`turnNumber`) the AI fired the shot. Absent on probes restored from older snapshots. */
+  readonly turnNumber?: number;
+  /** Radius around the spot that the miss showed to be empty. Absent on older snapshots. */
+  readonly clearRadiusMeters?: number;
+}
+
 export interface AiEpistemicMemory {
-  readonly probedEmptySpots: Vec2[];
+  readonly probedEmptySpots: AiEmptyProbe[];
   readonly lastScootDirByUnit: Record<UnitId, Vec2>;
 }
 
@@ -61,6 +70,10 @@ interface TargetRegion {
   readonly isPinpoint: boolean;
   readonly isTurn1BlindProbe: boolean;
   readonly priorityScore: number;
+  /** Source intel of an `origin_zone` region. */
+  readonly originZone?: OriginZoneIntel;
+  /** Aim point chosen by scoot prediction; when set it replaces sampling inside the region. */
+  readonly predictedTarget?: Vec2;
 }
 
 const PLAYABLE_MIN = BATTLEFIELD_CONFIG.playableMinCoord;
@@ -399,6 +412,7 @@ function buildPrioritizedTargetRegions(view: FactionView): TargetRegion[] {
         isPinpoint: oz.radiusMeters <= 11,
         isTurn1BlindProbe: false,
         priorityScore: baseScore,
+        originZone: oz,
       });
     } else if (oz.freshness === 'aging') {
       const baseScore =
@@ -414,6 +428,7 @@ function buildPrioritizedTargetRegions(view: FactionView): TargetRegion[] {
         isPinpoint: false,
         isTurn1BlindProbe: false,
         priorityScore: baseScore,
+        originZone: oz,
       });
     } else {
       // Stale (3+ turns): expand search disk by up to one Movement Budget (+18m Howitzer / +28m MLRS) when only Stale intel exists
@@ -458,6 +473,8 @@ function sampleTargetPointInRegion(
   memory: AiEpistemicMemory,
   prng: Prng,
 ): Vec2 {
+  if (region.predictedTarget) return region.predictedTarget;
+
   const preset = AI_DIFFICULTY_PRESETS[view.difficulty];
   const probes =
     preset.maxRememberedEmptyProbes === null
@@ -569,6 +586,178 @@ function orderShootersForTarget(
     region.radiusMeters >= 12;
 
   return wantMlrsSaturation ? [mlrs, howitzer] : [howitzer, mlrs];
+}
+
+/** Position guesses drawn per Origin Zone by scoot prediction, and how many of them are tried as aim points. */
+const SCOOT_PREDICTION_SAMPLES = 160;
+const SCOOT_PREDICTION_AIM_CANDIDATES = 32;
+/** Too few surviving guesses (zone mostly off-map, steep or already probed) falls back to in-zone sampling. */
+const SCOOT_PREDICTION_MIN_SAMPLES = 8;
+/**
+ * Assumed chance that the zone's Unit has NOT scooted since it fired. A lock level above 1 means it
+ * fired again from inside its lock-reset ring, so it probably stays put. A level-1 zone after the
+ * opening rounds means it cleared the ring before this shot, so it probably scoots again.
+ */
+const SCOOT_PREDICTION_STAY_CHANCE = { locked: 0.6, opening: 0.3, scooting: 0.05 } as const;
+const SCOOT_PREDICTION_OPENING_ROUNDS = 2;
+/** Share of a clean miss's Splash radius treated as proven empty (the rest allows for terrain height). */
+const SCOOT_PREDICTION_PROBE_CLEAR_FRACTION = 0.9;
+/** Extra reach credited to an MLRS Salvo for its dispersion when scoring an aim point. */
+const SCOOT_PREDICTION_SALVO_REACH_METERS = 5;
+/** A guess at the edge of the blast counts this much less than one at its centre (Splash falloff). */
+const SCOOT_PREDICTION_EDGE_DISCOUNT = 0.5;
+/** Ranking of predicted zones: above unpredicted zones, below recent Impact Contacts. */
+const SCOOT_PREDICTION_BASE_SCORE = 700;
+const SCOOT_PREDICTION_COVERAGE_SCORE = 250;
+const SCOOT_PREDICTION_HOWITZER_FOCUS_SCORE = 100;
+
+/**
+ * Scoot prediction (issue #75, `AiDifficultyConfig.scootPrediction`): estimates where the Unit behind
+ * an Origin Zone is now and picks the aim point that covers most of that estimate.
+ *
+ * Fair by construction (ADR-0001, ADR-0002). Inputs are one current Origin Zone from
+ * `FactionView('ai')`, the rules every player knows (the firing point lies inside the zone; a Unit
+ * that scoots to reset its lock ends between its lock-reset ring and its Movement Budget away), the
+ * visible terrain and wrecks, and the AI's own clean misses since the zone appeared. It never reads a
+ * hidden position and never combines the zone with a superseded one.
+ *
+ * `coverage` is the share of the estimate inside the blast, weighted for Splash falloff (0..1).
+ */
+function predictScootedTarget(
+  view: FactionView,
+  zone: OriginZoneIntel,
+  memory: AiEpistemicMemory,
+  prng: Prng,
+  blastRadiusMeters: number,
+): { readonly target: Vec2; readonly coverage: number } | null {
+  const preset = AI_DIFFICULTY_PRESETS[view.difficulty];
+  const profile = UNIT_PROFILES[zone.unitClass];
+  const stayChance =
+    zone.lockLevel > 1
+      ? SCOOT_PREDICTION_STAY_CHANCE.locked
+      : zone.createdOnTurn <= SCOOT_PREDICTION_OPENING_ROUNDS
+        ? SCOOT_PREDICTION_STAY_CHANCE.opening
+        : SCOOT_PREDICTION_STAY_CHANCE.scooting;
+  const maxScoot = profile.movementBudgetMeters;
+  const farBias = Math.max(0, Math.min(1, preset.scootPredictionFarBias));
+  const minScoot =
+    profile.scootClearanceDistanceMeters +
+    (maxScoot - profile.scootClearanceDistanceMeters) * farBias;
+  // A miss only says the Unit was not there at the time, so it counts while the Unit cannot have
+  // fired since: the zone would have been superseded if it had.
+  const probes = memory.probedEmptySpots.filter(
+    (p) =>
+      p.turnNumber !== undefined &&
+      p.clearRadiusMeters !== undefined &&
+      p.turnNumber >= zone.createdOnTurn,
+  );
+
+  const xs: number[] = [];
+  const zs: number[] = [];
+  for (let i = 0; i < SCOOT_PREDICTION_SAMPLES; i += 1) {
+    // Always draw the same five numbers so the PRNG stream does not depend on which guesses survive.
+    const fireAngle = prng.next() * Math.PI * 2;
+    const fireDist = Math.sqrt(prng.next()) * zone.radiusMeters;
+    const stays = prng.next() < stayChance;
+    const scootAngle = prng.next() * Math.PI * 2;
+    const scootDist = minScoot + prng.next() * (maxScoot - minScoot);
+
+    let x = zone.center.x + Math.cos(fireAngle) * fireDist;
+    let z = zone.center.z + Math.sin(fireAngle) * fireDist;
+    if (!stays) {
+      x += Math.cos(scootAngle) * scootDist;
+      z += Math.sin(scootAngle) * scootDist;
+    }
+
+    if (x < PLAYABLE_MIN || x > PLAYABLE_MAX || z < PLAYABLE_MIN || z > PLAYABLE_MAX) continue;
+    if (
+      estimateSlopeDegAt(view.terrain.heights, x, z) > BATTLEFIELD_CONFIG.maxTraversableSlopeDeg
+    ) {
+      continue;
+    }
+    if (
+      probes.some(
+        (p) =>
+          Math.hypot(x - p.x, z - p.z) <
+          (p.clearRadiusMeters ?? 0) * SCOOT_PREDICTION_PROBE_CLEAR_FRACTION,
+      )
+    ) {
+      continue;
+    }
+    if (
+      view.destroyedWrecks.some(
+        (w) =>
+          Math.hypot(x - w.position.x, z - w.position.z) <
+          2 * BATTLEFIELD_CONFIG.unitCollisionRadiusMeters,
+      )
+    ) {
+      continue;
+    }
+    xs.push(x);
+    zs.push(z);
+  }
+  if (xs.length < SCOOT_PREDICTION_MIN_SAMPLES) return null;
+
+  let bestScore = -1;
+  let target: Vec2 = { x: clampPlayable(xs[0]!), z: clampPlayable(zs[0]!) };
+  const candidates = Math.min(xs.length, SCOOT_PREDICTION_AIM_CANDIDATES);
+  for (let c = 0; c < candidates; c += 1) {
+    const cx = clampPlayable(xs[c]!);
+    const cz = clampPlayable(zs[c]!);
+    let score = 0;
+    for (let i = 0; i < xs.length; i += 1) {
+      const d = Math.hypot(xs[i]! - cx, zs[i]! - cz);
+      if (d < blastRadiusMeters) {
+        score += 1 - SCOOT_PREDICTION_EDGE_DISCOUNT * (d / blastRadiusMeters);
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      target = { x: cx, z: cz };
+    }
+  }
+  return { target, coverage: bestScore / xs.length };
+}
+
+/**
+ * Applies scoot prediction to the Fresh and Aging Origin Zone regions: each gets a predicted aim
+ * point and is re-ranked by its coverage, so an Aging zone whose Unit has had no reason to move can
+ * outrank a Fresh one. Impact Contacts, Stale zones and the Deployment Zone keep their ladder scores.
+ */
+function applyScootPrediction(
+  view: FactionView,
+  regions: readonly TargetRegion[],
+  readyUnits: readonly FriendlyUnitView[],
+  memory: AiEpistemicMemory,
+  prng: Prng,
+): TargetRegion[] {
+  const preset = AI_DIFFICULTY_PRESETS[view.difficulty];
+  const out = regions.map((region): TargetRegion => {
+    const zone = region.originZone;
+    if (!zone || zone.freshness === 'stale') return region;
+
+    const likelyShooter = orderShootersForTarget(view, readyUnits, region, region.center)[0];
+    if (!likelyShooter) return region;
+    const shooterProfile = UNIT_PROFILES[likelyShooter.unitClass];
+    const blastRadiusMeters =
+      shooterProfile.splashRadiusMeters +
+      (shooterProfile.salvoCount > 1 ? SCOOT_PREDICTION_SALVO_REACH_METERS : 0);
+
+    const predicted = predictScootedTarget(view, zone, memory, prng, blastRadiusMeters);
+    if (!predicted) return region;
+    return {
+      ...region,
+      predictedTarget: predicted.target,
+      priorityScore:
+        SCOOT_PREDICTION_BASE_SCORE +
+        SCOOT_PREDICTION_COVERAGE_SCORE * predicted.coverage +
+        (preset.howitzerFocus && zone.unitClass === 'howitzer'
+          ? SCOOT_PREDICTION_HOWITZER_FOCUS_SCORE
+          : 0),
+    };
+  });
+  out.sort((a, b) => b.priorityScore - a.priorityScore);
+  return out;
 }
 
 /**
@@ -868,10 +1057,13 @@ export function planAiTurnFromView(
     return { kind: 'hold_fire', unitId: null, preFireMoveDestination: null, aim: null };
   }
 
-  const regions = buildPrioritizedTargetRegions(aiView);
+  let regions = buildPrioritizedTargetRegions(aiView);
   if (regions.length === 0) {
     // Zero Battlefield Intel (e.g., flat-terrain fixture with no Deployment Zone or radar contact)
     return { kind: 'hold_fire', unitId: null, preFireMoveDestination: null, aim: null };
+  }
+  if (AI_DIFFICULTY_PRESETS[aiView.difficulty].scootPrediction) {
+    regions = applyScootPrediction(aiView, regions, readyUnits, memory, prng);
   }
 
   // Evaluate prioritized intel regions in order until a strictly safe legal shot is found
@@ -934,8 +1126,9 @@ export function recordAiEmptyProbe(
   memory: AiEpistemicMemory,
   impactPoint: Vec2,
   maxRemembered: number | null,
+  observation?: { readonly turnNumber: number; readonly clearRadiusMeters: number },
 ): void {
-  memory.probedEmptySpots.push({ x: impactPoint.x, z: impactPoint.z });
+  memory.probedEmptySpots.push({ x: impactPoint.x, z: impactPoint.z, ...observation });
   if (maxRemembered !== null && memory.probedEmptySpots.length > maxRemembered) {
     const excess = memory.probedEmptySpots.length - maxRemembered;
     memory.probedEmptySpots.splice(0, excess);

@@ -15,7 +15,7 @@ import {
   type Vec3,
   type WindVector,
 } from '../contracts/sim';
-import { createEmptyAiMemory, type AiEpistemicMemory } from './ai-commander';
+import { createEmptyAiMemory, type AiEmptyProbe, type AiEpistemicMemory } from './ai-commander';
 import { deserializeHistory, serializeHistory, type InternalHistory } from './history';
 import { restorePrng, type Prng } from './prng';
 import { GRID_VERTICES } from './terrain';
@@ -299,21 +299,36 @@ function serializeAiMemory(memory: AiEpistemicMemory): JsonObject {
     lastScootDirByUnit[unitId] = { x: dir.x, z: dir.z };
   }
   return {
-    probedEmptySpots: memory.probedEmptySpots.map((pt) => ({ x: pt.x, z: pt.z })),
+    probedEmptySpots: memory.probedEmptySpots.map((pt) => ({
+      x: pt.x,
+      z: pt.z,
+      ...(pt.turnNumber !== undefined ? { turnNumber: pt.turnNumber } : {}),
+      ...(pt.clearRadiusMeters !== undefined ? { clearRadiusMeters: pt.clearRadiusMeters } : {}),
+    })),
     lastScootDirByUnit,
   };
 }
 
 function readAiMemory(value: JsonValue | undefined): AiEpistemicMemory {
   if (!isJsonObject(value)) return createEmptyAiMemory();
-  const probedEmptySpots: Vec2[] = [];
+  const probedEmptySpots: AiEmptyProbe[] = [];
   if (Array.isArray(value.probedEmptySpots)) {
     for (const item of value.probedEmptySpots) {
       if (!isJsonObject(item)) continue;
       const x = Number(item.x);
       const z = Number(item.z);
       if (Number.isFinite(x) && Number.isFinite(z)) {
-        probedEmptySpots.push({ x, z });
+        // Round and cleared radius are optional: snapshots from before issue #75 lack them.
+        const turnNumber = Number(item.turnNumber);
+        const clearRadiusMeters = Number(item.clearRadiusMeters);
+        probedEmptySpots.push({
+          x,
+          z,
+          ...(item.turnNumber !== undefined && Number.isFinite(turnNumber) ? { turnNumber } : {}),
+          ...(item.clearRadiusMeters !== undefined && Number.isFinite(clearRadiusMeters)
+            ? { clearRadiusMeters }
+            : {}),
+        });
       }
     }
   }
