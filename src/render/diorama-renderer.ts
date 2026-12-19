@@ -31,6 +31,7 @@ import {
   createOriginZoneOverlay,
   type OriginZoneOverlayHandle,
 } from './origin-zone-overlay';
+import { createLaunchEffects, type LaunchEffectsHandle } from './launch-effects';
 import { createParticlePool, emitImpactDust, type ParticlePoolHandle } from './particle-pool';
 import {
   createRimLight,
@@ -78,6 +79,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let windStreaks: WindStreaksHandle | null = null;
   let impactFlash: ImpactFlashHandle | null = null;
   let particlePool: ParticlePoolHandle | null = null;
+  let launchEffects: LaunchEffectsHandle | null = null;
   let clientSettings: ClientSettings = DEFAULT_CLIENT_SETTINGS;
   let backdropTexture: THREE.Texture | null = null;
   let timelinePlayer: TimelinePlayer | null = null;
@@ -145,6 +147,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
       }
       impactFlash?.tick(dtSec);
       particlePool?.tick(dtSec, latestView?.wind);
+      for (const unit of unitMeshes.values()) {
+        unit.tick(dtSec);
+      }
       cameraRig?.tick(dtSec);
       windStreaks?.tick(dtSec);
       for (const wreck of wreckMeshes.values()) {
@@ -368,6 +373,14 @@ export function buildDioramaRenderer(): DioramaRenderer {
       if (cameraRig) {
         particlePool.setViewport(webglRenderer.domElement.height, cameraRig.camera.fov);
       }
+
+      // Launch effects (#83) hear only the friendly `projectile_launched` cue, and can only
+      // look up friendly Unit meshes, so a hidden enemy launch can never produce one (ADR-0001).
+      launchEffects = createLaunchEffects({
+        pool: particlePool,
+        getUnit: (unitId) => unitMeshes.get(unitId),
+        getQuality: () => clientSettings.effectsQuality,
+      });
 
       cloneTerrainSnapshot(initialView.terrain);
 
@@ -714,7 +727,12 @@ export function buildDioramaRenderer(): DioramaRenderer {
         }
       }
 
-      return timelinePlayer.play(timeline, onCue, { extraHoldSec }).then(() => {
+      const onCueWithEffects = (cue: PlaybackCue): void => {
+        launchEffects?.handleCue(cue);
+        onCue(cue);
+      };
+
+      return timelinePlayer.play(timeline, onCueWithEffects, { extraHoldSec }).then(() => {
         const returnPose = shotCamera?.finishAndGetReturnPose() ?? null;
         if (returnPose) {
           cameraRig?.setGoalPose(returnPose);
@@ -798,6 +816,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       windStreaks = null;
       impactFlash?.dispose();
       impactFlash = null;
+      launchEffects = null;
       particlePool?.dispose();
       particlePool = null;
       backdropTexture?.dispose();

@@ -23,7 +23,48 @@ export interface UnitMeshHandle {
   ): void;
   settleOnTerrain(terrain: TerrainView): void;
   setWorldPose(position: Vec3, terrain: TerrainView | null, headingRad?: number): void;
+  /**
+   * World-space muzzle position and unit fire direction of the weapon as currently posed
+   * (written into the caller's vectors; no allocation). Ignores any recoil in progress.
+   */
+  getMuzzlePose(outPosition: THREE.Vector3, outDirection: THREE.Vector3): void;
+  /**
+   * Starts the cosmetic Howitzer barrel recoil (#83). It slides the barrel back along its own
+   * axis and returns it to exactly zero offset; the aim rotations are never touched. No-op for
+   * the MLRS, whose pod does not recoil.
+   */
+  triggerRecoil(): void;
+  /** Current recoil slide in metres (0 at rest). */
+  recoilOffsetMeters(): number;
+  tick(dtSec: number): void;
   dispose(): void;
+}
+
+/** Peak rearward barrel travel and total duration of the cosmetic Howitzer recoil. */
+export const HOWITZER_RECOIL_TRAVEL_METERS = 0.55;
+export const HOWITZER_RECOIL_DURATION_SEC = 0.5;
+/** Fraction of the recoil spent snapping back before the slower return to battery. */
+const RECOIL_KICK_FRACTION = 0.14;
+
+/** Recoil slide in metres at `elapsedSec` since the shot; exactly 0 outside the recoil window. */
+export function sampleHowitzerRecoilOffset(elapsedSec: number): number {
+  if (!(elapsedSec > 0) || elapsedSec >= HOWITZER_RECOIL_DURATION_SEC) return 0;
+  const k = elapsedSec / HOWITZER_RECOIL_DURATION_SEC;
+  if (k < RECOIL_KICK_FRACTION) {
+    return HOWITZER_RECOIL_TRAVEL_METERS * (k / RECOIL_KICK_FRACTION);
+  }
+  const u = (k - RECOIL_KICK_FRACTION) / (1 - RECOIL_KICK_FRACTION);
+  const eased = 1 - u * u * (3 - 2 * u);
+  return HOWITZER_RECOIL_TRAVEL_METERS * eased;
+}
+
+interface WeaponParts {
+  readonly hullMat: THREE.MeshStandardMaterial;
+  readonly mountOffset: THREE.Vector3;
+  /** Muzzle point in `weaponPivot` local space (the weapon fires along local -Z). */
+  readonly muzzleLocal: THREE.Vector3;
+  /** Group that slides along the barrel axis for recoil, or null when the weapon has none. */
+  readonly recoilGroup: THREE.Group | null;
 }
 
 /** Backwards-compatible alias for walking skeleton imports. */
@@ -91,7 +132,7 @@ function createHowitzerParts(
   turretPivot: THREE.Group,
   weaponPivot: THREE.Group,
   disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] },
-): { hullMat: THREE.MeshStandardMaterial; mountOffset: THREE.Vector3 } {
+): WeaponParts {
   const hullMat = new THREE.MeshStandardMaterial({
     color: '#4e6752',
     flatShading: true,
@@ -149,20 +190,30 @@ function createHowitzerParts(
   const barrel = new THREE.Mesh(barrelGeo, barrelMat);
   barrel.position.set(0, 0, -2.5);
   barrel.castShadow = true;
-  weaponPivot.add(barrel);
+
+  // Barrel and muzzle brake slide together in their own group so recoil never touches the aim.
+  const recoilGroup = new THREE.Group();
+  recoilGroup.name = 'howitzer-recoil-group';
+  recoilGroup.add(barrel);
 
   const muzzleGeo = new THREE.CylinderGeometry(0.28, 0.26, 0.55, 8);
   muzzleGeo.rotateX(Math.PI / 2);
   const muzzle = new THREE.Mesh(muzzleGeo, trackMat);
   muzzle.position.set(0, 0, -5.1);
-  weaponPivot.add(muzzle);
+  recoilGroup.add(muzzle);
+  weaponPivot.add(recoilGroup);
 
   turretPivot.add(weaponPivot);
 
   disposables.geometries.push(hullGeo, glacisGeo, trackGeo, turretGeo, barrelGeo, muzzleGeo);
   disposables.materials.push(hullMat, trackMat, barrelMat);
 
-  return { hullMat, mountOffset: new THREE.Vector3(0, 1.55, 0) };
+  return {
+    hullMat,
+    mountOffset: new THREE.Vector3(0, 1.55, 0),
+    muzzleLocal: new THREE.Vector3(0, 0, -5.4),
+    recoilGroup,
+  };
 }
 
 function createMlrsParts(
@@ -170,7 +221,7 @@ function createMlrsParts(
   turretPivot: THREE.Group,
   weaponPivot: THREE.Group,
   disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] },
-): { hullMat: THREE.MeshStandardMaterial; mountOffset: THREE.Vector3 } {
+): WeaponParts {
   const hullMat = new THREE.MeshStandardMaterial({
     color: '#4f6d63',
     flatShading: true,
@@ -267,7 +318,12 @@ function createMlrsParts(
   disposables.geometries.push(deckGeo, cabGeo, visorGeo, wheelGeo, pedestalGeo, podGeo, tubeGeo);
   disposables.materials.push(hullMat, podMat, wheelMat, visorMat, tubeMat);
 
-  return { hullMat, mountOffset: new THREE.Vector3(0, 1.25, 0.85) };
+  return {
+    hullMat,
+    mountOffset: new THREE.Vector3(0, 1.25, 0.85),
+    muzzleLocal: new THREE.Vector3(0, 0.2, -2.05),
+    recoilGroup: null,
+  };
 }
 
 function createReloadCueSprite(): {
@@ -344,7 +400,7 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
     materials: [],
   };
 
-  const { hullMat, mountOffset } =
+  const { hullMat, mountOffset, muzzleLocal, recoilGroup } =
     unitClass === 'mlrs'
       ? createMlrsParts(chassisGroup, turretPivot, weaponPivot, disposables)
       : createHowitzerParts(chassisGroup, turretPivot, weaponPivot, disposables);
@@ -384,6 +440,8 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
   let chassisHeadingRad = 0;
   const headingQuat = new THREE.Quaternion();
   const slopeQuat = new THREE.Quaternion();
+  /** Seconds since the last shot, or -1 when the barrel is at rest. */
+  let recoilElapsedSec = -1;
 
   const applySlopeAndSettle = (x: number, fallbackY: number, z: number, terrain?: TerrainView | null): void => {
     lastX = x;
@@ -456,6 +514,33 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
         chassisHeadingRad = headingRad;
       }
       applySlopeAndSettle(position.x, position.y, position.z, terrain);
+    },
+
+    getMuzzlePose(outPosition: THREE.Vector3, outDirection: THREE.Vector3): void {
+      weaponPivot.updateWorldMatrix(true, false);
+      outPosition.copy(muzzleLocal).applyMatrix4(weaponPivot.matrixWorld);
+      outDirection.set(0, 0, -1).transformDirection(weaponPivot.matrixWorld);
+    },
+
+    triggerRecoil(): void {
+      if (!recoilGroup) return;
+      recoilElapsedSec = 0;
+    },
+
+    recoilOffsetMeters(): number {
+      return recoilGroup ? recoilGroup.position.z : 0;
+    },
+
+    tick(dtSec: number): void {
+      if (!recoilGroup || recoilElapsedSec < 0) return;
+      recoilElapsedSec += Math.max(0, dtSec);
+      if (recoilElapsedSec >= HOWITZER_RECOIL_DURATION_SEC) {
+        recoilElapsedSec = -1;
+        recoilGroup.position.z = 0;
+        return;
+      }
+      // The barrel points along local -Z, so recoil slides it toward +Z.
+      recoilGroup.position.z = sampleHowitzerRecoilOffset(recoilElapsedSec);
     },
 
     dispose(): void {
