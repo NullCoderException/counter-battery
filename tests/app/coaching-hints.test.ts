@@ -432,6 +432,7 @@ describe('Coaching hints in the app shell (issue #81)', () => {
       stepAiTurn: () => real.stepAiTurn(),
       exportSnapshot: () => real.exportSnapshot(),
       isMatchOver: () => real.isMatchOver(),
+      getRevealedHistory: () => real.getRevealedHistory(),
     };
   };
 
