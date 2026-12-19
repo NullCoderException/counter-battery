@@ -307,6 +307,7 @@ export function createAppCoordinator(
       return;
     }
 
+    audio.playInterfaceSound?.('fire_confirm');
     const preview = previewAim(currentView, unitId, aim);
     session = {
       ...session,
@@ -475,6 +476,8 @@ export function createAppCoordinator(
       if (disposed || isAnimatingMove || session.playbackPhase !== 'idle' || currentView.matchOutcome !== null) {
         return;
       }
+      // Interface sounds answer the player's own accepted input only (issue #82).
+      if (unitId !== session.selectedUnitId) audio.playInterfaceSound?.('unit_select');
       pinnedGroundTarget = null;
       session = {
         ...session,
@@ -507,6 +510,7 @@ export function createAppCoordinator(
           return;
         }
       }
+      if (mode !== session.mode) audio.playInterfaceSound?.('mode_toggle');
       session = {
         ...session,
         mode,

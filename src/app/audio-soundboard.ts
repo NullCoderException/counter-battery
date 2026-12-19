@@ -1,5 +1,5 @@
 /**
- * Audio soundboard (issue #60): the `?fixture=audio` page of the dev fixture harness.
+ * Audio soundboard (issues #60 and #82): the `?fixture=audio` page of the dev fixture harness.
  *
  * One button per sound so the owner can audition and tune the procedural sounds in
  * `src/audio/sounds.ts` without playing a match. Each button feeds the engine the same
@@ -10,7 +10,7 @@
  * this page only: in a match the engine is driven by the renderer's cues and starts no timers.
  */
 
-import type { AudioEngine, ClientSettings, PlaybackCue } from '../contracts/client';
+import type { AudioEngine, ClientSettings, InterfaceSound, PlaybackCue } from '../contracts/client';
 import { UNIT_PROFILES, type OrdnanceType, type UnitClass } from '../contracts/sim';
 import { AUDIO_VOICE_CAP, createAudioEngine, type VoiceTraceEvent } from '../audio';
 import { createSettingsStore, type SettingsStore } from './settings-store';
@@ -34,7 +34,11 @@ interface SoundButton {
   readonly id: string;
   readonly label: string;
   readonly hint: string;
-  readonly play: (emit: (cue: PlaybackCue) => void, later: (delayMs: number, fn: () => void) => void) => void;
+  readonly play: (
+    emit: (cue: PlaybackCue) => void,
+    later: (delayMs: number, fn: () => void) => void,
+    ui: (sound: InterfaceSound) => void,
+  ) => void;
 }
 
 let cueSeq = 0;
@@ -64,6 +68,47 @@ function impactCue(ordnanceType: OrdnanceType, cameraDistanceMeters: number): Pl
     cameraDistanceMeters,
   };
 }
+
+/** A full-length visible terminal window, the longest the sim hands the player. */
+const WHISTLE_WINDOW_SEC = 0.9;
+
+/**
+ * Incoming fire as a match plays it: the visible-window cue, then the impact of the same
+ * projectile when the window closes, which is what ends the whistle.
+ */
+function incoming(
+  unitClass: UnitClass,
+  emit: (cue: PlaybackCue) => void,
+  later: (delayMs: number, fn: () => void) => void,
+  withImpact: boolean,
+): void {
+  cueSeq += 1;
+  const projectileId = `soundboard-${cueSeq}`;
+  const ordnanceType = UNIT_PROFILES[unitClass].ordnanceType;
+  emit({
+    type: 'projectile_visible',
+    timeSec: 0,
+    projectileId,
+    unitClass,
+    ordnanceType,
+    position: { x: 0, y: 60, z: 0 },
+    visibleWindowSec: WHISTLE_WINDOW_SEC,
+  });
+  if (!withImpact) return;
+  later(WHISTLE_WINDOW_SEC * 1000, () =>
+    emit({
+      type: 'projectile_impacted',
+      timeSec: WHISTLE_WINDOW_SEC,
+      projectileId,
+      shooterSide: 'ai',
+      ordnanceType,
+      position: ORIGIN,
+      cameraDistanceMeters: NEAR_METERS,
+    }),
+  );
+}
+
+const INTEL_AGE = { ageTurns: 0, freshness: 'fresh', createdOnTurn: 1 } as const;
 
 const MLRS = UNIT_PROFILES.mlrs;
 const SALVO_INTERVAL_MS = MLRS.salvoIntervalSec * 1000;
@@ -124,6 +169,89 @@ const SOUND_BUTTONS: readonly SoundButton[] = [
         later(i * SALVO_INTERVAL_MS, () => emit(impactCue('mlrs_rocket', 150)));
       }
     },
+  },
+  {
+    id: 'whistle-shell',
+    label: 'Incoming whistle, shell',
+    hint: `${WHISTLE_WINDOW_SEC} s visible window, whistle only`,
+    play: (emit, later) => incoming('howitzer', emit, later, false),
+  },
+  {
+    id: 'whistle-shell-impact',
+    label: 'Incoming shell with impact',
+    hint: 'Whistle ending on a near impact',
+    play: (emit, later) => incoming('howitzer', emit, later, true),
+  },
+  {
+    id: 'whistle-rocket',
+    label: 'Incoming whistle, rocket',
+    hint: `${WHISTLE_WINDOW_SEC} s visible window, whistle only`,
+    play: (emit, later) => incoming('mlrs', emit, later, false),
+  },
+  {
+    id: 'whistle-salvo-impact',
+    label: 'Incoming Salvo with impacts',
+    hint: `${MLRS.salvoCount} rockets, ${MLRS.salvoIntervalSec} s apart`,
+    play: (emit, later) => {
+      for (let i = 0; i < MLRS.salvoCount; i += 1) {
+        later(i * SALVO_INTERVAL_MS, () => incoming('mlrs', emit, later, true));
+      }
+    },
+  },
+  {
+    id: 'radar-ping',
+    label: 'Radar ping',
+    hint: 'New Origin Zone',
+    play: (emit) =>
+      emit({
+        type: 'origin_zone_plotted',
+        timeSec: 0,
+        intel: {
+          id: 'soundboard-origin-zone',
+          sourceUnitId: 'soundboard-source',
+          unitClass: 'howitzer',
+          center: { x: 0, z: 0 },
+          radiusMeters: 40,
+          lockLevel: 1,
+          ...INTEL_AGE,
+        },
+      }),
+  },
+  {
+    id: 'radio-click',
+    label: 'Radio click',
+    hint: 'New Impact Contact',
+    play: (emit) =>
+      emit({
+        type: 'impact_contact',
+        timeSec: 0,
+        intel: { id: 'soundboard-impact-contact', position: ORIGIN, hitBand: 'light', ...INTEL_AGE },
+      }),
+  },
+  {
+    id: 'ui-unit-select',
+    label: 'Unit select',
+    hint: 'Interface',
+    play: (_emit, _later, ui) => ui('unit_select'),
+  },
+  {
+    id: 'ui-mode-toggle',
+    label: 'Aim/Scoot mode toggle',
+    hint: 'Interface',
+    play: (_emit, _later, ui) => ui('mode_toggle'),
+  },
+  {
+    id: 'ui-fire-confirm',
+    label: 'Fire confirm',
+    hint: 'Interface, before the discharge',
+    play: (_emit, _later, ui) => ui('fire_confirm'),
+  },
+  {
+    id: 'unit-scoot',
+    label: 'Scoot',
+    hint: 'A friendly Unit moving off',
+    play: (emit) =>
+      emit({ type: 'unit_scoot_started', timeSec: 0, unitId: 'soundboard-howitzer', position: ORIGIN }),
   },
   {
     id: 'burst',
@@ -207,6 +335,9 @@ export function mountAudioSoundboard(
   const emit = (cue: PlaybackCue): void => {
     if (!disposed) audio.handleCue(cue);
   };
+  const ui = (sound: InterfaceSound): void => {
+    if (!disposed) audio.playInterfaceSound?.(sound);
+  };
   const later = (delayMs: number, fn: () => void): void => {
     if (delayMs <= 0) {
       fn();
@@ -231,7 +362,7 @@ export function mountAudioSoundboard(
     const hint = document.createElement('span');
     hint.textContent = sound.hint;
     btn.append(label, hint);
-    btn.addEventListener('click', () => sound.play(emit, later));
+    btn.addEventListener('click', () => sound.play(emit, later, ui));
     grid.append(btn);
   }
 

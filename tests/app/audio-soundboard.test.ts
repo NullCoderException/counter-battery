@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AudioEngine, ClientSettings, PlaybackCue } from '../../src/contracts/client';
+import type { AudioEngine, ClientSettings, InterfaceSound, PlaybackCue } from '../../src/contracts/client';
 import { UNIT_PROFILES } from '../../src/contracts/sim';
 import { isAudioSoundboardRoute, mountAudioSoundboard, type AudioSoundboardHandle } from '../../src/app';
 import { resolveFixture } from '../../src/app/fixture-harness';
@@ -9,9 +9,13 @@ import { createSettingsStore, SETTINGS_STORAGE_KEY } from '../../src/app/setting
 class RecordingAudio implements AudioEngine {
   readonly cues: PlaybackCue[] = [];
   readonly settings: ClientSettings[] = [];
+  readonly interfaceSounds: InterfaceSound[] = [];
   disposed = false;
   handleCue(cue: PlaybackCue): void {
     this.cues.push(cue);
+  }
+  playInterfaceSound(sound: InterfaceSound): void {
+    this.interfaceSounds.push(sound);
   }
   applySettings(settings: ClientSettings): void {
     this.settings.push(settings);
@@ -82,6 +86,52 @@ describe('Audio soundboard fixture page (issue #60)', () => {
     expect(far.type).toBe('projectile_impacted');
     if (near.type !== 'projectile_impacted' || far.type !== 'projectile_impacted') return;
     expect(far.cameraDistanceMeters!).toBeGreaterThan(near.cameraDistanceMeters!);
+  });
+
+  it('has a button for each issue #82 sound: whistles, intel cues, Scoot and interface sounds', () => {
+    vi.useFakeTimers();
+    const audio = new RecordingAudio();
+    const host = mount(audio);
+
+    click(host, '[data-sound="whistle-shell"]');
+    expect(audio.cues.at(-1)).toMatchObject({
+      type: 'projectile_visible',
+      ordnanceType: 'howitzer_shell_155mm',
+      visibleWindowSec: 0.9,
+    });
+    click(host, '[data-sound="whistle-rocket"]');
+    expect(audio.cues.at(-1)).toMatchObject({ type: 'projectile_visible', ordnanceType: 'mlrs_rocket' });
+    vi.advanceTimersByTime(5_000);
+    expect(audio.cues).toHaveLength(2);
+
+    // With impact: the same projectile lands when its visible window closes, as in a match.
+    click(host, '[data-sound="whistle-shell-impact"]');
+    const opened = audio.cues.at(-1)!;
+    expect(audio.cues).toHaveLength(3);
+    vi.advanceTimersByTime(900);
+    const landed = audio.cues.at(-1)!;
+    expect(audio.cues).toHaveLength(4);
+    expect(landed.type).toBe('projectile_impacted');
+    if (opened.type !== 'projectile_visible' || landed.type !== 'projectile_impacted') return;
+    expect(landed.projectileId).toBe(opened.projectileId);
+
+    click(host, '[data-sound="radar-ping"]');
+    expect(audio.cues.at(-1)!.type).toBe('origin_zone_plotted');
+    click(host, '[data-sound="radio-click"]');
+    expect(audio.cues.at(-1)!.type).toBe('impact_contact');
+    click(host, '[data-sound="unit-scoot"]');
+    expect(audio.cues.at(-1)!.type).toBe('unit_scoot_started');
+
+    click(host, '[data-sound="ui-unit-select"]');
+    click(host, '[data-sound="ui-mode-toggle"]');
+    click(host, '[data-sound="ui-fire-confirm"]');
+    expect(audio.interfaceSounds).toEqual(['unit_select', 'mode_toggle', 'fire_confirm']);
+
+    const rockets = UNIT_PROFILES.mlrs.salvoCount;
+    const before = audio.cues.length;
+    click(host, '[data-sound="whistle-salvo-impact"]');
+    vi.advanceTimersByTime(10_000);
+    expect(audio.cues).toHaveLength(before + rockets * 2);
   });
 
   it('staggers a Salvo one ignition per rocket and cancels pending ones on dispose', () => {

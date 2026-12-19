@@ -132,6 +132,13 @@ export type PlaybackCue =
       readonly unitClass: UnitClass;
       readonly ordnanceType: OrdnanceType;
       readonly position: Vec3;
+      /**
+       * Length of the visible terminal window, `impactTimeSec - visibleFromTimeSec` of the masked
+       * launch (issue #82), so the incoming whistle can fill exactly that window. Both ends are
+       * already in the player's view; nothing about the hidden part of the flight is carried.
+       * Omitted by emitters that do not know it (test doubles).
+       */
+      readonly visibleWindowSec?: number;
     }
   | {
       readonly type: 'projectile_impacted';
@@ -184,11 +191,20 @@ export const DEFAULT_CLIENT_SETTINGS: ClientSettings = {
 } as const;
 
 /**
+ * Sounds for the player's own input (issue #82). `src/app/` plays one only in response to an
+ * accepted action of the player, so none of them can describe enemy state. A friendly Scoot is
+ * not here: it is heard through the `unit_scoot_started` cue.
+ */
+export type InterfaceSound = 'unit_select' | 'mode_toggle' | 'fire_confirm';
+
+/**
  * Audio port implemented by `src/audio/` and driven only by `src/app/` (ADR-0004).
  * It hears the match exclusively through `PlaybackCue`s, so it inherits their leak rule.
  */
 export interface AudioEngine {
   handleCue(cue: PlaybackCue): void;
+  /** Plays a sound for the player's own input. Optional for test doubles. */
+  playInterfaceSound?(sound: InterfaceSound): void;
   applySettings(settings: ClientSettings): void;
   dispose(): void;
 }

@@ -1,5 +1,5 @@
 /**
- * Procedural audio engine (issue #60, ADR-0004).
+ * Procedural audio engine (issues #60 and #82, ADR-0004).
  *
  * One `AudioContext`, created on the first user gesture (browsers refuse to start audio before
  * one). Voices feed a master gain, which feeds a `DynamicsCompressorNode` used as a limiter. A
@@ -11,15 +11,23 @@
  * every method is a silent no-op.
  */
 
-import type { AudioEngine, ClientSettings, PlaybackCue } from '../contracts/client';
+import type { AudioEngine, ClientSettings, InterfaceSound, PlaybackCue } from '../contracts/client';
 import { DEFAULT_CLIENT_SETTINGS } from '../contracts/client';
 import {
   IMPACT_DEFAULT_DISTANCE_METERS,
   IMPACT_PROFILES,
   LAUNCH_LEVELS,
+  QUIET_LEVELS,
+  WHISTLE_PROFILES,
   buildHowitzerDischarge,
   buildImpact,
+  buildIncomingWhistle,
+  buildInterfaceSound,
   buildMlrsIgnition,
+  buildRadarPing,
+  buildRadioClick,
+  buildUnitScoot,
+  whistleDurationSec,
   impactDistanceCutoffHz,
   impactDistanceGain,
   type BuiltSound,
@@ -33,6 +41,11 @@ export const AUDIO_VOICE_CAP = 12;
 const UNLOCK_EVENTS = ['pointerdown', 'pointerup', 'keydown', 'touchend'] as const;
 const STEAL_FADE_SEC = 0.03;
 const NOISE_BUFFER_SEC = 2;
+/**
+ * Intel and interface sounds of the same kind closer together than this are played once. A
+ * fast-forwarded turn can deliver a whole Salvo's Impact Contacts in one frame.
+ */
+const QUIET_REPEAT_GUARD_SEC = 0.05;
 
 export interface VoiceTraceEvent {
   readonly kind: SoundKind;
@@ -40,6 +53,8 @@ export interface VoiceTraceEvent {
   readonly startTimeSec: number;
   /** Bus level after ordnance and distance scaling, before master volume. */
   readonly level: number;
+  /** Scheduled length of the voice. */
+  readonly durationSec: number;
 }
 
 export interface AudioEngineOptions {
@@ -56,6 +71,7 @@ export interface AudioEngineOptions {
 
 /** The port plus read-only diagnostics. `src/app/` needs only the `AudioEngine` part. */
 export interface ProceduralAudioEngine extends AudioEngine {
+  playInterfaceSound(sound: InterfaceSound): void;
   /** Voices currently counted against `AUDIO_VOICE_CAP`. */
   readonly activeVoiceCount: number;
 }
@@ -93,6 +109,9 @@ export function createAudioEngine(options: AudioEngineOptions = {}): ProceduralA
   let disposed = false;
   let settings: ClientSettings = DEFAULT_CLIENT_SETTINGS;
   let voices: Voice[] = [];
+  /** Whistles still sounding, by projectile, so the impact can end its own whistle. */
+  const whistles = new Map<string, Voice>();
+  const lastQuietStartSec = new Map<SoundKind, number>();
 
   const isHidden = (): boolean => doc?.visibilityState === 'hidden';
 
@@ -169,12 +188,10 @@ export function createAudioEngine(options: AudioEngineOptions = {}): ProceduralA
     voices = voices.filter((v) => v.endTimeSec > now);
   };
 
-  const stealOldestVoice = (now: number): void => {
-    const stolen = voices.shift();
-    if (!stolen) return;
-    stolen.bus.gain.cancelScheduledValues(now);
-    stolen.bus.gain.setTargetAtTime(0, now, STEAL_FADE_SEC / 5);
-    for (const source of stolen.sources) {
+  const fadeOutVoice = (voice: Voice, now: number): void => {
+    voice.bus.gain.cancelScheduledValues(now);
+    voice.bus.gain.setTargetAtTime(0, now, STEAL_FADE_SEC / 5);
+    for (const source of voice.sources) {
       try {
         source.stop(now + STEAL_FADE_SEC);
       } catch {
@@ -183,15 +200,28 @@ export function createAudioEngine(options: AudioEngineOptions = {}): ProceduralA
     }
   };
 
+  const stealOldestVoice = (now: number): void => {
+    const stolen = voices.shift();
+    if (stolen) fadeOutVoice(stolen, now);
+  };
+
+  /** Ends a voice early and frees its slot (a whistle whose impact has arrived). */
+  const cutVoice = (voice: Voice, now: number): void => {
+    const index = voices.indexOf(voice);
+    if (index < 0) return;
+    voices.splice(index, 1);
+    fadeOutVoice(voice, now);
+  };
+
   const play = (
     kind: SoundKind,
     level: number,
     build: (sc: SoundContext, out: AudioNode, t0: number) => BuiltSound,
     lowpassHz?: number,
-  ): void => {
+  ): Voice | null => {
     // Muted or hidden: skip the voice entirely. Scheduling against a suspended clock would
     // replay every skipped sound at once when the tab comes back.
-    if (!ctx || !master || !sound || settings.muted || isHidden()) return;
+    if (!ctx || !master || !sound || settings.muted || isHidden()) return null;
     const now = ctx.currentTime;
     pruneEndedVoices(now);
     while (voices.length >= AUDIO_VOICE_CAP) stealOldestVoice(now);
@@ -217,8 +247,22 @@ export function createAudioEngine(options: AudioEngineOptions = {}): ProceduralA
       };
     }
 
-    voices.push({ bus, sources: built.sources, endTimeSec: now + built.durationSec });
-    options.onVoice?.({ kind, startTimeSec: now, level });
+    const voice: Voice = { bus, sources: built.sources, endTimeSec: now + built.durationSec };
+    voices.push(voice);
+    options.onVoice?.({ kind, startTimeSec: now, level, durationSec: built.durationSec });
+    return voice;
+  };
+
+  /** Intel, Scoot and interface sounds: quiet, and never doubled up inside one frame. */
+  const playQuiet = (
+    kind: keyof typeof QUIET_LEVELS,
+    build: (sc: SoundContext, out: AudioNode, t0: number) => BuiltSound,
+  ): void => {
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const last = lastQuietStartSec.get(kind);
+    if (last !== undefined && now - last < QUIET_REPEAT_GUARD_SEC) return;
+    if (play(kind, QUIET_LEVELS[kind], build)) lastQuietStartSec.set(kind, now);
   };
 
   return {
@@ -239,7 +283,38 @@ export function createAudioEngine(options: AudioEngineOptions = {}): ProceduralA
             play('howitzer_discharge', LAUNCH_LEVELS.howitzer_discharge, buildHowitzerDischarge);
           }
           break;
+        case 'projectile_visible': {
+          // Incoming fire only: this cue exists just for terminal-masked projectiles, and fires
+          // when the visible window opens. The whistle fills that window and nothing more; its
+          // pitch and length come from the window, never from the hidden flight (ADR-0001).
+          const ordnanceType = cue.ordnanceType;
+          const durationSec = whistleDurationSec(cue.visibleWindowSec);
+          const voice = play('incoming_whistle', WHISTLE_PROFILES[ordnanceType].level, (sc, out, t0) =>
+            buildIncomingWhistle(sc, out, t0, ordnanceType, durationSec),
+          );
+          if (ctx) {
+            for (const [id, v] of whistles) if (v.endTimeSec <= ctx.currentTime) whistles.delete(id);
+          }
+          if (voice) whistles.set(cue.projectileId, voice);
+          break;
+        }
+        case 'origin_zone_plotted':
+          playQuiet('radar_ping', buildRadarPing);
+          break;
+        case 'impact_contact':
+          playQuiet('radio_click', buildRadioClick);
+          break;
+        case 'unit_scoot_started':
+          // Emitted for the viewer's own Units only, so an AI Scoot is always silent (ADR-0001).
+          playQuiet('unit_scoot', buildUnitScoot);
+          break;
         case 'projectile_impacted': {
+          // The whistle ends on its impact, also when playback is skipped or fast-forwarded.
+          const whistle = whistles.get(cue.projectileId);
+          if (whistle && ctx) {
+            cutVoice(whistle, ctx.currentTime);
+            whistles.delete(cue.projectileId);
+          }
           // Loudness depends on ordnance type and camera distance only: never on who fired,
           // and never on whether anything was hit (the cue does not even say).
           const distance = cue.cameraDistanceMeters ?? IMPACT_DEFAULT_DISTANCE_METERS;
@@ -254,9 +329,14 @@ export function createAudioEngine(options: AudioEngineOptions = {}): ProceduralA
           break;
         }
         default:
-          // Every other cue is silent in this ticket (incoming whistle and UI sounds are #82).
+          // `incoming_visible`, `ai_held_fire`, `unit_destroyed` and `unit_scoot_ended` are silent.
           break;
       }
+    },
+
+    playInterfaceSound(kind: InterfaceSound): void {
+      if (disposed) return;
+      playQuiet(`ui_${kind}`, (sc, out, t0) => buildInterfaceSound(sc, out, t0, kind));
     },
 
     applySettings(next: ClientSettings): void {
@@ -272,6 +352,7 @@ export function createAudioEngine(options: AudioEngineOptions = {}): ProceduralA
       removeUnlockListeners();
       doc?.removeEventListener('visibilitychange', onVisibilityChange);
       voices = [];
+      whistles.clear();
       if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => {});
       ctx = null;
       master = null;
