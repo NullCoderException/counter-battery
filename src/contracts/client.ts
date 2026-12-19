@@ -37,7 +37,15 @@ import type {
 // Interaction Modes, Arc Presets & Camera Targets
 // ---------------------------------------------------------------------------
 
-export type InteractionMode = 'aim' | 'scoot';
+export type InteractionMode = 'aim' | 'scoot' | 'pin';
+
+export const MAX_MAP_PINS = 12;
+
+export interface MapPin {
+  readonly id: string;
+  readonly position: Vec2;
+  readonly turnPlaced: number;
+}
 
 export type ArcPreset = 'low' | 'standard' | 'high';
 
@@ -91,6 +99,7 @@ export interface InteractionState {
   readonly hoveredTerrainPoint: Vec3 | null;
   readonly playbackPhase: PlaybackPhase;
   readonly inspectingBattlefield: boolean;
+  readonly mapPins?: readonly MapPin[];
 }
 
 /**
@@ -285,6 +294,8 @@ export interface HudState {
   readonly matchOutcome: MatchOutcome | null;
   readonly inspectingBattlefield: boolean;
   readonly statusPillText: string | null;
+  /** Client-only player-placed chalk pins on the terrain (never enters `src/sim/`). */
+  readonly mapPins?: readonly MapPin[];
   /** Player preferences shown by the top-bar settings control (defaults when omitted). */
   readonly settings?: ClientSettings;
 }
@@ -305,6 +316,7 @@ export interface HudHandlers {
   readonly onToggleHotkeyOverlay?: () => void;
   readonly onOpenMatchStart?: () => void;
   readonly onChangeSettings?: (patch: Partial<ClientSettings>) => void;
+  readonly onClearMapPins?: () => void;
 }
 
 export interface HudController {
@@ -338,4 +350,6 @@ export interface ClientSessionState {
   readonly cameraYawRad: number;
   /** Sector Bookmark the camera was last sent to (drives the bookmark strip highlight). */
   readonly activeBookmark: SectorBookmark | null;
+  /** Client-only player-placed map pins (cleared on New Match). */
+  readonly mapPins: readonly MapPin[];
 }

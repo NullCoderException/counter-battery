@@ -58,8 +58,8 @@ function formatMeters(value: number): string {
 }
 
 /**
- * Renders the Aim / Scoot (`M`) mode segmented toggle and contextual Scoot-mode
- * Movement Budget + live hover path readout inside the Fire Control Dock.
+ * Renders the Aim / Scoot (`M`) / Pin (`P`) mode segmented toggle and contextual
+ * Scoot-mode Movement Budget + live hover path readout inside the Fire Control Dock.
  */
 export function createScootControls(handlers: HudHandlers): ScootControlsView {
   const modeToggleRow = document.createElement('div');
@@ -82,7 +82,15 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
   scootBtn.textContent = 'Scoot [M]';
   scootBtn.addEventListener('click', () => handlers.onSetMode('scoot'));
 
-  modeToggleRow.append(aimBtn, scootBtn);
+  const pinBtn = document.createElement('button');
+  pinBtn.type = 'button';
+  pinBtn.className = 'cb-mode-btn';
+  pinBtn.dataset.hudModeBtn = 'pin';
+  pinBtn.textContent = 'Pin [P]';
+  pinBtn.title = 'Map Pin mode (P)';
+  pinBtn.addEventListener('click', () => handlers.onSetMode('pin'));
+
+  modeToggleRow.append(aimBtn, scootBtn, pinBtn);
 
   const panelEl = document.createElement('div');
   panelEl.className = 'cb-scoot-panel';
@@ -120,16 +128,23 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
     update(hudState: HudState, isPlayerIdle: boolean): void {
       const selectedUnit =
         hudState.friendlyUnits.find((u) => u.id === hudState.selectedUnitId) ?? null;
-      const isAim = hudState.mode === 'aim';
-      const isScoot = hudState.mode === 'scoot';
+      const isAimMode = hudState.mode === 'aim';
+      const isScootMode = hudState.mode === 'scoot';
+      const isPinMode = hudState.mode === 'pin';
+      const pinCount = hudState.mapPins?.length ?? 0;
 
-      aimBtn.dataset.active = isAim ? 'true' : 'false';
-      aimBtn.setAttribute('aria-pressed', isAim ? 'true' : 'false');
+      aimBtn.dataset.active = isAimMode ? 'true' : 'false';
+      aimBtn.setAttribute('aria-pressed', isAimMode ? 'true' : 'false');
       aimBtn.disabled = !isPlayerIdle || !selectedUnit || selectedUnit.destroyed;
 
-      scootBtn.dataset.active = isScoot ? 'true' : 'false';
-      scootBtn.setAttribute('aria-pressed', isScoot ? 'true' : 'false');
+      scootBtn.dataset.active = isScootMode ? 'true' : 'false';
+      scootBtn.setAttribute('aria-pressed', isScootMode ? 'true' : 'false');
       scootBtn.disabled = !isPlayerIdle || !hudState.canScoot;
+
+      pinBtn.dataset.active = isPinMode ? 'true' : 'false';
+      pinBtn.setAttribute('aria-pressed', isPinMode ? 'true' : 'false');
+      pinBtn.disabled = !isPlayerIdle;
+      pinBtn.textContent = pinCount > 0 ? `Pin [P] · ${pinCount}` : 'Pin [P]';
 
       if (selectedUnit?.isPinned) {
         scootBtn.title = 'Pinned by >32° slopes — Aim & Fire still available';
@@ -139,7 +154,7 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
         scootBtn.title = 'Toggle Scoot mode (M)';
       }
 
-      panelEl.hidden = !isScoot;
+      panelEl.hidden = !isScootMode;
       if (!selectedUnit) {
         budgetValue.textContent = '0 / 0 m';
         barFill.style.width = '0%';

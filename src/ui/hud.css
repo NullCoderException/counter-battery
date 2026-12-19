@@ -1230,6 +1230,12 @@
   gap: 8px;
 }
 
+.cb-aim-presets[hidden],
+.cb-aim-prev[hidden],
+.cb-fire-dock__fields[hidden] {
+  display: none;
+}
+
 .cb-aim-field {
   display: flex;
   flex-direction: column;
@@ -1524,8 +1530,8 @@
 /* Shoot-and-Scoot mode toggle & contextual Movement Budget panel (#37) */
 .cb-mode-toggle {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
   padding: 3px;
   border-radius: 7px;
   background: rgba(8, 12, 18, 0.72);
@@ -1561,6 +1567,12 @@
   background: rgba(20, 184, 166, 0.24);
   border-color: rgba(45, 212, 191, 0.78);
   color: #ccfbf1;
+}
+
+.cb-mode-btn[data-hud-mode-btn='pin'][data-active='true'] {
+  background: rgba(245, 240, 225, 0.2);
+  border-color: rgba(245, 240, 225, 0.78);
+  color: #faf6eb;
 }
 
 .cb-mode-btn:disabled {
@@ -1634,4 +1646,76 @@
 .cb-scoot-panel__hover[data-state='invalid'],
 .cb-scoot-panel__hover[data-state='pinned'] {
   color: #fca5a5;
+}
+
+/* Map Pin tool panel (#80) */
+.cb-pin-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: rgba(8, 12, 18, 0.75);
+  border: 1px solid rgba(245, 240, 225, 0.34);
+}
+
+.cb-pin-panel[hidden] {
+  display: none;
+}
+
+.cb-pin-panel__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cb-pin-panel__meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.cb-pin-panel__label {
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #cbd5e1;
+}
+
+.cb-pin-panel__value {
+  font-weight: 700;
+  color: #faf6eb;
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-pin-panel__clear {
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 5px;
+  border: 1px solid rgba(245, 240, 225, 0.4);
+  background: rgba(245, 240, 225, 0.12);
+  color: #faf6eb;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.cb-pin-panel__clear:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.22);
+  border-color: rgba(251, 113, 133, 0.72);
+  color: #ffe4e6;
+}
+
+.cb-pin-panel__clear:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.cb-pin-panel__hint {
+  font-size: 11px;
+  color: #cbd5e1;
+  line-height: 1.3;
 }

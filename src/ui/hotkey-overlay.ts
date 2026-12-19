@@ -29,6 +29,7 @@ const HOTKEY_GROUPS: readonly HotkeyGroup[] = [
     items: [
       { keys: 'Tab / Click Card or Hull', description: 'Select friendly Howitzer or MLRS' },
       { keys: 'M', description: 'Toggle Aim / Scoot mode' },
+      { keys: 'P', description: 'Toggle Pin mode (place or remove chalk map pins)' },
       { keys: 'LMB inside Cyan Footprint', description: 'Scoot activated Unit (Crater 1.75× · >32° blocked)' },
     ],
   },

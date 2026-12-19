@@ -38,6 +38,9 @@ export const OVERLAY_RENDER_ORDER = {
   // Tier 2
   impactContactRing: 11,
   impactContactBadge: 17,
+  // Player chalk map pins (above Origin Zones, below Aiming)
+  mapPinMark: 14,
+  mapPinBadge: 18,
   // Tier 1 (highest)
   ghostArc: 19,
   salvoRing: 20,

@@ -1,11 +1,12 @@
-import type {
-  AudioEngine,
-  ClientSessionState,
-  DioramaRenderer,
-  HudController,
-  HudHandlers,
-  MountHudFn,
-  PlaybackCue,
+import {
+  MAX_MAP_PINS,
+  type AudioEngine,
+  type ClientSessionState,
+  type DioramaRenderer,
+  type HudController,
+  type HudHandlers,
+  type MountHudFn,
+  type PlaybackCue,
 } from '../contracts/client';
 import {
   DEFAULT_DIFFICULTY_PRESET,
@@ -37,6 +38,7 @@ import {
   normalizeDraftAim,
   projectHudState,
   projectInteractionState,
+  toggleMapPinAt,
 } from './session-state';
 import { createSettingsStore, type SettingsStore } from './settings-store';
 
@@ -105,8 +107,16 @@ export function createAppCoordinator(
     openMatchStartOnMount,
   );
   let pinnedGroundTarget: { readonly x: number; readonly y: number; readonly z: number } | null = null;
+  let nextMapPinSeq = 1;
   let isAnimatingMove = false;
   let disposed = false;
+
+  const isMatchInteractionIdle = (): boolean =>
+    !disposed &&
+    !isAnimatingMove &&
+    !session.matchStartOpen &&
+    session.playbackPhase === 'idle' &&
+    currentView.matchOutcome === null;
 
   const isTextInputFocused = (target: EventTarget | null): boolean => {
     const activeEl =
@@ -647,6 +657,7 @@ export function createAppCoordinator(
         seed: nextSeed,
       });
       pinnedGroundTarget = null;
+      nextMapPinSeq = 1;
       currentView = engine.getFactionView('player');
       session = {
         ...createInitialSessionState(currentView, fixture.initialAim, false),
@@ -691,6 +702,14 @@ export function createAppCoordinator(
       };
       updateHudOnly();
     },
+    onClearMapPins: () => {
+      if (disposed || session.mapPins.length === 0) return;
+      session = {
+        ...session,
+        mapPins: [],
+      };
+      syncAll();
+    },
   };
 
   const cycleUnitSelection = (): void => {
@@ -730,6 +749,10 @@ export function createAppCoordinator(
       if (session.playbackPhase !== 'idle' || isAnimatingMove || currentView.matchOutcome !== null) return;
       event.preventDefault();
       handlers.onSetMode(session.mode === 'scoot' ? 'aim' : 'scoot');
+    } else if (event.key.toLowerCase() === 'p') {
+      if (!isMatchInteractionIdle()) return;
+      event.preventDefault();
+      handlers.onSetMode(session.mode === 'pin' ? 'aim' : 'pin');
     } else if (event.key === 'Escape' || event.key === ' ') {
       // Esc / Space skip the cinematic shot camera and hand control back immediately.
       if (event.key === ' ' && session.playbackPhase === 'idle') return;
@@ -762,6 +785,26 @@ export function createAppCoordinator(
       session = { ...session, hoveredTerrainPoint: worldPos };
     },
     onTerrainClick: (worldPos, modifiers) => {
+      if (session.mode === 'pin') {
+        if (!isMatchInteractionIdle()) return;
+        const toggleResult = toggleMapPinAt(
+          session.mapPins,
+          worldPos,
+          currentView.turnNumber,
+          () => `pin-${nextMapPinSeq++}`,
+        );
+        if (toggleResult.kind === 'limit_reached') {
+          hud.pushToast({
+            message: `Pin limit reached (${MAX_MAP_PINS}/${MAX_MAP_PINS}) — click a pin to remove or clear all`,
+            tone: 'warning',
+            durationMs: 2500,
+          });
+          return;
+        }
+        session = { ...session, mapPins: toggleResult.mapPins };
+        syncAll();
+        return;
+      }
       if (session.mode === 'scoot') {
         void runMove(worldPos);
         return;
