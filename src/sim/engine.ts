@@ -12,6 +12,7 @@ import {
   type MatchOutcome,
   type MatchSnapshot,
   type PlayerCommand,
+  type RevealedMatchHistory,
   type TerrainArchetype,
   type TimelineEvent,
   type TurnEndedEvent,
@@ -32,6 +33,7 @@ import {
   ageObserverIntelOnOpposingTurnEnd,
   projectFactionView,
 } from './fog-of-war';
+import { createHistory, recordTurnUnits, revealHistory } from './history';
 import { createPrng, normalizeSeed } from './prng';
 import { advanceSideReloadCooldownsOnTurnEnd, resolveFireSalvo } from './salvo';
 import { refreshPinnedStates, resolveScootMove } from './scoot';
@@ -78,6 +80,7 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
       }
 
       if (command.type === 'end_turn') {
+        recordTurnUnits(state);
         advanceSideReloadCooldownsOnTurnEnd(state, 'player');
         ageObserverIntelOnOpposingTurnEnd(state, 'player');
         resetSideTurnResources(state, 'ai');
@@ -277,6 +280,7 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
             }
           }
 
+          recordTurnUnits(state);
           advanceSideReloadCooldownsOnTurnEnd(state, 'ai');
           ageObserverIntelOnOpposingTurnEnd(state, 'ai');
 
@@ -310,6 +314,7 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
       }
 
       const heldFireSec = preset.heldFireBeatSec;
+      recordTurnUnits(state);
       advanceSideReloadCooldownsOnTurnEnd(state, 'ai');
       ageObserverIntelOnOpposingTurnEnd(state, 'ai');
       state.turnNumber += 1;
@@ -350,6 +355,14 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
 
     isMatchOver(): MatchOutcome | null {
       return evaluateMatchOutcome(state);
+    },
+
+    getRevealedHistory(): RevealedMatchHistory | null {
+      // Structural no-leak gate (ADR-0001): this is the only reader of `state.history`, and it
+      // answers only once the match is decided.
+      const outcome = evaluateMatchOutcome(state);
+      if (outcome === null || state.history === null) return null;
+      return revealHistory(state.history, outcome);
     },
   };
 }
@@ -465,6 +478,7 @@ export function createMatchEngine(config: MatchConfig): MatchEngine {
     cratersCarved: 0,
     nextProjectileSeq: 1,
     nextIntelSeq: 1,
+    history: config.recordHistory === false ? null : createHistory(units),
   };
 
   refreshPinnedStates(state);

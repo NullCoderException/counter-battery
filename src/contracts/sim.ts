@@ -810,6 +810,12 @@ export interface MatchConfig {
   readonly archetype?: BattlefieldArchetype;
   /** Optional flat terrain override used by the Phase 0.5 walking skeleton and deterministic test fixtures. */
   readonly flatTerrain?: boolean;
+  /**
+   * Set to `false` to skip match-history recording (issue #64); `getRevealedHistory()` then
+   * always returns `null`. Recording is on by default and never affects outcomes, so this only
+   * exists for bulk headless runs and for the determinism test that proves that claim.
+   */
+  readonly recordHistory?: boolean;
 }
 
 export interface MatchSnapshot {
@@ -826,6 +832,89 @@ export interface AiTurnResult {
   readonly view: FactionView;
 }
 
+/**
+ * Post-match reveal (issue #64). The true, unmasked record of a match. It is only ever returned
+ * by `MatchEngine.getRevealedHistory()` once the match is decided (ADR-0001 holds during play).
+ */
+export interface RevealedUnitState {
+  readonly unitId: UnitId;
+  readonly side: FactionSide;
+  readonly unitClass: UnitClass;
+  readonly position: Vec2;
+  readonly hp: number;
+}
+
+export interface RevealedScootAction {
+  readonly type: 'scoot';
+  readonly unitId: UnitId;
+  readonly side: FactionSide;
+  /** Full ground path actually driven, first waypoint = start, last = destination. */
+  readonly waypoints: readonly Vec3[];
+  readonly costMeters: number;
+}
+
+export interface RevealedProjectile {
+  readonly projectileId: ProjectileId;
+  /**
+   * Closed-form flight: position(t) = origin + initialVelocity * t + 0.5 * (windAccel, -g) * t^2
+   * for t in [0, impactTimeSec - launchTimeSec]. Never masked.
+   */
+  readonly origin: Vec3;
+  readonly initialVelocity: Vec3;
+  readonly windAccel: Vec2;
+  readonly launchTimeSec: number;
+  readonly impactTimeSec: number;
+  readonly impactPosition: Vec3;
+  readonly outOfBounds: boolean;
+  readonly craterPatch: CraterPatch | null;
+}
+
+export interface RevealedFireAction {
+  readonly type: 'fire';
+  readonly unitId: UnitId;
+  readonly side: FactionSide;
+  readonly unitClass: UnitClass;
+  readonly ordnanceType: OrdnanceType;
+  readonly aim: AimSolution;
+  /** True launch point of the firing Unit. */
+  readonly launchPoint: Vec3;
+  /** One entry per shell or rocket, in impact order. */
+  readonly projectiles: readonly RevealedProjectile[];
+}
+
+export type RevealedAction = RevealedScootAction | RevealedFireAction;
+
+/** Intel newly issued to one side during a turn, as that side first saw it. */
+export interface RevealedIntelIssued {
+  readonly originZones: readonly OriginZoneIntel[];
+  readonly impactContacts: readonly ImpactContactIntel[];
+}
+
+/** One side's turn. A full round is the player's record followed by the AI's, same `turnNumber`. */
+export interface RevealedTurnRecord {
+  readonly turnNumber: number;
+  readonly side: FactionSide;
+  readonly wind: WindVector;
+  /** Scoots and Fire Actions in the order they resolved. */
+  readonly actions: readonly RevealedAction[];
+  readonly intelIssued: {
+    readonly player: RevealedIntelIssued;
+    readonly ai: RevealedIntelIssued;
+  };
+  /** Every Unit's true position and HP when this turn ended (or when the match was decided). */
+  readonly unitsAtEnd: readonly RevealedUnitState[];
+}
+
+export interface RevealedMatchHistory {
+  /**
+   * Unit states when recording began: match start, or the restore point for a snapshot that
+   * predates history recording.
+   */
+  readonly initialUnits: readonly RevealedUnitState[];
+  readonly turns: readonly RevealedTurnRecord[];
+  readonly outcome: MatchOutcome;
+}
+
 /** Single encapsulated simulation engine port exposed by `src/sim/index.ts`. */
 export interface MatchEngine {
   getFactionView(side: FactionSide): FactionView;
@@ -838,6 +927,11 @@ export interface MatchEngine {
   stepAiTurn(): AiTurnResult;
   exportSnapshot(): MatchSnapshot;
   isMatchOver(): MatchOutcome | null;
+  /**
+   * The full unmasked match record. Returns `null` for as long as `isMatchOver()` is `null`;
+   * there is no way to read history from a match still in play.
+   */
+  getRevealedHistory(): RevealedMatchHistory | null;
 }
 
 export type ClipRiskReason = 'none' | 'terrain_clip' | 'friendly_splash' | 'both';

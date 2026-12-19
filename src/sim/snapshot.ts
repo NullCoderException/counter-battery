@@ -16,6 +16,7 @@ import {
   type WindVector,
 } from '../contracts/sim';
 import { createEmptyAiMemory, type AiEpistemicMemory } from './ai-commander';
+import { deserializeHistory, serializeHistory, type InternalHistory } from './history';
 import { restorePrng, type Prng } from './prng';
 import { GRID_VERTICES } from './terrain';
 
@@ -89,6 +90,8 @@ export interface InternalMatchState {
   cratersCarved: number;
   nextProjectileSeq: number;
   nextIntelSeq: number;
+  /** Write-only match record (#64); `null` when `MatchConfig.recordHistory` is false. */
+  history: InternalHistory | null;
 }
 
 export const ZERO_WIND: WindVector = { x: 0, z: 0, speed: 0, headingDeg: 0 };
@@ -364,6 +367,7 @@ export function serializeMatchState(state: InternalMatchState): MatchSnapshot {
       cratersCarved: state.cratersCarved,
       nextProjectileSeq: state.nextProjectileSeq,
       nextIntelSeq: state.nextIntelSeq,
+      ...(state.history ? { history: serializeHistory(state.history) } : {}),
     },
   };
 }
@@ -412,5 +416,6 @@ export function deserializeMatchState(snapshot: MatchSnapshot): InternalMatchSta
     cratersCarved: typeof raw.cratersCarved === 'number' ? raw.cratersCarved : 0,
     nextProjectileSeq: typeof raw.nextProjectileSeq === 'number' ? raw.nextProjectileSeq : 1,
     nextIntelSeq: typeof raw.nextIntelSeq === 'number' ? raw.nextIntelSeq : 1,
+    history: deserializeHistory(raw.history, units),
   };
 }
