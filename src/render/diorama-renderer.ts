@@ -5,6 +5,7 @@ import {
   type ClientSettings,
   type DioramaRenderer,
   type InteractionState,
+  type MapPin,
   type PlaybackCue,
   type PointerModifiers,
   type RendererCallbacks,
@@ -27,6 +28,7 @@ import {
   createImpactContactOverlay,
   type ImpactContactOverlayHandle,
 } from './impact-contact-overlay';
+import { createMapPinOverlay, type MapPinOverlayHandle } from './map-pin-overlay';
 import {
   createOriginZoneOverlay,
   type OriginZoneOverlayHandle,
@@ -77,6 +79,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let originZoneOverlay: OriginZoneOverlayHandle | null = null;
   let impactContactOverlay: ImpactContactOverlayHandle | null = null;
   let revealOverlay: RevealOverlayHandle | null = null;
+  let mapPinOverlay: MapPinOverlayHandle | null = null;
+  let lastSyncedMapPins: readonly MapPin[] | undefined = undefined;
   let liveOriginZones: FactionView['intel']['originZones'] = [];
   let projectileGroup: THREE.Group | null = null;
   const projectileVisuals = new Map<string, ProjectileVisualHandle>();
@@ -123,6 +127,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       deploymentZoneOverlay,
       originZoneOverlay,
       impactContactOverlay,
+      mapPinOverlay,
       scootOverlay,
       trajectoryOverlay,
       revealOverlay,
@@ -220,6 +225,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
     for (const wreck of wreckMeshes.values()) {
       wreck.settleOnTerrain(liveTerrain);
     }
+    mapPinOverlay?.drapeOnTerrain(liveTerrain);
   };
 
   const upsertWreckMesh = (wreck: DestroyedWreckView): void => {
@@ -344,6 +350,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
 
       impactContactOverlay = createImpactContactOverlay();
       scene.add(impactContactOverlay.group);
+
+      mapPinOverlay = createMapPinOverlay();
+      scene.add(mapPinOverlay.group);
 
       shotCamera = createShotCameraController();
 
@@ -616,6 +625,12 @@ export function buildDioramaRenderer(): DioramaRenderer {
           playbackTapStart = { x: event.clientX, y: event.clientY };
           return;
         }
+        if (latestInteraction?.mode === 'pin') {
+          const terrainHit = pickTerrain(event);
+          if (!terrainHit) return;
+          callbacks.onTerrainClick(terrainHit, toModifiers(event));
+          return;
+        }
         if (!event.shiftKey) {
           const hitUnitId = pickUnitId(event);
           if (hitUnitId) {
@@ -635,7 +650,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
         }
         const terrainHit = pickTerrain(event);
         if (!terrainHit) return;
-        if (latestInteraction?.mode !== 'scoot') {
+        if (latestInteraction?.mode === 'aim') {
           isTerrainDragging = true;
           dragAnchor = terrainHit;
         }
@@ -643,6 +658,10 @@ export function buildDioramaRenderer(): DioramaRenderer {
       };
 
       const onPointerMove = (event: PointerEvent): void => {
+        if (latestInteraction?.mode !== 'aim') {
+          isTerrainDragging = false;
+          isShiftBending = false;
+        }
         if (isShiftBending) {
           if (!event.shiftKey && isTerrainDragging) {
             isShiftBending = false;
@@ -746,6 +765,13 @@ export function buildDioramaRenderer(): DioramaRenderer {
       scootOverlay?.sync(view, interactionState);
       // Frees every Reveal buffer as soon as the model goes away (Reveal off, New Match).
       revealOverlay?.sync(interactionState.reveal ?? null, liveTerrain ?? view.terrain);
+      if (webglRenderer) {
+        webglRenderer.domElement.style.cursor = interactionState.mode === 'pin' ? 'crosshair' : '';
+      }
+      if (viewChanged || interactionState.mapPins !== lastSyncedMapPins) {
+        lastSyncedMapPins = interactionState.mapPins;
+        mapPinOverlay?.sync(interactionState.mapPins ?? [], liveTerrain ?? view.terrain);
+      }
     },
 
     playTimeline(timeline: ResolutionTimeline, onCue: (cue: PlaybackCue) => void): Promise<void> {
@@ -870,6 +896,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
       liveOriginZones = [];
       impactContactOverlay?.dispose();
       impactContactOverlay = null;
+      mapPinOverlay?.dispose();
+      mapPinOverlay = null;
+      lastSyncedMapPins = undefined;
       for (const visual of projectileVisuals.values()) {
         visual.dispose();
       }

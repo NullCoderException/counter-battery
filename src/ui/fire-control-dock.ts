@@ -1,5 +1,6 @@
 import type { HudHandlers, HudState } from '../contracts/client';
 import { createAimControls } from './aim-controls';
+import { createMapPinPanel } from './pin-controls';
 import { createScootControls } from './scoot-controls';
 
 export interface FireControlDockView {
@@ -23,6 +24,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
 
   const aimControls = createAimControls(handlers);
   const scootControls = createScootControls(handlers);
+  const mapPinPanel = createMapPinPanel(handlers);
 
   const actionsRow = document.createElement('div');
   actionsRow.className = 'cb-fire-dock__actions';
@@ -46,6 +48,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
     header,
     scootControls.modeToggleRow,
     scootControls.panelEl,
+    mapPinPanel.element,
     aimControls.presetsRow,
     aimControls.fieldsRow,
     aimControls.prevRow,
@@ -92,16 +95,17 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
         statusEl.textContent = hudState.canFire ? 'READY' : 'FIRED';
       }
 
-      const isScootMode = hudState.mode === 'scoot';
+      const isAimMode = hudState.mode === 'aim';
       dock.dataset.interactionMode = hudState.mode;
-      aimControls.presetsRow.hidden = isScootMode;
-      aimControls.fieldsRow.hidden = isScootMode;
-      aimControls.prevRow.hidden = isScootMode;
+      aimControls.presetsRow.hidden = !isAimMode;
+      aimControls.fieldsRow.hidden = !isAimMode;
+      aimControls.prevRow.hidden = !isAimMode;
       aimControls.update(hudState, canAdjustAim);
-      if (isScootMode) {
+      if (!isAimMode) {
         aimControls.clipRiskBanner.hidden = true;
       }
       scootControls.update(hudState, isPlayerIdle);
+      mapPinPanel.update(hudState, isPlayerIdle);
 
       fireBtn.disabled = !isPlayerIdle || !hudState.canFire;
       fireBtn.dataset.clipRisk = hudState.clipRisk?.hasRisk ? 'true' : 'false';
@@ -113,6 +117,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
     dispose(): void {
       aimControls.dispose();
       scootControls.dispose();
+      mapPinPanel.dispose();
     },
   };
 }

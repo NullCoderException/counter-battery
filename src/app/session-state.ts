@@ -1,9 +1,11 @@
 import {
   DEFAULT_CLIENT_SETTINGS,
+  MAX_MAP_PINS,
   type ClientSessionState,
   type ClientSettings,
   type HudState,
   type InteractionState,
+  type MapPin,
   type PlaybackPhase,
   type RevealOverlayModel,
 } from '../contracts/client';
@@ -12,7 +14,49 @@ import {
   type AimPreviewResult,
   type AimSolution,
   type FactionView,
+  type Vec2,
 } from '../contracts/sim';
+
+export const MAP_PIN_HIT_RADIUS_METERS = 4.5;
+
+export type ToggleMapPinResult =
+  | { readonly kind: 'added'; readonly mapPins: readonly MapPin[] }
+  | { readonly kind: 'removed'; readonly mapPins: readonly MapPin[] }
+  | { readonly kind: 'limit_reached'; readonly mapPins: readonly MapPin[] };
+
+/**
+ * Pure client-only map pin toggle: clicking within `MAP_PIN_HIT_RADIUS_METERS` of an existing
+ * pin removes the nearest one; otherwise places a new turn-tagged pin up to `MAX_MAP_PINS`.
+ */
+export function toggleMapPinAt(
+  pins: readonly MapPin[],
+  worldPos: Vec2,
+  turnPlaced: number,
+  createId: () => string,
+): ToggleMapPinResult {
+  let closestIndex = -1;
+  let closestDist = MAP_PIN_HIT_RADIUS_METERS;
+  for (let i = 0; i < pins.length; i += 1) {
+    const pin = pins[i]!;
+    const dist = Math.hypot(pin.position.x - worldPos.x, pin.position.z - worldPos.z);
+    if (dist <= closestDist) {
+      closestDist = dist;
+      closestIndex = i;
+    }
+  }
+  if (closestIndex >= 0) {
+    return { kind: 'removed', mapPins: pins.filter((_, i) => i !== closestIndex) };
+  }
+  if (pins.length >= MAX_MAP_PINS) {
+    return { kind: 'limit_reached', mapPins: pins };
+  }
+  const nextPin: MapPin = {
+    id: createId(),
+    position: { x: worldPos.x, z: worldPos.z },
+    turnPlaced,
+  };
+  return { kind: 'added', mapPins: [...pins, nextPin] };
+}
 
 export const DEFAULT_WALKING_SKELETON_AIM: AimSolution = {
   azimuthDeg: 180,
@@ -65,6 +109,7 @@ export function createInitialSessionState(
     matchStartOpen,
     cameraYawRad: 0,
     activeBookmark: 'valley',
+    mapPins: [],
   };
 }
 
@@ -91,6 +136,7 @@ export function projectInteractionState(
     inspectingBattlefield: session.inspectingBattlefield,
     // Reveal layers belong to Inspect Battlefield; the summary modal covers the diorama.
     reveal: session.revealActive && session.inspectingBattlefield ? revealModel : null,
+    mapPins: session.mapPins,
   };
 }
 
@@ -185,6 +231,7 @@ export function projectHudState(
       view.matchOutcome !== null && revealModel !== null
         ? { active: session.revealActive, model: revealModel }
         : null,
+    mapPins: session.mapPins,
     settings,
   };
 }
