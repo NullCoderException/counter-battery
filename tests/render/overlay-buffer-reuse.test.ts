@@ -68,9 +68,10 @@ describe('Overlay geometry reuse (no leaked GL buffers) and terrain resync gatin
         powerPct: 40 + i,
       });
       overlay.update({ preview, showPreview: true, showGhostArc: true, ghostArcPoints: ghost.points });
-      seenArc.add(overlay.arcLine.geometry.getAttribute('position'));
+      seenArc.add(overlay.arcLine.geometry.getAttribute('instanceStart'));
       seenGhost.add(overlay.ghostLine.geometry.getAttribute('lineDistance'));
-      expect(overlay.arcLine.geometry.drawRange.count).toBe(preview.points.length);
+      // Line2 draws one instanced quad per segment (#61).
+      expect(overlay.arcLine.geometry.instanceCount).toBe(preview.points.length - 1);
     }
     // At most a couple of geometric growth steps, never one attribute per update.
     expect(seenArc.size).toBeLessThanOrEqual(4);

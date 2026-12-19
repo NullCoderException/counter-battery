@@ -25,11 +25,11 @@ describe('MLRS rocket ordnance visuals, Salvo dispersion ring, and stowed Reload
     expect(rocket.ordnanceType).toBe('mlrs_rocket');
     expect(shell.group.name).not.toBe(rocket.group.name);
 
-    // OrdnanceSpec drives rocket trail presence (no trail on 155mm shell, glowing trail on MLRS rocket)
+    // OrdnanceSpec drives the rocket exhaust trail; since #61 the 155mm shell has its own short tracer.
     expect(ORDNANCE_SPECS.howitzer_shell_155mm.hasRocketTrail).toBe(false);
     expect(ORDNANCE_SPECS.mlrs_rocket.hasRocketTrail).toBe(true);
-    expect(shell.trailObject).toBeNull();
-    expect(rocket.trailObject).not.toBeNull();
+    expect(shell.trailObject!.name).toBe('howitzer-shell-tracer-trail');
+    expect(rocket.trailObject!.name).toBe('mlrs-rocket-exhaust-trail');
 
     // MLRS rocket has distinct finned geometry (4 tail fins + fuselage + nose + glowing plume)
     let rocketMeshCount = 0;
