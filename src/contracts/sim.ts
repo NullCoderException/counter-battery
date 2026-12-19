@@ -233,8 +233,8 @@ export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
     displayName: 'Howitzer',
     ordnanceType: 'howitzer_shell_155mm',
     maxHp: 100,
-    movementBudgetMeters: 30,
-    scootClearanceDistanceMeters: 15,
+    movementBudgetMeters: 18,
+    scootClearanceDistanceMeters: 9,
     reloadCooldownTurns: 0,
     windSensitivity: 1.0,
     minMuzzleSpeedMetersPerSec: 20,
@@ -248,9 +248,9 @@ export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
     },
     directHitDamage: 60,
     directHitRadiusMeters: 2.5,
-    splashRadiusMeters: 14,
-    splashMaxDamage: 40,
-    splashMinDamage: 5,
+    splashRadiusMeters: 18,
+    splashMaxDamage: 50,
+    splashMinDamage: 8,
     crater: {
       bowlRadiusMeters: 7.0,
       outerRadiusFactor: 1.35,
@@ -263,8 +263,8 @@ export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
     displayName: 'MLRS',
     ordnanceType: 'mlrs_rocket',
     maxHp: 70,
-    movementBudgetMeters: 48,
-    scootClearanceDistanceMeters: 24,
+    movementBudgetMeters: 28,
+    scootClearanceDistanceMeters: 14,
     reloadCooldownTurns: 1,
     windSensitivity: 1.5,
     minMuzzleSpeedMetersPerSec: 20,
@@ -278,9 +278,9 @@ export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
     },
     directHitDamage: 28,
     directHitRadiusMeters: 2.5,
-    splashRadiusMeters: 10,
-    splashMaxDamage: 20,
-    splashMinDamage: 4,
+    splashRadiusMeters: 13,
+    splashMaxDamage: 24,
+    splashMinDamage: 6,
     crater: {
       bowlRadiusMeters: 4.5,
       outerRadiusFactor: 1.35,
@@ -483,7 +483,7 @@ export interface FriendlyUnitView {
   readonly counterBatteryLockLevel: CounterBatteryLockLevel;
   /** Own true firing coordinate from this Unit's last Fire Action (never opponent's offset Origin Zone, ADR-0002). */
   readonly lastFiredPosition: Vec2 | null;
-  /** Friendly Lock Reset scoot-clearance radius (15m Howitzer / 24m MLRS). */
+  /** Friendly Lock Reset scoot-clearance radius (`UnitProfile.scootClearanceDistanceMeters`: 9 m Howitzer / 14 m MLRS). */
   readonly scootClearanceRadiusMeters: number;
   /** True when the Unit has scooted >= 50% of its Movement Budget away from `lastFiredPosition`. */
   readonly lockResetCleared: boolean;

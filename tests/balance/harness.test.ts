@@ -2,10 +2,18 @@ import { describe, expect, it } from 'vitest';
 import { COUNTER_BATTERY_CONFIG, UNIT_PROFILES } from '../../src/contracts/sim';
 import { runMatch, summarize } from '../../scripts/balance/harness';
 import { makeProfile } from '../../scripts/balance/player-bot';
-import { applyRulesetOverrides, NAMED_RULESETS } from '../../scripts/balance/rulesets';
+import {
+  applyRulesetOverrides,
+  findRuleset,
+  NAMED_RULESETS,
+} from '../../scripts/balance/rulesets';
 
 describe('balance harness ruleset overrides (issue #57)', () => {
   it('patches contract constants and restores the defaults afterwards', () => {
+    const defaultHowitzerSplash = UNIT_PROFILES.howitzer.splashRadiusMeters;
+    const defaultMlrsOriginZone = COUNTER_BATTERY_CONFIG.originZoneBaseRadiusMeters.mlrs;
+    expect(defaultHowitzerSplash).not.toBe(99);
+    expect(defaultMlrsOriginZone).not.toBe(3);
     const restore = applyRulesetOverrides({
       unitProfiles: { howitzer: { splashRadiusMeters: 99 } },
       counterBattery: { originZoneBaseRadiusMeters: { mlrs: 3 } },
@@ -16,8 +24,8 @@ describe('balance harness ruleset overrides (issue #57)', () => {
     } finally {
       restore();
     }
-    expect(UNIT_PROFILES.howitzer.splashRadiusMeters).toBe(14);
-    expect(COUNTER_BATTERY_CONFIG.originZoneBaseRadiusMeters.mlrs).toBe(15);
+    expect(UNIT_PROFILES.howitzer.splashRadiusMeters).toBe(defaultHowitzerSplash);
+    expect(COUNTER_BATTERY_CONFIG.originZoneBaseRadiusMeters.mlrs).toBe(defaultMlrsOriginZone);
   });
 
   it('rejects overrides for constants that do not exist and leaves defaults intact', () => {
@@ -31,6 +39,29 @@ describe('balance harness ruleset overrides (issue #57)', () => {
 
   it('ships a baseline ruleset with no overrides', () => {
     expect(NAMED_RULESETS.find((r) => r.name === 'baseline')?.overrides).toEqual({});
+  });
+
+  it('reproduces the pre-tuning-2026-12 constants and keeps candidate-a equal to the shipped defaults', () => {
+    const restore = applyRulesetOverrides(findRuleset('pre-tuning-2026-12').overrides);
+    try {
+      expect(UNIT_PROFILES.howitzer.movementBudgetMeters).toBe(30);
+      expect(UNIT_PROFILES.howitzer.scootClearanceDistanceMeters).toBe(15);
+      expect(UNIT_PROFILES.howitzer.splashRadiusMeters).toBe(14);
+      expect(UNIT_PROFILES.mlrs.movementBudgetMeters).toBe(48);
+      expect(UNIT_PROFILES.mlrs.splashMaxDamage).toBe(20);
+    } finally {
+      restore();
+    }
+
+    // candidate-a was applied as the default on 2026-12-19, so its overrides are a no-op.
+    const candidateA = findRuleset('candidate-a').overrides.unitProfiles!;
+    for (const unitClass of ['howitzer', 'mlrs'] as const) {
+      for (const [key, value] of Object.entries(candidateA[unitClass]!)) {
+        expect(UNIT_PROFILES[unitClass][key as keyof (typeof UNIT_PROFILES)[typeof unitClass]]).toBe(
+          value,
+        );
+      }
+    }
   });
 });
 

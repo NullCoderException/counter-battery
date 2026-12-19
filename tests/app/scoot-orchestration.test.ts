@@ -119,17 +119,24 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     expect(scootEnterSync.interaction.mode).toBe('scoot');
     expect(scootEnterSync.interaction.scootField).not.toBeNull();
     expect(scootBtn.dataset.active).toBe('true');
-    expect(root.querySelector('[data-hud-scoot-budget="true"]')?.textContent).toContain('30 / 30 m');
+    const howBudget = UNIT_PROFILES.howitzer.movementBudgetMeters;
+    const move1Dist = 6;
+    const leftAfterMove1 = howBudget - move1Dist;
+    expect(root.querySelector('[data-hud-scoot-budget="true"]')?.textContent).toContain(
+      `${howBudget} / ${howBudget} m`,
+    );
 
     const unit = scootEnterSync.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
-    const dest1 = { x: unit.position.x + 10, y: 0, z: unit.position.z };
+    const dest1 = { x: unit.position.x + move1Dist, y: 0, z: unit.position.z };
 
     // Hover in Scoot mode -> samples O(path-length) path and updates HUD readout
     stub.callbacks!.onTerrainHover(dest1);
     const hoverSync = stub.syncCalls[stub.syncCalls.length - 1]!;
     expect(hoverSync.interaction.hoveredScootPath?.valid).toBe(true);
-    expect(hoverSync.interaction.hoveredScootPath?.costMeters).toBeCloseTo(10, 1);
-    expect(root.querySelector('[data-hud-scoot-hover="true"]')?.textContent).toContain('20 m left');
+    expect(hoverSync.interaction.hoveredScootPath?.costMeters).toBeCloseTo(move1Dist, 1);
+    expect(root.querySelector('[data-hud-scoot-hover="true"]')?.textContent).toContain(
+      `${leftAfterMove1} m left`,
+    );
 
     // Click terrain in Scoot mode -> dispatches authoritative move, plays timeline, defers syncView
     const syncsBeforeMove = stub.syncCalls.length;
@@ -154,9 +161,11 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     const postMove1 = stub.syncCalls[stub.syncCalls.length - 1]!;
     const movedHow = postMove1.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
     expect(movedHow.position.x).toBeCloseTo(dest1.x, 3);
-    expect(movedHow.remainingBudgetMeters).toBeCloseTo(20, 1);
+    expect(movedHow.remainingBudgetMeters).toBeCloseTo(leftAfterMove1, 1);
     expect(postMove1.view.activatedUnitId).toBe('player-howitzer');
-    expect(root.querySelector('[data-hud-scoot-budget="true"]')?.textContent).toContain('20 / 30 m');
+    expect(root.querySelector('[data-hud-scoot-budget="true"]')?.textContent).toContain(
+      `${leftAfterMove1} / ${howBudget} m`,
+    );
 
     // Toggle back to Aim via HUD button and Fire -> post-fire smart default auto-enters Scoot!
     aimBtn.click();
@@ -168,11 +177,11 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     const postFireSync = stub.syncCalls[stub.syncCalls.length - 1]!;
     expect(postFireSync.interaction.mode).toBe('scoot');
     expect(postFireSync.interaction.scootField).not.toBeNull();
-    expect(postFireSync.interaction.scootField?.remainingBudgetMeters).toBeCloseTo(20, 1);
+    expect(postFireSync.interaction.scootField?.remainingBudgetMeters).toBeCloseTo(leftAfterMove1, 1);
     expect(scootBtn.dataset.active).toBe('true');
 
-    // Post-fire Scoot spending remaining 20 m -> reaches 0 m budget
-    const dest2 = { x: dest1.x + 20, y: 0, z: dest1.z };
+    // Post-fire Scoot spending the remaining budget -> reaches 0 m budget
+    const dest2 = { x: dest1.x + leftAfterMove1, y: 0, z: dest1.z };
     stub.callbacks!.onTerrainClick(dest2, {
       shiftKey: false,
       altKey: false,
@@ -196,7 +205,7 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
     const endTurnBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="end-turn"]')!;
 
-    // Turn 1: select MLRS and fire -> post-fire auto-enters Scoot (48 m budget remaining)
+    // Turn 1: select MLRS and fire -> post-fire auto-enters Scoot (full MLRS budget remaining)
     mlrsCard.click();
     expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('aim');
     fireBtn.click();
@@ -221,7 +230,10 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     const previewReloadingSync = stub.syncCalls[stub.syncCalls.length - 1]!;
     expect(previewReloadingSync.interaction.mode).toBe('scoot');
     expect(previewReloadingSync.interaction.scootField?.unitId).toBe('player-mlrs');
-    expect(root.querySelector('[data-hud-scoot-budget="true"]')?.textContent).toContain('48 / 48 m');
+    const mlrsBudget = UNIT_PROFILES.mlrs.movementBudgetMeters;
+    expect(root.querySelector('[data-hud-scoot-budget="true"]')?.textContent).toContain(
+      `${mlrsBudget} / ${mlrsBudget} m`,
+    );
   });
 
   it('does not auto-enter Scoot after firing if Movement Budget was already exhausted pre-fire', async () => {
@@ -231,13 +243,17 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     const aimBtn = root.querySelector<HTMLButtonElement>('[data-hud-mode-btn="aim"]')!;
     const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
 
-    // Spend full 30 m Howitzer budget pre-fire
+    // Spend the full Howitzer budget pre-fire
     scootBtn.click();
     const startUnit = stub.syncCalls[stub.syncCalls.length - 1]!.view.friendlyUnits.find(
       (u) => u.id === 'player-howitzer',
     )!;
     stub.callbacks!.onTerrainClick(
-      { x: startUnit.position.x + 30, y: 0, z: startUnit.position.z },
+      {
+        x: startUnit.position.x + UNIT_PROFILES.howitzer.movementBudgetMeters,
+        y: 0,
+        z: startUnit.position.z,
+      },
       { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false },
     );
     await drainTimelines(stub);

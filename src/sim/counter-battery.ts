@@ -57,7 +57,7 @@ export function computeOriginZoneRadiusMeters(
  * relative to its previous firing coordinate (`unit.lastFiredPosition`).
  *
  * - First shot ever (`lastFiredPosition === null`): stays at `L1`.
- * - Subsequent shot from `>= 50%` of single-turn Movement Budget (`15 m` Howitzer / `24 m` MLRS)
+ * - Subsequent shot from `>= 50%` of single-turn Movement Budget (`9 m` Howitzer / `14 m` MLRS)
  *   away from `lastFiredPosition`: resets spatially to `L1`.
  * - Subsequent shot from `< 50%` clearance distance: escalates `L1 -> L2 -> L3` (capped at `L3`).
  * - Sitting idle across turns never resets lock.

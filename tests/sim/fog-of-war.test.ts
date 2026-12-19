@@ -361,7 +361,7 @@ describe('ADR-0001 Fog of War & Qualitative Impact Contacts (public src/sim seam
             x: 0,
             z: -60,
             hp: 100,
-            remainingBudgetMeters: 30,
+            remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters,
             reloadCooldownTurns: 0,
             isPinned: false,
             fireActionSpent: false,
@@ -376,7 +376,7 @@ describe('ADR-0001 Fog of War & Qualitative Impact Contacts (public src/sim seam
             x: -60,
             z: -80,
             hp: 70,
-            remainingBudgetMeters: 48,
+            remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
             reloadCooldownTurns: 0,
             isPinned: false,
             fireActionSpent: false,
@@ -406,7 +406,7 @@ describe('ADR-0001 Fog of War & Qualitative Impact Contacts (public src/sim seam
             x: 0,
             z: 70,
             hp: 70,
-            remainingBudgetMeters: 48,
+            remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
             reloadCooldownTurns: 0,
             isPinned: false,
             fireActionSpent: false,
@@ -486,7 +486,7 @@ describe('ADR-0001 Fog of War & Qualitative Impact Contacts (public src/sim seam
             x: 0,
             z: 0,
             hp: 100,
-            remainingBudgetMeters: 30,
+            remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters,
             reloadCooldownTurns: 0,
             isPinned: false,
             fireActionSpent: false,
@@ -501,7 +501,7 @@ describe('ADR-0001 Fog of War & Qualitative Impact Contacts (public src/sim seam
             x: -60,
             z: -60,
             hp: 70,
-            remainingBudgetMeters: 48,
+            remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
             reloadCooldownTurns: 0,
             isPinned: false,
             fireActionSpent: false,
@@ -516,7 +516,7 @@ describe('ADR-0001 Fog of War & Qualitative Impact Contacts (public src/sim seam
             x: 0,
             z: 40,
             hp: 100,
-            remainingBudgetMeters: 30,
+            remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters,
             reloadCooldownTurns: 0,
             isPinned: false,
             fireActionSpent: false,
@@ -567,10 +567,13 @@ describe('ADR-0001 Fog of War & Qualitative Impact Contacts (public src/sim seam
   });
 
   it('ADVERSARIAL LEAK CHECK: serialized JSON of FactionView, player ResolutionTimeline, and CraterPatch NEVER leaks hidden opposing coordinates, HP, cooldowns, launch origins, muzzle flashes, or exact enemy damage numbers', () => {
-    // Use distinctive sentinel coordinates & stats for living opposing AI units so any leak is immediately caught
-    const SECRET_HOW_X = 73.1234;
+    // Use distinctive sentinel coordinates & stats for living opposing AI units so any leak is immediately caught.
+    // After the AI's own turn its Units sit on grid-snapped (integer) Scoot destinations with integer post-damage HP,
+    // which can coincide with unrelated integers such as CraterPatch dirtyRect grid indices. The sentinels below are
+    // chosen so that, for this deterministic scenario, those derived values stay clear of such false positives.
+    const SECRET_HOW_X = 76.1234;
     const SECRET_HOW_Z = 81.5678;
-    const SECRET_HOW_HP = 83;
+    const SECRET_HOW_HP = 97;
     const SECRET_MLRS_X = -41.2468;
     const SECRET_MLRS_Z = 52.1357;
     const SECRET_MLRS_HP = 67;
@@ -595,7 +598,7 @@ describe('ADR-0001 Fog of War & Qualitative Impact Contacts (public src/sim seam
             x: -20,
             z: -70,
             hp: 100,
-            remainingBudgetMeters: 30,
+            remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters,
             reloadCooldownTurns: 0,
             isPinned: false,
             fireActionSpent: false,
@@ -610,7 +613,7 @@ describe('ADR-0001 Fog of War & Qualitative Impact Contacts (public src/sim seam
             x: 25,
             z: -60,
             hp: 70,
-            remainingBudgetMeters: 48,
+            remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
             reloadCooldownTurns: 0,
             isPinned: false,
             fireActionSpent: false,

@@ -82,12 +82,13 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
           u.z = -105;
         }
       }
-      // Also move snapA player units to a different safe corner pair so neither snapshot triggers a hit-delta
+      // Also move snapA player units to a different safe pair of spots so neither snapshot triggers a hit-delta
+      // (the AI's shots this turn land around x in [-82, -48], z in [-112, -96], so keep clear of its Splash radius)
       const unitsA = stateA.units as Array<{ id: string; side: string; x: number; z: number }>;
       for (const u of unitsA) {
         if (u.side === 'player') {
-          u.x = u.id === 'player-howitzer' ? -92 : 92;
-          u.z = -102;
+          u.x = u.id === 'player-howitzer' ? -100 : 92;
+          u.z = u.id === 'player-howitzer' ? -50 : -102;
         }
       }
 
@@ -226,7 +227,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
             x: -26,
             z: -80,
             hp: 100,
-            remainingBudgetMeters: 30,
+            remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters,
             reloadCooldownTurns: 0,
             isPinned: false,
             fireActionSpent: false,
@@ -241,7 +242,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
             x: 26,
             z: -68,
             hp: 70,
-            remainingBudgetMeters: 48,
+            remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
             reloadCooldownTurns: 0,
             isPinned: false,
             fireActionSpent: false,
@@ -271,7 +272,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
             x: -26,
             z: 68,
             hp: 70,
-            remainingBudgetMeters: 48,
+            remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
             reloadCooldownTurns: 1,
             isPinned: false,
             fireActionSpent: false,

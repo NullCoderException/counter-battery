@@ -7,10 +7,11 @@ import type {
   PlaybackCue,
   RendererCallbacks,
 } from '../../src/contracts/client';
-import type {
-  FactionView,
-  ResolutionTimeline,
-  VisibleProjectileLaunchedEvent,
+import {
+  UNIT_PROFILES,
+  type FactionView,
+  type ResolutionTimeline,
+  type VisibleProjectileLaunchedEvent,
 } from '../../src/contracts/sim';
 import { bootstrapApp, type AppShellHandle } from '../../src/app';
 
@@ -24,8 +25,11 @@ class StubDioramaRenderer implements DioramaRenderer {
   readonly syncCalls: Array<{ view: FactionView; interaction: InteractionState }> = [];
   readonly pendingTimelines: DeferredTimelineCall[] = [];
   cancelCinematicCalls = 0;
+  callbacks: RendererCallbacks | null = null;
 
-  mount(_container: HTMLElement, _initialView: FactionView, _callbacks: RendererCallbacks): void {}
+  mount(_container: HTMLElement, _initialView: FactionView, callbacks: RendererCallbacks): void {
+    this.callbacks = callbacks;
+  }
 
   syncView(view: FactionView, interactionState: InteractionState): void {
     this.syncCalls.push({ view, interaction: interactionState });
@@ -125,6 +129,30 @@ describe('MLRS Salvo, Reload Cooldown HUD card, bottom-dock collapse, and cinema
 
     expect(bottomRow.dataset.playbackActive).toBe('false');
     expect(playbackPill.hidden).toBe(true);
+    expect(mlrsCard.textContent).toContain('Reloading · 1 turn');
+
+    // Post-fire Scoot the reloading MLRS (nearly its full Movement Budget, away from the AI) past its
+    // lock-reset ring so the AI's counter-battery reply misses and the MLRS survives to Turn 3
+    // (it stays the selected Unit)
+    const scootSync = stub.syncCalls[stub.syncCalls.length - 1]!;
+    expect(scootSync.interaction.mode).toBe('scoot');
+    const mlrsUnit = scootSync.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!;
+    stub.callbacks!.onTerrainClick(
+      {
+        x: mlrsUnit.position.x,
+        y: 0,
+        z: mlrsUnit.position.z - (UNIT_PROFILES.mlrs.movementBudgetMeters - 1),
+      },
+      { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false },
+    );
+    await flushMicrotasks();
+    expect(stub.pendingTimelines).toHaveLength(1);
+    stub.pendingTimelines.shift()!.resolve();
+    await flushMicrotasks();
+    expect(
+      stub.syncCalls[stub.syncCalls.length - 1]!.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!
+        .lockResetCleared,
+    ).toBe(true);
     expect(mlrsCard.textContent).toContain('Reloading · 1 turn');
 
     // End Turn 1 + AI Turn 1 -> Turn 2 begins with MLRS still reloading (Fire disabled, card shows Reloading · 1 turn)

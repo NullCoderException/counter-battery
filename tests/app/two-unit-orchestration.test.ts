@@ -15,7 +15,7 @@ import {
   type UnitDestroyedEvent,
 } from '../../src/contracts/sim';
 import { bootstrapApp, type AppShellHandle } from '../../src/app';
-import { createMatch } from '../../src/sim';
+import { createMatch, sampleScootPath } from '../../src/sim';
 
 interface DeferredTimelineCall {
   readonly timeline: ResolutionTimeline;
@@ -226,19 +226,50 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
       await drainTimelines(stub);
     };
 
+    // Post-fire Scoot (the HUD auto-enters Scoot mode after firing) so the AI's counter-battery reply
+    // does not destroy the player's Howitzer before the Battery Annihilation shot. Pick the first
+    // reachable spot (per the cached ScootField) just past the lock-reset ring.
+    const scootHowitzer = async (): Promise<void> => {
+      const latest = stub.syncCalls[stub.syncCalls.length - 1]!;
+      expect(latest.interaction.mode).toBe('scoot');
+      const field = latest.interaction.scootField!;
+      expect(field).not.toBeNull();
+      const shooter = latest.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+      const dist = UNIT_PROFILES.howitzer.scootClearanceDistanceMeters + 2;
+      const candidates = [0, 45, 90, 135, 180, 225, 270, 315].map((deg) => ({
+        x: Math.round(shooter.position.x + dist * Math.sin((deg * Math.PI) / 180)),
+        z: Math.round(shooter.position.z - dist * Math.cos((deg * Math.PI) / 180)),
+      }));
+      const dest = candidates.find((c) => sampleScootPath(field, c).valid)!;
+      expect(dest).toBeDefined();
+      stub.callbacks!.onTerrainClick(
+        { x: dest.x, y: 0, z: dest.z },
+        { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false },
+      );
+      await drainTimelines(stub);
+      expect(
+        stub.syncCalls[stub.syncCalls.length - 1]!.view.friendlyUnits.find(
+          (u) => u.id === 'player-howitzer',
+        )!.lockResetCleared,
+      ).toBe(true);
+    };
+
     // Turn 1: hit ai-mlrs (70 -> 10 HP)
     await aimAndFireAtUnit('ai-mlrs');
+    await scootHowitzer();
     endTurnBtn.click();
     await drainTimelines(stub);
 
     // Turn 2: destroy ai-mlrs at its current (post-Scoot) position (10 -> 0 HP -> wreck + destroyed toast!)
     await aimAndFireAtUnit('ai-mlrs');
     expect(root.textContent).toContain('Enemy MLRS Destroyed!');
+    await scootHowitzer();
     endTurnBtn.click();
     await drainTimelines(stub);
 
     // Turn 3: hit ai-howitzer (100 -> 40 HP)
     await aimAndFireAtUnit('ai-howitzer');
+    await scootHowitzer();
     endTurnBtn.click();
     await drainTimelines(stub);
 
