@@ -28,13 +28,6 @@ export interface AimPreviewVisualHandle {
   dispose(): void;
 }
 
-export interface ImpactFlashHandle {
-  readonly group: THREE.Group;
-  trigger(position: Vec3): void;
-  tick(dtSec: number): void;
-  dispose(): void;
-}
-
 const MLRS_TRAIL_MAX_POINTS = 96;
 const HOWITZER_TRACER_MAX_POINTS = 24;
 /** Tracer length behind the shell, independent of frame rate. */
@@ -388,94 +381,6 @@ export function createAimPreviewVisual(): AimPreviewVisualHandle {
       lineMat.dispose();
       reticleGeo.dispose();
       reticleMat.dispose();
-    },
-  };
-}
-
-const IMPACT_FLASH_POOL_SIZE = 8;
-
-export function createImpactFlashVisual(): ImpactFlashHandle {
-  const group = new THREE.Group();
-  group.name = 'impact-flash-group';
-
-  const coreGeo = new THREE.SphereGeometry(1.8, 10, 8);
-  const ringGeo = new THREE.RingGeometry(1.5, 2.4, 24);
-  ringGeo.rotateX(-Math.PI / 2);
-
-  const durationSec = 0.55;
-  const slots: Array<{
-    holder: THREE.Group;
-    core: THREE.Mesh;
-    ring: THREE.Mesh;
-    coreMat: THREE.MeshBasicMaterial;
-    ringMat: THREE.MeshBasicMaterial;
-    remainingSec: number;
-  }> = [];
-
-  for (let i = 0; i < IMPACT_FLASH_POOL_SIZE; i += 1) {
-    const holder = new THREE.Group();
-    holder.visible = false;
-    const coreMat = new THREE.MeshBasicMaterial({
-      color: '#fb923c',
-      transparent: true,
-      opacity: 0.9,
-    });
-    const core = new THREE.Mesh(coreGeo, coreMat);
-    holder.add(core);
-
-    const ringMat = new THREE.MeshBasicMaterial({
-      color: '#fde047',
-      transparent: true,
-      opacity: 0.85,
-      side: THREE.DoubleSide,
-    });
-    const ring = new THREE.Mesh(ringGeo, ringMat);
-    ring.position.y = 0.18;
-    holder.add(ring);
-
-    group.add(holder);
-    slots.push({ holder, core, ring, coreMat, ringMat, remainingSec: 0 });
-  }
-
-  let cursor = 0;
-
-  return {
-    group,
-
-    trigger(position: Vec3): void {
-      const slot = slots[cursor % slots.length]!;
-      cursor += 1;
-      slot.holder.position.set(position.x, position.y + 0.35, position.z);
-      slot.holder.visible = true;
-      slot.remainingSec = durationSec;
-      slot.core.scale.setScalar(0.8);
-      slot.ring.scale.setScalar(0.8);
-      slot.coreMat.opacity = 0.95;
-      slot.ringMat.opacity = 0.9;
-    },
-
-    tick(dtSec: number): void {
-      for (const slot of slots) {
-        if (slot.remainingSec <= 0) continue;
-        slot.remainingSec = Math.max(0, slot.remainingSec - dtSec);
-        const t = 1 - slot.remainingSec / durationSec;
-        slot.core.scale.setScalar(0.8 + t * 2.4);
-        slot.ring.scale.setScalar(0.8 + t * 3.8);
-        slot.coreMat.opacity = (1 - t) * 0.95;
-        slot.ringMat.opacity = (1 - t) * 0.9;
-        if (slot.remainingSec === 0) {
-          slot.holder.visible = false;
-        }
-      }
-    },
-
-    dispose(): void {
-      coreGeo.dispose();
-      ringGeo.dispose();
-      for (const slot of slots) {
-        slot.coreMat.dispose();
-        slot.ringMat.dispose();
-      }
     },
   };
 }
