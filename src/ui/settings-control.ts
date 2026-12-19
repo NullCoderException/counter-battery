@@ -15,7 +15,8 @@ export interface SettingsControlView {
 }
 
 /**
- * Top-bar settings control (issue #77): mute, volume and reduced motion.
+ * Top-bar settings control (issue #77): mute, volume and reduced motion, plus the coaching
+ * Hints switch (issue #81).
  *
  * The values come from `hudState.settings` (owned and persisted by the `src/app/` settings
  * store); this control only emits `onChangeSettings` patches. No hotkey is bound: `M` is the
@@ -33,8 +34,8 @@ export function createSettingsControl(handlers: HudHandlers): SettingsControlVie
   triggerBtn.type = 'button';
   triggerBtn.className = 'cb-hotkey-btn cb-settings__trigger';
   triggerBtn.dataset.hudAction = 'toggle-settings';
-  triggerBtn.title = 'Sound & motion settings';
-  triggerBtn.setAttribute('aria-label', 'Sound and motion settings');
+  triggerBtn.title = 'Sound, motion & hints settings';
+  triggerBtn.setAttribute('aria-label', 'Sound, motion and hints settings');
   triggerBtn.setAttribute('aria-haspopup', 'true');
   triggerBtn.setAttribute('aria-expanded', 'false');
 
@@ -42,7 +43,7 @@ export function createSettingsControl(handlers: HudHandlers): SettingsControlVie
   panel.className = 'cb-settings__panel';
   panel.dataset.settingsPanel = 'true';
   panel.setAttribute('role', 'group');
-  panel.setAttribute('aria-label', 'Sound and motion settings');
+  panel.setAttribute('aria-label', 'Sound, motion and hints settings');
   panel.hidden = true;
 
   const makeToggle = (action: string, label: string): HTMLButtonElement => {
@@ -90,7 +91,10 @@ export function createSettingsControl(handlers: HudHandlers): SettingsControlVie
 
   const motionBtn = makeToggle('toggle-reduced-motion', 'Reduced motion');
 
-  panel.append(muteBtn, volumeRow, motionBtn);
+  const hintsBtn = makeToggle('toggle-hints', 'Hints');
+  hintsBtn.title = 'One-line coaching hints, each shown at most once per match';
+
+  panel.append(muteBtn, volumeRow, motionBtn, hintsBtn);
   element.append(triggerBtn, panel);
 
   const render = (): void => {
@@ -103,6 +107,8 @@ export function createSettingsControl(handlers: HudHandlers): SettingsControlVie
     muteBtn.lastElementChild!.textContent = settings.muted ? 'On' : 'Off';
     motionBtn.setAttribute('aria-pressed', settings.reducedMotion ? 'true' : 'false');
     motionBtn.lastElementChild!.textContent = settings.reducedMotion ? 'On' : 'Off';
+    hintsBtn.setAttribute('aria-pressed', settings.hints ? 'true' : 'false');
+    hintsBtn.lastElementChild!.textContent = settings.hints ? 'On' : 'Off';
 
     const pct = Math.round(settings.volume * 100);
     volumeDownBtn.disabled = settings.muted || pct <= 0;
@@ -125,6 +131,7 @@ export function createSettingsControl(handlers: HudHandlers): SettingsControlVie
   const onTriggerClick = (): void => setOpen(!open);
   const onMuteClick = (): void => emit({ muted: !settings.muted });
   const onMotionClick = (): void => emit({ reducedMotion: !settings.reducedMotion });
+  const onHintsClick = (): void => emit({ hints: !settings.hints });
   const stepVolume = (deltaPct: number): void => {
     const pct = Math.round(settings.volume * 100) + deltaPct;
     emit({ volume: Math.max(0, Math.min(100, pct)) / 100 });
@@ -145,6 +152,7 @@ export function createSettingsControl(handlers: HudHandlers): SettingsControlVie
   triggerBtn.addEventListener('click', onTriggerClick);
   muteBtn.addEventListener('click', onMuteClick);
   motionBtn.addEventListener('click', onMotionClick);
+  hintsBtn.addEventListener('click', onHintsClick);
   volumeDownBtn.addEventListener('click', onVolumeDown);
   volumeUpBtn.addEventListener('click', onVolumeUp);
   element.addEventListener('keydown', onKeyDown);
@@ -164,6 +172,7 @@ export function createSettingsControl(handlers: HudHandlers): SettingsControlVie
       triggerBtn.removeEventListener('click', onTriggerClick);
       muteBtn.removeEventListener('click', onMuteClick);
       motionBtn.removeEventListener('click', onMotionClick);
+      hintsBtn.removeEventListener('click', onHintsClick);
       volumeDownBtn.removeEventListener('click', onVolumeDown);
       volumeUpBtn.removeEventListener('click', onVolumeUp);
       element.removeEventListener('keydown', onKeyDown);
