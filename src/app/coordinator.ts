@@ -1,11 +1,12 @@
-import type {
-  AudioEngine,
-  ClientSessionState,
-  DioramaRenderer,
-  HudController,
-  HudHandlers,
-  MountHudFn,
-  PlaybackCue,
+import {
+  MAX_MAP_PINS,
+  type AudioEngine,
+  type ClientSessionState,
+  type DioramaRenderer,
+  type HudController,
+  type HudHandlers,
+  type MountHudFn,
+  type PlaybackCue,
 } from '../contracts/client';
 import {
   DEFAULT_DIFFICULTY_PRESET,
@@ -39,6 +40,8 @@ import {
   projectInteractionState,
 } from './session-state';
 import { createSettingsStore, type SettingsStore } from './settings-store';
+
+const MAP_PIN_HIT_RADIUS_METERS = 4.5;
 
 export interface BootstrapAppOptions {
   readonly renderer?: DioramaRenderer;
@@ -105,6 +108,7 @@ export function createAppCoordinator(
     openMatchStartOnMount,
   );
   let pinnedGroundTarget: { readonly x: number; readonly y: number; readonly z: number } | null = null;
+  let nextMapPinSeq = 1;
   let isAnimatingMove = false;
   let disposed = false;
 
@@ -647,6 +651,7 @@ export function createAppCoordinator(
         seed: nextSeed,
       });
       pinnedGroundTarget = null;
+      nextMapPinSeq = 1;
       currentView = engine.getFactionView('player');
       session = {
         ...createInitialSessionState(currentView, fixture.initialAim, false),
@@ -691,6 +696,14 @@ export function createAppCoordinator(
       };
       updateHudOnly();
     },
+    onClearMapPins: () => {
+      if (disposed || session.mapPins.length === 0) return;
+      session = {
+        ...session,
+        mapPins: [],
+      };
+      syncAll();
+    },
   };
 
   const cycleUnitSelection = (): void => {
@@ -730,6 +743,17 @@ export function createAppCoordinator(
       if (session.playbackPhase !== 'idle' || isAnimatingMove || currentView.matchOutcome !== null) return;
       event.preventDefault();
       handlers.onSetMode(session.mode === 'scoot' ? 'aim' : 'scoot');
+    } else if (event.key.toLowerCase() === 'p') {
+      if (
+        session.playbackPhase !== 'idle' ||
+        isAnimatingMove ||
+        currentView.matchOutcome !== null ||
+        session.matchStartOpen
+      ) {
+        return;
+      }
+      event.preventDefault();
+      handlers.onSetMode(session.mode === 'pin' ? 'aim' : 'pin');
     } else if (event.key === 'Escape' || event.key === ' ') {
       // Esc / Space skip the cinematic shot camera and hand control back immediately.
       if (event.key === ' ' && session.playbackPhase === 'idle') return;
@@ -762,6 +786,54 @@ export function createAppCoordinator(
       session = { ...session, hoveredTerrainPoint: worldPos };
     },
     onTerrainClick: (worldPos, modifiers) => {
+      if (session.mode === 'pin') {
+        if (
+          disposed ||
+          isAnimatingMove ||
+          session.matchStartOpen ||
+          session.playbackPhase !== 'idle' ||
+          currentView.matchOutcome !== null
+        ) {
+          return;
+        }
+        let closestIndex = -1;
+        let closestDist = MAP_PIN_HIT_RADIUS_METERS;
+        for (let i = 0; i < session.mapPins.length; i += 1) {
+          const pin = session.mapPins[i]!;
+          const dist = Math.hypot(pin.position.x - worldPos.x, pin.position.z - worldPos.z);
+          if (dist <= closestDist) {
+            closestDist = dist;
+            closestIndex = i;
+          }
+        }
+        if (closestIndex >= 0) {
+          session = {
+            ...session,
+            mapPins: session.mapPins.filter((_, i) => i !== closestIndex),
+          };
+          syncAll();
+          return;
+        }
+        if (session.mapPins.length >= MAX_MAP_PINS) {
+          hud.pushToast({
+            message: `Pin limit reached (${MAX_MAP_PINS}/${MAX_MAP_PINS}) — click a pin to remove or clear all`,
+            tone: 'warning',
+            durationMs: 2500,
+          });
+          return;
+        }
+        const pin = {
+          id: `pin-${nextMapPinSeq++}`,
+          position: { x: worldPos.x, z: worldPos.z },
+          turnPlaced: currentView.turnNumber,
+        };
+        session = {
+          ...session,
+          mapPins: [...session.mapPins, pin],
+        };
+        syncAll();
+        return;
+      }
       if (session.mode === 'scoot') {
         void runMove(worldPos);
         return;

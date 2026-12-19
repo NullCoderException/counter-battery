@@ -46,6 +46,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
     header,
     scootControls.modeToggleRow,
     scootControls.panelEl,
+    scootControls.pinPanelEl,
     aimControls.presetsRow,
     aimControls.fieldsRow,
     aimControls.prevRow,
@@ -92,13 +93,13 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
         statusEl.textContent = hudState.canFire ? 'READY' : 'FIRED';
       }
 
-      const isScootMode = hudState.mode === 'scoot';
+      const isAimMode = hudState.mode === 'aim';
       dock.dataset.interactionMode = hudState.mode;
-      aimControls.presetsRow.hidden = isScootMode;
-      aimControls.fieldsRow.hidden = isScootMode;
-      aimControls.prevRow.hidden = isScootMode;
+      aimControls.presetsRow.hidden = !isAimMode;
+      aimControls.fieldsRow.hidden = !isAimMode;
+      aimControls.prevRow.hidden = !isAimMode;
       aimControls.update(hudState, canAdjustAim);
-      if (isScootMode) {
+      if (!isAimMode) {
         aimControls.clipRiskBanner.hidden = true;
       }
       scootControls.update(hudState, isPlayerIdle);

@@ -63,6 +63,7 @@ export function createInitialSessionState(
     matchStartOpen,
     cameraYawRad: 0,
     activeBookmark: 'valley',
+    mapPins: [],
   };
 }
 
@@ -86,6 +87,7 @@ export function projectInteractionState(
     hoveredTerrainPoint: session.hoveredTerrainPoint,
     playbackPhase: session.playbackPhase,
     inspectingBattlefield: session.inspectingBattlefield,
+    mapPins: session.mapPins,
   };
 }
 
@@ -175,6 +177,7 @@ export function projectHudState(
     matchOutcome: view.matchOutcome,
     inspectingBattlefield: session.inspectingBattlefield,
     statusPillText: getStatusPillText(session.playbackPhase),
+    mapPins: session.mapPins,
     settings,
   };
 }
