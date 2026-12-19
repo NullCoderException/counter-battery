@@ -75,6 +75,86 @@ export interface LastShotMemory {
 }
 
 // ---------------------------------------------------------------------------
+// Post-match Reveal (issue #79)
+// ---------------------------------------------------------------------------
+
+/** An enemy Unit's true final state. */
+export interface RevealUnitMarker {
+  readonly unitId: UnitId;
+  readonly unitClass: UnitClass;
+  readonly position: Vec2;
+  readonly hp: number;
+  readonly maxHp: number;
+  readonly destroyed: boolean;
+}
+
+export interface RevealScootTrack {
+  readonly unitId: UnitId;
+  readonly side: FactionSide;
+  readonly turnNumber: number;
+  /** Ground path driven, start first. */
+  readonly waypoints: readonly Vec3[];
+}
+
+/** Where one shell or rocket landed on the Battlefield (out-of-bounds projectiles are left out). */
+export interface RevealImpactPoint {
+  readonly projectileId: ProjectileId;
+  readonly side: FactionSide;
+  readonly turnNumber: number;
+  readonly position: Vec3;
+}
+
+/**
+ * The player's nearest impact to one enemy Unit that could not have damaged it: it landed
+ * farther from the Unit than the firing weapon's splash radius. `distanceMeters` is the ground
+ * (horizontal) distance from the impact to where the Unit stood when the shot landed.
+ */
+export interface RevealClosestMiss {
+  readonly targetUnitId: UnitId;
+  readonly targetUnitClass: UnitClass;
+  readonly targetPosition: Vec2;
+  readonly projectileId: ProjectileId;
+  readonly impactPosition: Vec3;
+  readonly turnNumber: number;
+  readonly distanceMeters: number;
+}
+
+/** HP one Unit lost during one side's turn. */
+export interface RevealDamageEntry {
+  readonly turnNumber: number;
+  /** Whose turn it was when the damage landed. */
+  readonly actingSide: FactionSide;
+  readonly unitId: UnitId;
+  readonly unitSide: FactionSide;
+  readonly unitClass: UnitClass;
+  readonly damage: number;
+  readonly remainingHp: number;
+  readonly destroyed: boolean;
+}
+
+/**
+ * Static whole-match overlay shown in Inspect Battlefield after the match (issue #79).
+ *
+ * LEAK RULE (ADR-0001): `src/app/` builds this only from `MatchEngine.getRevealedHistory()`,
+ * which is `null` until the match is decided, so no Reveal data can exist during live play.
+ */
+export interface RevealOverlayModel {
+  readonly enemyUnits: readonly RevealUnitMarker[];
+  readonly scootTracks: readonly RevealScootTrack[];
+  readonly impacts: readonly RevealImpactPoint[];
+  /** At most one per enemy Unit, in `enemyUnits` order. */
+  readonly closestMisses: readonly RevealClosestMiss[];
+  /** In the order the damage happened. */
+  readonly damageLog: readonly RevealDamageEntry[];
+}
+
+/** Reveal as the HUD sees it: present only once the match is over and its history is readable. */
+export interface HudRevealState {
+  readonly active: boolean;
+  readonly model: RevealOverlayModel;
+}
+
+// ---------------------------------------------------------------------------
 // Renderer Port (`src/render/`) — Zero Three.js Types Exposed
 // ---------------------------------------------------------------------------
 
@@ -91,6 +171,11 @@ export interface InteractionState {
   readonly hoveredTerrainPoint: Vec3 | null;
   readonly playbackPhase: PlaybackPhase;
   readonly inspectingBattlefield: boolean;
+  /**
+   * Post-match Reveal layers to draw (issue #79). Non-null only while the player has Reveal
+   * switched on in Inspect Battlefield after the match; `null` or omitted draws nothing.
+   */
+  readonly reveal?: RevealOverlayModel | null;
 }
 
 /**
@@ -285,6 +370,11 @@ export interface HudState {
   readonly matchOutcome: MatchOutcome | null;
   readonly inspectingBattlefield: boolean;
   readonly statusPillText: string | null;
+  /**
+   * Post-match Reveal (issue #79). `null` or omitted while the match is live, so the HUD has
+   * no Reveal control to show.
+   */
+  readonly reveal?: HudRevealState | null;
   /** Player preferences shown by the top-bar settings control (defaults when omitted). */
   readonly settings?: ClientSettings;
 }
@@ -302,6 +392,8 @@ export interface HudHandlers {
   readonly onFocusIntel: (intelId: IntelId) => void;
   readonly onNewMatch: (difficulty: DifficultyPreset, seed?: number | string) => void;
   readonly onToggleInspect: () => void;
+  /** Switches the post-match Reveal layers on or off (issue #79). */
+  readonly onToggleReveal?: () => void;
   readonly onToggleHotkeyOverlay?: () => void;
   readonly onOpenMatchStart?: () => void;
   readonly onChangeSettings?: (patch: Partial<ClientSettings>) => void;
@@ -332,6 +424,8 @@ export interface ClientSessionState {
   readonly playbackPhase: PlaybackPhase;
   readonly confirmingHoldFire: boolean;
   readonly inspectingBattlefield: boolean;
+  /** Player has the post-match Reveal layers switched on (issue #79). */
+  readonly revealActive: boolean;
   readonly hotkeyOverlayOpen: boolean;
   readonly matchStartOpen: boolean;
   /** Clockwise from North (`-Z`) in radians, matching `sim` compass azimuth sign. */

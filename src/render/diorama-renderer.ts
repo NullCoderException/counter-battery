@@ -48,6 +48,7 @@ import {
   LOOK_TONE_MAPPING,
   LOOK_TONE_MAPPING_EXPOSURE,
 } from './look';
+import { createRevealOverlay, type RevealOverlayHandle } from './reveal-overlay';
 import { createProjectileVisual, type ProjectileVisualHandle } from './projectile-mesh';
 import { createShotCameraController, type ShotCameraController } from './shot-camera';
 import { createScootOverlay, type ScootOverlayHandle } from './scoot-overlay';
@@ -75,6 +76,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let deploymentZoneOverlay: DeploymentZoneOverlayHandle | null = null;
   let originZoneOverlay: OriginZoneOverlayHandle | null = null;
   let impactContactOverlay: ImpactContactOverlayHandle | null = null;
+  let revealOverlay: RevealOverlayHandle | null = null;
   let liveOriginZones: FactionView['intel']['originZones'] = [];
   let projectileGroup: THREE.Group | null = null;
   const projectileVisuals = new Map<string, ProjectileVisualHandle>();
@@ -123,6 +125,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       impactContactOverlay,
       scootOverlay,
       trajectoryOverlay,
+      revealOverlay,
     ]) {
       if (overlay) excludeFromToneMapping(overlay.group);
     }
@@ -389,6 +392,10 @@ export function buildDioramaRenderer(): DioramaRenderer {
 
       scootOverlay = createScootOverlay();
       scene.add(scootOverlay.group);
+
+      // Empty until the app hands over a post-match Reveal model (#79).
+      revealOverlay = createRevealOverlay();
+      scene.add(revealOverlay.group);
 
       windStreaks = createWindStreaks();
       windStreaks.updateWind(initialView.wind);
@@ -737,6 +744,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
         terrain: liveTerrain ?? view.terrain,
       });
       scootOverlay?.sync(view, interactionState);
+      // Frees every Reveal buffer as soon as the model goes away (Reveal off, New Match).
+      revealOverlay?.sync(interactionState.reveal ?? null, liveTerrain ?? view.terrain);
     },
 
     playTimeline(timeline: ResolutionTimeline, onCue: (cue: PlaybackCue) => void): Promise<void> {
@@ -873,6 +882,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
       trajectoryOverlay = null;
       scootOverlay?.dispose();
       scootOverlay = null;
+      revealOverlay?.dispose();
+      revealOverlay = null;
       windStreaks?.dispose();
       windStreaks = null;
       shockwaveRings?.dispose();

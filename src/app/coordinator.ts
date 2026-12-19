@@ -6,6 +6,7 @@ import type {
   HudHandlers,
   MountHudFn,
   PlaybackCue,
+  RevealOverlayModel,
 } from '../contracts/client';
 import {
   DEFAULT_DIFFICULTY_PRESET,
@@ -32,6 +33,7 @@ import {
   createCoachingHints,
 } from './coaching-hints';
 import { resolveFixture } from './fixture-harness';
+import { buildRevealOverlayModel } from './reveal-model';
 import {
   createInitialSessionState,
   normalizeDraftAim,
@@ -179,18 +181,34 @@ export function createAppCoordinator(
     rebuildScootField(true);
   };
 
+  /**
+   * Post-match Reveal (issue #79). Built once per finished match, and only from
+   * `getRevealedHistory()`, which the engine keeps `null` while the match is live (ADR-0001).
+   */
+  let cachedReveal: { readonly engine: MatchEngine; readonly model: RevealOverlayModel | null } | null =
+    null;
+  const getRevealModel = (): RevealOverlayModel | null => {
+    if (currentView.matchOutcome === null) return null;
+    if (cachedReveal === null || cachedReveal.engine !== engine) {
+      const history = engine.getRevealedHistory();
+      cachedReveal = { engine, model: history ? buildRevealOverlayModel(history) : null };
+    }
+    return cachedReveal.model;
+  };
+
   let hud!: HudController;
 
   const updateHudOnly = (): void => {
     if (disposed) return;
-    hud.update(projectHudState(currentView, session, computeCurrentAimPreview(), settingsStore.get()));
+    hud.update(projectHudState(currentView, session, computeCurrentAimPreview(), settingsStore.get(), getRevealModel()));
   };
 
   const syncAll = (): void => {
     if (disposed) return;
     const preview = computeCurrentAimPreview();
-    renderer.syncView(currentView, projectInteractionState(session, preview));
-    hud.update(projectHudState(currentView, session, preview, settingsStore.get()));
+    const revealModel = getRevealModel();
+    renderer.syncView(currentView, projectInteractionState(session, preview, revealModel));
+    hud.update(projectHudState(currentView, session, preview, settingsStore.get(), revealModel));
   };
 
   const emitFriendlyDamageToasts = (timeline: ResolutionTimeline, view: FactionView): void => {
@@ -439,7 +457,7 @@ export function createAppCoordinator(
       return;
     }
 
-    const hudSnapshot = projectHudState(currentView, session, computeCurrentAimPreview(), settingsStore.get());
+    const hudSnapshot = projectHudState(currentView, session, computeCurrentAimPreview(), settingsStore.get(), getRevealModel());
     if (hudSnapshot.hasUnusedFireAction && !session.confirmingHoldFire) {
       session = { ...session, confirmingHoldFire: true };
       updateHudOnly();
@@ -674,6 +692,11 @@ export function createAppCoordinator(
         ...session,
         inspectingBattlefield: !session.inspectingBattlefield,
       };
+      syncAll();
+    },
+    onToggleReveal: () => {
+      if (disposed || currentView.matchOutcome === null || getRevealModel() === null) return;
+      session = { ...session, revealActive: !session.revealActive };
       syncAll();
     },
     onChangeSettings: (patch) => {

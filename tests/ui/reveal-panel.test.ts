@@ -1,0 +1,167 @@
+// @vitest-environment jsdom
+import { describe, expect, it, vi } from 'vitest';
+import type { HudHandlers, HudState, RevealOverlayModel } from '../../src/contracts/client';
+import { DEFAULT_DIFFICULTY_PRESET, type MatchOutcome } from '../../src/contracts/sim';
+import { mountHud } from '../../src/ui';
+
+const OUTCOME: MatchOutcome = {
+  result: 'victory',
+  stats: {
+    turnsElapsed: 4,
+    playerShotsFired: 4,
+    playerHits: 2,
+    aiShotsFired: 3,
+    aiHits: 1,
+    cratersCarved: 7,
+    survivingPlayerUnits: [],
+    seed: 7,
+  },
+};
+
+const MODEL: RevealOverlayModel = {
+  enemyUnits: [
+    { unitId: 'ai-howitzer', unitClass: 'howitzer', position: { x: 4, z: 90 }, hp: 0, maxHp: 100, destroyed: true },
+    { unitId: 'ai-mlrs', unitClass: 'mlrs', position: { x: 60, z: 80 }, hp: 0, maxHp: 70, destroyed: true },
+  ],
+  scootTracks: [],
+  impacts: [],
+  closestMisses: [
+    {
+      targetUnitId: 'ai-howitzer',
+      targetUnitClass: 'howitzer',
+      targetPosition: { x: 4, z: 90 },
+      projectileId: 'p-1',
+      impactPosition: { x: 4, y: 0, z: 66.55 },
+      turnNumber: 2,
+      distanceMeters: 23.45,
+    },
+  ],
+  damageLog: [
+    { turnNumber: 1, actingSide: 'ai', unitId: 'player-mlrs', unitSide: 'player', unitClass: 'mlrs', damage: 20, remainingHp: 50, destroyed: false },
+    { turnNumber: 3, actingSide: 'player', unitId: 'ai-howitzer', unitSide: 'ai', unitClass: 'howitzer', damage: 60, remainingHp: 40, destroyed: false },
+    { turnNumber: 3, actingSide: 'player', unitId: 'ai-mlrs', unitSide: 'ai', unitClass: 'mlrs', damage: 70, remainingHp: 0, destroyed: true },
+  ],
+};
+
+function makeHudState(overrides: Partial<HudState> = {}): HudState {
+  return {
+    turnNumber: 4,
+    activeSide: 'player',
+    playbackPhase: 'idle',
+    difficulty: DEFAULT_DIFFICULTY_PRESET,
+    wind: { x: 0, z: 0, speed: 0, headingDeg: 0 },
+    previousWind: null,
+    cameraYawRad: 0,
+    activeBookmark: 'valley',
+    friendlyUnits: [],
+    opposingUnits: [],
+    intel: { deploymentZone: null, originZones: [], impactContacts: [] },
+    selectedUnitId: null,
+    activatedUnitId: null,
+    mode: 'aim',
+    draftAim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 50 },
+    arcPreset: 'standard',
+    clipRisk: null,
+    canFire: false,
+    canScoot: false,
+    hasUnusedFireAction: false,
+    confirmingHoldFire: false,
+    lastShotAim: null,
+    showGhostArc: false,
+    hoveredScootPath: null,
+    hotkeyOverlayOpen: false,
+    matchStartOpen: false,
+    matchOutcome: null,
+    inspectingBattlefield: false,
+    statusPillText: null,
+    ...overrides,
+  };
+}
+
+function makeHandlers(): HudHandlers {
+  return {
+    onSelectUnit: vi.fn(),
+    onSetMode: vi.fn(),
+    onChangeAim: vi.fn(),
+    onSelectArcPreset: vi.fn(),
+    onLoadLastShot: vi.fn(),
+    onToggleGhostArc: vi.fn(),
+    onFire: vi.fn(),
+    onEndTurn: vi.fn(),
+    onFocusBookmark: vi.fn(),
+    onFocusIntel: vi.fn(),
+    onNewMatch: vi.fn(),
+    onToggleInspect: vi.fn(),
+    onToggleReveal: vi.fn(),
+  };
+}
+
+describe('Reveal control and panel (#79)', () => {
+  it('is absent during live play and in the summary modal, and present in Inspect Battlefield after the match', () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const handlers = makeHandlers();
+    const hud = mountHud(container, handlers);
+    const toggle = () => container.querySelector<HTMLButtonElement>('[data-hud-action="toggle-reveal"]');
+    const panel = () => container.querySelector<HTMLElement>('[data-reveal-panel="true"]');
+
+    hud.update(makeHudState());
+    expect(toggle()).toBeNull();
+    expect(panel()).toBeNull();
+
+    // A live match never shows it, even if a model were somehow supplied.
+    hud.update(makeHudState({ inspectingBattlefield: true, reveal: { active: true, model: MODEL } }));
+    expect(toggle()).toBeNull();
+    expect(panel()).toBeNull();
+
+    hud.update(makeHudState({ matchOutcome: OUTCOME, reveal: { active: false, model: MODEL } }));
+    expect(toggle()).toBeNull();
+
+    hud.update(
+      makeHudState({
+        matchOutcome: OUTCOME,
+        inspectingBattlefield: true,
+        reveal: { active: false, model: MODEL },
+      }),
+    );
+    expect(toggle()).not.toBeNull();
+    expect(toggle()!.textContent).toBe('Reveal');
+    expect(panel()).toBeNull();
+    toggle()!.click();
+    expect(handlers.onToggleReveal).toHaveBeenCalledTimes(1);
+
+    hud.update(
+      makeHudState({
+        matchOutcome: OUTCOME,
+        inspectingBattlefield: true,
+        reveal: { active: true, model: MODEL },
+      }),
+    );
+    expect(toggle()!.getAttribute('aria-pressed')).toBe('true');
+    expect(toggle()!.textContent).toBe('Hide Reveal');
+    expect(panel()).not.toBeNull();
+
+    const howitzerMiss = container.querySelector('[data-reveal-closest-miss="ai-howitzer"]')!;
+    expect(howitzerMiss.textContent).toBe('Enemy Howitzer23.4 m · Turn 2');
+    expect(container.querySelector('[data-reveal-closest-miss="ai-mlrs"]')!.textContent).toBe(
+      'Enemy MLRSNo misses',
+    );
+
+    const log = container.querySelector('[data-reveal-damage-log="true"]')!;
+    expect(Array.from(log.children).map((c) => c.textContent)).toEqual([
+      'Turn 1 · Enemy fire',
+      'Friendly MLRS-20 HP · 50 left',
+      'Turn 3 · Your fire',
+      'Enemy Howitzer-60 HP · 40 left',
+      'Enemy MLRS-70 HP · Destroyed',
+    ]);
+
+    // Back to a live match (New Match): gone again.
+    hud.update(makeHudState());
+    expect(toggle()).toBeNull();
+    expect(panel()).toBeNull();
+
+    hud.dispose();
+    container.remove();
+  });
+});
