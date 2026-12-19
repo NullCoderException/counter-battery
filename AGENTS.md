@@ -6,7 +6,7 @@ Browser-based 3D turn-based artillery duel (Vite + strict TypeScript + vanilla T
 
 - **Spec**: GitHub issue #20 (`Spec: Counter-Battery v1 MVP`), now closed: v1 is complete and all its sub-issues are merged. It stays the reference for v1 behaviour.
 - **Roadmap**: GitHub issue #58 (`Roadmap: Post-v1 gameplay, feel, payoff and design`). Its sub-issues are the current tickets, with native GitHub blocking edges.
-- **Domain language**: `GLOSSARY.md`. **Decisions**: `docs/adr/` (ADR-0001 fog of war, ADR-0002 manual counter-battery, ADR-0003 module seams).
+- **Domain language**: `GLOSSARY.md`. **Decisions**: `docs/adr/` (ADR-0001 fog of war, ADR-0002 manual counter-battery, ADR-0003 module seams, ADR-0004 audio module and playback cues).
 - `DESIGN.md` is a superseded historical draft. Do not implement from it.
 
 ## Picking up work
@@ -19,7 +19,7 @@ Take the first open sub-issue of #58 that is labelled `ready-for-agent`, has no 
 - `npm run typecheck`, `npm test`, `npm run build` before opening a PR.
 - `npm run balance` runs the headless balance harness (`scripts/balance/`, issue #57): scripted player profiles vs. the Fair AI through the public `src/sim` seam. Deterministic for a seed set, about 25 s by default, not part of `npm test`. Candidate constant sets are applied at runtime via `--ruleset`/`--overrides`; never change `src/contracts/sim.ts` defaults from it without the owner's sign-off.
 - `npm run test:e2e` runs the Playwright headless-Chromium WebGL smoke test (`e2e/`, separate from Vitest; CI runs it as its own job after `build`). It builds and serves the app on port 5174. Always enter an explicit seed in e2e flows; do not rely on the blank Match-Start seed default. Set `PW_CHROMIUM_PATH` to reuse a preinstalled Chromium instead of `npx playwright install chromium`.
-- `npm run check:seams` runs only the ADR-0003 import-seam guardrail (`sim`, `render`, `ui`, `app`, `contracts`). Never weaken it to make a change pass.
+- `npm run check:seams` runs only the ADR-0003 import-seam guardrail (`sim`, `render`, `ui`, `app`, `audio`, `contracts`; ADR-0004 adds `audio`). Never weaken it to make a change pass.
 
 ## Git & PR workflow
 

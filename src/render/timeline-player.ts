@@ -35,7 +35,7 @@ export interface TimelineVisualHooks {
   onShellVisibility(visible: boolean): void;
   onProjectilesFrame?: (active: readonly ActiveProjectileFrame[], elapsedSec: number) => void;
   onApplyCraterPatch(patch: CraterPatch): void;
-  onImpactEffect(position: Vec3): void;
+  onImpactEffect(position: Vec3, ordnanceType: OrdnanceType): void;
   onImpactContactPlotted?: (intel: ImpactContactIntel) => void;
   onOriginZonePlotted?: (intel: OriginZoneIntel, replacedOriginZoneId: IntelId | null) => void;
   onDeploymentZoneCleared?: (deploymentZoneId: IntelId) => void;
@@ -84,6 +84,10 @@ interface ActivePlayback {
   readonly emittedDeployClearIndices: Set<number>;
   readonly emittedDestroyedIndices: Set<number>;
   readonly emittedHeldFireIndices: Set<number>;
+  readonly emittedLaunchIds: Set<string>;
+  readonly emittedVisibleIds: Set<string>;
+  readonly emittedScootStartIndices: Set<number>;
+  readonly emittedScootEndIndices: Set<number>;
   emittedIncomingCue: boolean;
   extraHoldSec: number;
   elapsedSec: number;
@@ -133,15 +137,57 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
       }
     }
 
-    for (const move of playback.moves) {
-      if (t >= move.timeSec) {
-        const pose = sampleMoveEventPose(move, t);
-        hooks.onUnitMovePose?.(move.unitId, pose.position, pose.headingRad);
+    const viewerSide = playback.timeline.viewerSide;
+
+    for (let i = 0; i < playback.moves.length; i += 1) {
+      const move = playback.moves[i]!;
+      if (t < move.timeSec) continue;
+      const pose = sampleMoveEventPose(move, t);
+      hooks.onUnitMovePose?.(move.unitId, pose.position, pose.headingRad);
+
+      // Scoot cues only for the viewer's own Units (the sim never sends opposing moves; ADR-0001).
+      if (move.side !== viewerSide || move.waypoints.length === 0) continue;
+      if (!playback.emittedScootStartIndices.has(i)) {
+        playback.emittedScootStartIndices.add(i);
+        playback.onCue({
+          type: 'unit_scoot_started',
+          timeSec: move.timeSec,
+          unitId: move.unitId,
+          position: move.waypoints[0]!,
+        });
+      }
+      const endTimeSec = move.timeSec + move.durationSec;
+      if (t >= endTimeSec && !playback.emittedScootEndIndices.has(i)) {
+        playback.emittedScootEndIndices.add(i);
+        playback.onCue({
+          type: 'unit_scoot_ended',
+          timeSec: endTimeSec,
+          unitId: move.unitId,
+          position: move.waypoints[move.waypoints.length - 1]!,
+        });
       }
     }
 
     const activeFrames: ActiveProjectileFrame[] = [];
     for (const launch of playback.launches) {
+      // One launch cue per friendly projectile (an MLRS Salvo emits one per rocket). Never for
+      // the opposing side: its launches reach the client only as masked terminal windows.
+      if (
+        t >= launch.launchTimeSec &&
+        launch.shooterSide === viewerSide &&
+        !playback.emittedLaunchIds.has(launch.projectileId)
+      ) {
+        playback.emittedLaunchIds.add(launch.projectileId);
+        playback.onCue({
+          type: 'projectile_launched',
+          timeSec: launch.launchTimeSec,
+          projectileId: launch.projectileId,
+          unitId: launch.unitId,
+          unitClass: launch.unitClass,
+          ordnanceType: launch.ordnanceType,
+          position: launch.origin,
+        });
+      }
       if (t >= launch.launchTimeSec && t < launch.impactTimeSec) {
         const tau = Math.max(0, t - launch.launchTimeSec);
         const { position, velocity } = evaluateParabolaState(
@@ -169,6 +215,17 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
             type: 'incoming_visible',
             timeSec: masked.visibleFromTimeSec,
             unitClass: masked.unitClass,
+          });
+        }
+        if (!playback.emittedVisibleIds.has(masked.projectileId)) {
+          playback.emittedVisibleIds.add(masked.projectileId);
+          playback.onCue({
+            type: 'projectile_visible',
+            timeSec: masked.visibleFromTimeSec,
+            projectileId: masked.projectileId,
+            unitClass: masked.unitClass,
+            ordnanceType: masked.ordnanceType,
+            position: masked.entryPosition,
           });
         }
         if (t < masked.impactTimeSec) {
@@ -205,10 +262,18 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
       if (t >= impact.timeSec) {
         playback.appliedImpactIds.add(impact.projectileId);
         if (!impact.outOfBounds) {
-          hooks.onImpactEffect(impact.position);
+          hooks.onImpactEffect(impact.position, impact.ordnanceType);
           if (impact.craterPatch) {
             hooks.onApplyCraterPatch(impact.craterPatch);
           }
+          playback.onCue({
+            type: 'projectile_impacted',
+            timeSec: impact.timeSec,
+            projectileId: impact.projectileId,
+            shooterSide: impact.shooterSide,
+            ordnanceType: impact.ordnanceType,
+            position: impact.position,
+          });
         }
       }
     }
@@ -338,6 +403,10 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
           emittedDeployClearIndices: new Set<number>(),
           emittedDestroyedIndices: new Set<number>(),
           emittedHeldFireIndices: new Set<number>(),
+          emittedLaunchIds: new Set<string>(),
+          emittedVisibleIds: new Set<string>(),
+          emittedScootStartIndices: new Set<number>(),
+          emittedScootEndIndices: new Set<number>(),
           emittedIncomingCue: false,
           extraHoldSec: Math.max(0, options?.extraHoldSec ?? 0),
           elapsedSec: 0,

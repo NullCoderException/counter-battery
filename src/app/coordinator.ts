@@ -1,4 +1,5 @@
 import type {
+  AudioEngine,
   ClientSessionState,
   DioramaRenderer,
   HudController,
@@ -15,6 +16,7 @@ import {
   type MatchEngine,
   type ResolutionTimeline,
 } from '../contracts/sim';
+import { createAudioEngine } from '../audio';
 import { createDioramaRenderer } from '../render';
 import { computeScootField, createMatch, previewAim, sampleScootPath } from '../sim';
 import { mountHud, resolveSmartInteractionMode, type SmartModeTrigger } from '../ui';
@@ -31,6 +33,7 @@ import {
   projectHudState,
   projectInteractionState,
 } from './session-state';
+import { createSettingsStore, type SettingsStore } from './settings-store';
 
 export interface BootstrapAppOptions {
   readonly renderer?: DioramaRenderer;
@@ -40,6 +43,10 @@ export interface BootstrapAppOptions {
   readonly search?: string;
   /** Seed source for Start Match with a blank seed (injectable for tests). */
   readonly randomSeed?: () => number;
+  /** Audio engine driven by playback cues (ADR-0004). Defaults to the `src/audio` engine. */
+  readonly audio?: AudioEngine;
+  /** Persisted player preferences. Defaults to a `localStorage`-backed store. */
+  readonly settingsStore?: SettingsStore;
 }
 
 /** Fresh human-readable 6-digit seed, same range as the Match-Start "Random Seed" button. */
@@ -83,6 +90,8 @@ export function createAppCoordinator(
   const renderer: DioramaRenderer = options.renderer ?? createDioramaRenderer();
   const mountHudImpl: MountHudFn = options.mountHudFn ?? mountHud;
   const randomSeed = options.randomSeed ?? pickRandomSeed;
+  const audio: AudioEngine = options.audio ?? createAudioEngine();
+  const settingsStore: SettingsStore = options.settingsStore ?? createSettingsStore();
 
   let currentView: FactionView = engine.getFactionView('player');
   let session: ClientSessionState = createInitialSessionState(
@@ -169,14 +178,14 @@ export function createAppCoordinator(
 
   const updateHudOnly = (): void => {
     if (disposed) return;
-    hud.update(projectHudState(currentView, session, computeCurrentAimPreview()));
+    hud.update(projectHudState(currentView, session, computeCurrentAimPreview(), settingsStore.get()));
   };
 
   const syncAll = (): void => {
     if (disposed) return;
     const preview = computeCurrentAimPreview();
     renderer.syncView(currentView, projectInteractionState(session, preview));
-    hud.update(projectHudState(currentView, session, preview));
+    hud.update(projectHudState(currentView, session, preview, settingsStore.get()));
   };
 
   const emitFriendlyDamageToasts = (timeline: ResolutionTimeline, view: FactionView): void => {
@@ -206,6 +215,8 @@ export function createAppCoordinator(
 
   const handlePlaybackCue = (cue: PlaybackCue): void => {
     if (disposed) return;
+    // Audio hears the match only through these cues (ADR-0004), so it cannot leak hidden state.
+    audio.handleCue(cue);
     if (cue.type === 'ai_held_fire') {
       session = { ...session, playbackPhase: 'ai_held_fire' };
       updateHudOnly();
@@ -386,7 +397,7 @@ export function createAppCoordinator(
       return;
     }
 
-    const hudSnapshot = projectHudState(currentView, session, computeCurrentAimPreview());
+    const hudSnapshot = projectHudState(currentView, session, computeCurrentAimPreview(), settingsStore.get());
     if (hudSnapshot.hasUnusedFireAction && !session.confirmingHoldFire) {
       session = { ...session, confirmingHoldFire: true };
       updateHudOnly();
@@ -615,6 +626,13 @@ export function createAppCoordinator(
       };
       syncAll();
     },
+    onChangeSettings: (patch) => {
+      if (disposed) return;
+      const next = settingsStore.update(patch);
+      audio.applySettings(next);
+      renderer.applySettings?.(next);
+      updateHudOnly();
+    },
     onToggleHotkeyOverlay: () => {
       if (disposed) return;
       session = {
@@ -728,6 +746,9 @@ export function createAppCoordinator(
     },
   });
 
+  audio.applySettings(settingsStore.get());
+  renderer.applySettings?.(settingsStore.get());
+
   const keyboard = attachAimKeyboardController({
     isAimNudgeAllowed: () => canAdjustSelectedUnitAim() && session.mode === 'aim',
     getDraftAim: () => session.draftAim,
@@ -755,6 +776,7 @@ export function createAppCoordinator(
       }
       keyboard.dispose();
       hud.dispose();
+      audio.dispose();
       renderer.dispose();
     },
   };

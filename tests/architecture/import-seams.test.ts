@@ -185,6 +185,82 @@ describe('ADR-0003 module-seam guardrail (intentional violation detection)', () 
     );
   });
 
+  it('ADR-0004: restricts src/audio/ to src/contracts/* and keeps it away from every other module', () => {
+    expectViolation(
+      'src/audio/engine.ts',
+      `import { createMatch } from '../sim';\nexport const m = createMatch;`,
+      'audio-dag',
+    );
+    expectViolation(
+      'src/audio/engine.ts',
+      `import { sampleHeight } from '../sim/terrain';\nexport const s = sampleHeight;`,
+      'sim-public-entrypoint-only',
+    );
+    expectViolation(
+      'src/audio/engine.ts',
+      `import { createDioramaRenderer } from '../render';\nexport const r = createDioramaRenderer;`,
+      'audio-dag',
+    );
+    expectViolation(
+      'src/audio/engine.ts',
+      `import { mountHud } from '../ui';\nexport const h = mountHud;`,
+      'audio-dag',
+    );
+    expectViolation(
+      'src/audio/engine.ts',
+      `import { bootstrapApp } from '../app';\nexport const b = bootstrapApp;`,
+      'audio-dag',
+    );
+    expectViolation(
+      'src/audio/engine.ts',
+      `import * as THREE from 'three';\nexport const l = new THREE.AudioListener();`,
+      'audio-no-three',
+    );
+
+    // Only src/app/ may drive audio: render, ui and sim must not import it.
+    expectViolation(
+      'src/render/diorama.ts',
+      `import { createAudioEngine } from '../audio';\nexport const a = createAudioEngine;`,
+      'render-dag',
+    );
+    expectViolation(
+      'src/ui/hud.ts',
+      `import { createAudioEngine } from '../audio';\nexport const a = createAudioEngine;`,
+      'ui-dag',
+    );
+    expectViolation(
+      'src/sim/engine.ts',
+      `import { createAudioEngine } from '../audio';\nexport const a = createAudioEngine;`,
+      'sim-dag',
+    );
+    // src/app/ uses the public entry point, never audio internals.
+    expectViolation(
+      'src/app/coordinator.ts',
+      `import { synth } from '../audio/synth';\nexport const s = synth;`,
+      'app-dag',
+    );
+
+    const allowed = [
+      {
+        path: 'src/audio/engine.ts',
+        content: [
+          `import type { AudioEngine, PlaybackCue } from '../contracts/client';`,
+          `import type { Vec3 } from '../contracts/sim';`,
+          `import { mix } from './mixer';`,
+          `export type T = AudioEngine | PlaybackCue | Vec3;`,
+          `export const m = mix;`,
+        ].join('\n'),
+      },
+      {
+        path: 'src/app/coordinator.ts',
+        content: `import { createAudioEngine } from '../audio';\nexport const a = createAudioEngine;`,
+      },
+    ];
+    for (const file of allowed) {
+      expect(analyzeSourceFile(file)).toEqual([]);
+    }
+  });
+
   it('allows src/app/ and tests/ to consume simulation through src/sim public entry point', () => {
     const appViolations = analyzeSourceFile({
       path: 'src/app/coordinator.ts',
