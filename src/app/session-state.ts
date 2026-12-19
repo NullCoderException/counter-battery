@@ -1,8 +1,10 @@
-import type {
-  ClientSessionState,
-  HudState,
-  InteractionState,
-  PlaybackPhase,
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type ClientSessionState,
+  type ClientSettings,
+  type HudState,
+  type InteractionState,
+  type PlaybackPhase,
 } from '../contracts/client';
 import {
   BALLISTICS_CONFIG,
@@ -106,6 +108,7 @@ export function projectHudState(
   view: FactionView,
   session: ClientSessionState,
   aimPreview: AimPreviewResult | null,
+  settings: ClientSettings = DEFAULT_CLIENT_SETTINGS,
 ): HudState {
   const selectedUnit =
     view.friendlyUnits.find((u) => u.id === session.selectedUnitId && !u.destroyed) ?? null;
@@ -172,5 +175,6 @@ export function projectHudState(
     matchOutcome: view.matchOutcome,
     inspectingBattlefield: session.inspectingBattlefield,
     statusPillText: getStatusPillText(session.playbackPhase),
+    settings,
   };
 }

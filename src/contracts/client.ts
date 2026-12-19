@@ -20,7 +20,9 @@ import type {
   IntelId,
   MatchOutcome,
   OpposingUnitSummary,
+  OrdnanceType,
   OriginZoneIntel,
+  ProjectileId,
   ResolutionTimeline,
   ScootField,
   ScootPathSample,
@@ -91,13 +93,101 @@ export interface InteractionState {
   readonly inspectingBattlefield: boolean;
 }
 
-/** Visual milestone cues emitted during `DioramaRenderer.playTimeline` for HUD sync. */
+/**
+ * Playback cues emitted during `DioramaRenderer.playTimeline` so `src/app/` can sync the HUD
+ * and drive audio and effects at visual milestones (ADR-0003, ADR-0004).
+ *
+ * LEAK RULE (ADR-0001): every cue is derived only from the player-projected
+ * `ResolutionTimeline`. No cue exists for a hidden enemy launch, Scoot or position, and no
+ * payload carries more than the player's view already shows:
+ * - `projectile_launched` fires only for the viewer's own projectiles (one per projectile, so an
+ *   MLRS Salvo emits one per rocket).
+ * - `projectile_visible` fires for a terminal-masked incoming projectile at its
+ *   `visibleFromTimeSec`, carrying only the masked entry position.
+ * - `unit_scoot_started` / `unit_scoot_ended` fire only for `unit_moved` events, which the sim
+ *   never emits to the player for opposing Units.
+ *
+ * `incoming_visible` is the once-per-turn HUD cue ("Incoming Fire!"); `projectile_visible` is the
+ * per-projectile cue for audio and effects.
+ */
 export type PlaybackCue =
   | { readonly type: 'incoming_visible'; readonly timeSec: number; readonly unitClass: UnitClass }
   | { readonly type: 'impact_contact'; readonly timeSec: number; readonly intel: ImpactContactIntel }
   | { readonly type: 'unit_destroyed'; readonly timeSec: number; readonly wreck: DestroyedWreckView }
   | { readonly type: 'origin_zone_plotted'; readonly timeSec: number; readonly intel: OriginZoneIntel }
-  | { readonly type: 'ai_held_fire'; readonly timeSec: number; readonly durationSec: number };
+  | { readonly type: 'ai_held_fire'; readonly timeSec: number; readonly durationSec: number }
+  | {
+      readonly type: 'projectile_launched';
+      readonly timeSec: number;
+      readonly projectileId: ProjectileId;
+      readonly unitId: UnitId;
+      readonly unitClass: UnitClass;
+      readonly ordnanceType: OrdnanceType;
+      readonly position: Vec3;
+    }
+  | {
+      readonly type: 'projectile_visible';
+      readonly timeSec: number;
+      readonly projectileId: ProjectileId;
+      readonly unitClass: UnitClass;
+      readonly ordnanceType: OrdnanceType;
+      readonly position: Vec3;
+    }
+  | {
+      readonly type: 'projectile_impacted';
+      readonly timeSec: number;
+      readonly projectileId: ProjectileId;
+      readonly shooterSide: FactionSide;
+      readonly ordnanceType: OrdnanceType;
+      readonly position: Vec3;
+    }
+  | {
+      readonly type: 'unit_scoot_started';
+      readonly timeSec: number;
+      readonly unitId: UnitId;
+      readonly position: Vec3;
+    }
+  | {
+      readonly type: 'unit_scoot_ended';
+      readonly timeSec: number;
+      readonly unitId: UnitId;
+      readonly position: Vec3;
+    };
+
+// ---------------------------------------------------------------------------
+// Client Settings & Audio Port (`src/app/` settings store, `src/audio/`) — ADR-0004
+// ---------------------------------------------------------------------------
+
+export type EffectsQuality = 'low' | 'high';
+
+/** Persisted player preferences owned by the `src/app/` settings store. */
+export interface ClientSettings {
+  readonly muted: boolean;
+  /** Master volume in [0, 1]. */
+  readonly volume: number;
+  /** Suppresses camera motion effects. Defaults from `prefers-reduced-motion`. */
+  readonly reducedMotion: boolean;
+  readonly effectsQuality: EffectsQuality;
+}
+
+export const DEFAULT_CLIENT_SETTINGS: ClientSettings = {
+  muted: false,
+  volume: 0.8,
+  reducedMotion: false,
+  effectsQuality: 'high',
+} as const;
+
+/**
+ * Audio port implemented by `src/audio/` and driven only by `src/app/` (ADR-0004).
+ * It hears the match exclusively through `PlaybackCue`s, so it inherits their leak rule.
+ */
+export interface AudioEngine {
+  handleCue(cue: PlaybackCue): void;
+  applySettings(settings: ClientSettings): void;
+  dispose(): void;
+}
+
+export type CreateAudioEngineFn = () => AudioEngine;
 
 export interface RendererCallbacks {
   readonly onTerrainHover: (worldPos: Vec3 | null) => void;
@@ -116,6 +206,8 @@ export interface DioramaRenderer {
   playTimeline(timeline: ResolutionTimeline, onCue: (cue: PlaybackCue) => void): Promise<void>;
   focusCamera(target: CameraFocusTarget): void;
   cancelCinematic(): void;
+  /** Applies player preferences (reduced motion, effects quality). Optional for test doubles. */
+  applySettings?(settings: ClientSettings): void;
   dispose(): void;
 }
 
@@ -164,6 +256,8 @@ export interface HudState {
   readonly matchOutcome: MatchOutcome | null;
   readonly inspectingBattlefield: boolean;
   readonly statusPillText: string | null;
+  /** Player preferences shown by the top-bar settings control (defaults when omitted). */
+  readonly settings?: ClientSettings;
 }
 
 export interface HudHandlers {
@@ -181,6 +275,7 @@ export interface HudHandlers {
   readonly onToggleInspect: () => void;
   readonly onToggleHotkeyOverlay?: () => void;
   readonly onOpenMatchStart?: () => void;
+  readonly onChangeSettings?: (patch: Partial<ClientSettings>) => void;
 }
 
 export interface HudController {

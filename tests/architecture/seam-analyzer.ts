@@ -24,6 +24,8 @@ export type SeamViolationRule =
   | 'ui-dag'
   | 'app-no-three'
   | 'app-dag'
+  | 'audio-no-three'
+  | 'audio-dag'
   | 'sim-public-entrypoint-only';
 
 export interface SeamViolation {
@@ -42,6 +44,7 @@ type ModuleZone =
   | 'render'
   | 'ui'
   | 'app'
+  | 'audio'
   | 'main'
   | 'tests'
   | 'other';
@@ -96,6 +99,7 @@ function classifyZone(posixRelPath: string): ModuleZone {
   if (posixRelPath.startsWith('src/render/')) return 'render';
   if (posixRelPath.startsWith('src/ui/')) return 'ui';
   if (posixRelPath.startsWith('src/app/')) return 'app';
+  if (posixRelPath.startsWith('src/audio/')) return 'audio';
   if (posixRelPath === 'src/main.ts') return 'main';
   if (posixRelPath.startsWith('tests/')) return 'tests';
   return 'other';
@@ -136,6 +140,10 @@ function isUiEntrypoint(resolvedTarget: string): boolean {
 
 function isAppEntrypoint(resolvedTarget: string): boolean {
   return resolvedTarget === 'src/app';
+}
+
+function isAudioEntrypoint(resolvedTarget: string): boolean {
+  return resolvedTarget === 'src/audio';
 }
 
 function isContractsSimTarget(resolvedTarget: string): boolean {
@@ -534,7 +542,8 @@ export function analyzeSourceFile(file: VirtualSourceFile): SeamViolation[] {
             isAnyContractsTarget(resolved) ||
             isSimPublicEntrypoint(resolved) ||
             isRenderEntrypoint(resolved) ||
-            isUiEntrypoint(resolved))
+            isUiEntrypoint(resolved) ||
+            isAudioEntrypoint(resolved))
         ) {
           break;
         } else {
@@ -543,7 +552,36 @@ export function analyzeSourceFile(file: VirtualSourceFile): SeamViolation[] {
             line,
             rule: 'app-dag',
             specifierOrSymbol: specifier,
-            message: `${posixPath}:${line} imports '${specifier}'; src/app/ may import only src/contracts/*, src/app/*, and public entry points of sim/render/ui (ADR-0003).`,
+            message: `${posixPath}:${line} imports '${specifier}'; src/app/ may import only src/contracts/*, src/app/*, and public entry points of sim/render/ui/audio (ADR-0003, ADR-0004).`,
+          });
+        }
+        break;
+      }
+
+      case 'audio': {
+        // ADR-0004: src/audio/ sees the match only through src/contracts/* (cues and settings).
+        if (isThreeSpecifier(specifier)) {
+          violations.push({
+            file: posixPath,
+            line,
+            rule: 'audio-no-three',
+            specifierOrSymbol: specifier,
+            message: `${posixPath}:${line} imports '${specifier}'; src/audio/ must have zero Three.js imports (ADR-0004).`,
+          });
+        } else if (
+          resolved &&
+          (resolved === 'src/audio' ||
+            resolved.startsWith('src/audio/') ||
+            isAnyContractsTarget(resolved))
+        ) {
+          break;
+        } else {
+          violations.push({
+            file: posixPath,
+            line,
+            rule: 'audio-dag',
+            specifierOrSymbol: specifier,
+            message: `${posixPath}:${line} imports '${specifier}'; src/audio/ may import only src/contracts/* and src/audio/* (ADR-0004).`,
           });
         }
         break;

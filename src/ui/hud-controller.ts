@@ -6,6 +6,7 @@ import { createHotkeyOverlay } from './hotkey-overlay';
 import { createIntelFeed } from './intel-feed';
 import { createMatchEndModal } from './match-end-modal';
 import { createMatchStartModal } from './match-start-modal';
+import { createSettingsControl } from './settings-control';
 import { createStatusBanner } from './status-banner';
 import { createWindCompass } from './wind-compass';
 
@@ -35,7 +36,8 @@ export function createHudController(
   topRight.className = 'cb-hud-top-right';
   const intelFeed = createIntelFeed(handlers);
   const hotkeyOverlay = createHotkeyOverlay(handlers);
-  topRight.append(intelFeed.element, hotkeyOverlay.triggerBtnEl);
+  const settingsControl = createSettingsControl(handlers);
+  topRight.append(intelFeed.element, settingsControl.element, hotkeyOverlay.triggerBtnEl);
   topRow.append(topLeft, topCenter, topRight);
 
   const bottomRow = document.createElement('div');
@@ -77,6 +79,7 @@ export function createHudController(
       batteryCards.update(hudState);
       fireDock.update(hudState);
       hotkeyOverlay.update(hudState);
+      settingsControl.update(hudState);
       matchStartModal.update(hudState);
       matchEndModal.update(hudState);
 
@@ -100,6 +103,7 @@ export function createHudController(
       bookmarkStrip.dispose();
       fireDock.dispose();
       hotkeyOverlay.dispose();
+      settingsControl.dispose();
       matchStartModal.dispose();
       matchEndModal.dispose();
       root.remove();

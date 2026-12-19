@@ -199,7 +199,9 @@ describe('Impact Contact overlay, < 10 m MLRS badge coalescing, terminal-masked 
     }
     await done2;
     expect(plottedContacts).toEqual([contact]);
-    expect(contactCues).toEqual([{ type: 'impact_contact', timeSec: 0.5, intel: contact }]);
+    // The impact itself also cues (#77); the Impact Contact cue follows it in the same frame.
+    expect(contactCues.map((c) => c.type)).toEqual(['projectile_impacted', 'impact_contact']);
+    expect(contactCues[1]).toEqual({ type: 'impact_contact', timeSec: 0.5, intel: contact });
   });
 
   it('frames masked incoming fire with tabletop pull-back camera, returns to pre-fire pose, and yields to manual override', () => {

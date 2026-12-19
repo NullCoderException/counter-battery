@@ -1,11 +1,13 @@
 import * as THREE from 'three';
-import type {
-  CameraFocusTarget,
-  DioramaRenderer,
-  InteractionState,
-  PlaybackCue,
-  PointerModifiers,
-  RendererCallbacks,
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  type CameraFocusTarget,
+  type ClientSettings,
+  type DioramaRenderer,
+  type InteractionState,
+  type PlaybackCue,
+  type PointerModifiers,
+  type RendererCallbacks,
 } from '../contracts/client';
 import {
   BALLISTICS_CONFIG,
@@ -29,6 +31,7 @@ import {
   createOriginZoneOverlay,
   type OriginZoneOverlayHandle,
 } from './origin-zone-overlay';
+import { createParticlePool, emitImpactDust, type ParticlePoolHandle } from './particle-pool';
 import {
   createImpactFlashVisual,
   createProjectileVisual,
@@ -66,6 +69,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let scootOverlay: ScootOverlayHandle | null = null;
   let windStreaks: WindStreaksHandle | null = null;
   let impactFlash: ImpactFlashHandle | null = null;
+  let particlePool: ParticlePoolHandle | null = null;
+  let clientSettings: ClientSettings = DEFAULT_CLIENT_SETTINGS;
   let timelinePlayer: TimelinePlayer | null = null;
   const unitMeshes = new Map<string, UnitMeshHandle>();
   const wreckMeshes = new Map<string, WreckMeshHandle>();
@@ -90,6 +95,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
     const height = Math.max(1, hostContainer.clientHeight);
     webglRenderer.setSize(width, height, false);
     cameraRig.resize(width, height);
+    particlePool?.setViewport(webglRenderer.domElement.height, cameraRig.camera.fov);
   };
 
   const startLoop = (): void => {
@@ -112,6 +118,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
         }
       }
       impactFlash?.tick(dtSec);
+      particlePool?.tick(dtSec, latestView?.wind);
       cameraRig?.tick(dtSec);
       windStreaks?.tick(dtSec);
       for (const wreck of wreckMeshes.values()) {
@@ -324,6 +331,12 @@ export function buildDioramaRenderer(): DioramaRenderer {
       impactFlash = createImpactFlashVisual();
       scene.add(impactFlash.group);
 
+      particlePool = createParticlePool();
+      scene.add(particlePool.object);
+      if (cameraRig) {
+        particlePool.setViewport(webglRenderer.domElement.height, cameraRig.camera.fov);
+      }
+
       cloneTerrainSnapshot(initialView.terrain);
 
       const syncProjectilesFrame = (frames: readonly ActiveProjectileFrame[]): void => {
@@ -357,7 +370,12 @@ export function buildDioramaRenderer(): DioramaRenderer {
           terrainMesh?.applyCraterPatch(patch);
           applyPatchToLiveTerrain(patch);
         },
-        onImpactEffect: (pos) => impactFlash?.trigger(pos),
+        onImpactEffect: (pos, ordnanceType) => {
+          impactFlash?.trigger(pos);
+          if (particlePool) {
+            emitImpactDust(particlePool, pos, ordnanceType, clientSettings.effectsQuality);
+          }
+        },
         onImpactContactPlotted: (intel) => {
           if (liveTerrain) {
             impactContactOverlay?.addLiveContact(intel, liveTerrain);
@@ -646,7 +664,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
 
       playbackElapsedSec = 0;
       let extraHoldSec = 0;
-      if (shotCamera && cameraRig) {
+      // Reduced motion: keep the player's own camera instead of flying the cinematic shot camera.
+      if (shotCamera && cameraRig && !clientSettings.reducedMotion) {
         const started =
           shotCamera.startPlayerShot(
             timeline,
@@ -669,6 +688,13 @@ export function buildDioramaRenderer(): DioramaRenderer {
           cameraRig?.setGoalPose(returnPose);
         }
       });
+    },
+
+    applySettings(settings: ClientSettings): void {
+      clientSettings = settings;
+      if (settings.reducedMotion && shotCamera?.isActive()) {
+        shotCamera.overrideToManual();
+      }
     },
 
     focusCamera(target: CameraFocusTarget): void {
@@ -740,6 +766,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
       windStreaks = null;
       impactFlash?.dispose();
       impactFlash = null;
+      particlePool?.dispose();
+      particlePool = null;
       latestView = null;
       latestInteraction = null;
 
