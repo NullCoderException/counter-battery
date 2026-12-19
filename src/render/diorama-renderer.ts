@@ -31,7 +31,14 @@ import {
   createOriginZoneOverlay,
   type OriginZoneOverlayHandle,
 } from './origin-zone-overlay';
-import { createParticlePool, emitImpactDust, type ParticlePoolHandle } from './particle-pool';
+import { createCameraShake, type CameraShakeHandle } from './camera-shake';
+import {
+  createShockwaveRings,
+  emitImpactParticles,
+  IMPACT_PARTICLE_POOL_CAPACITY,
+  type ShockwaveRingsHandle,
+} from './impact-effects';
+import { createParticlePool, type ParticlePoolHandle } from './particle-pool';
 import {
   createRimLight,
   createWarTableBackdropTexture,
@@ -40,12 +47,7 @@ import {
   LOOK_TONE_MAPPING,
   LOOK_TONE_MAPPING_EXPOSURE,
 } from './look';
-import {
-  createImpactFlashVisual,
-  createProjectileVisual,
-  type ImpactFlashHandle,
-  type ProjectileVisualHandle,
-} from './projectile-mesh';
+import { createProjectileVisual, type ProjectileVisualHandle } from './projectile-mesh';
 import { createShotCameraController, type ShotCameraController } from './shot-camera';
 import { createScootOverlay, type ScootOverlayHandle } from './scoot-overlay';
 import { createTerrainMesh, type TerrainMeshHandle } from './terrain-mesh';
@@ -81,7 +83,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let trajectoryOverlay: TrajectoryOverlayHandle | null = null;
   let scootOverlay: ScootOverlayHandle | null = null;
   let windStreaks: WindStreaksHandle | null = null;
-  let impactFlash: ImpactFlashHandle | null = null;
+  let shockwaveRings: ShockwaveRingsHandle | null = null;
+  const cameraShake: CameraShakeHandle = createCameraShake();
   let particlePool: ParticlePoolHandle | null = null;
   let unitLifeEffects: UnitLifeEffectsHandle | null = null;
   /** Friendly Units below half HP (issue #84). Enemy Units never enter this set (ADR-0001). */
@@ -154,7 +157,6 @@ export function buildDioramaRenderer(): DioramaRenderer {
           visual.fadeTrail(dtSec);
         }
       }
-      impactFlash?.tick(dtSec);
       for (const handle of unitMeshes.values()) {
         handle.tick(dtSec);
       }
@@ -166,6 +168,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
           }
         }
       }
+      shockwaveRings?.tick(dtSec);
+      cameraShake.tick(dtSec);
       particlePool?.tick(dtSec, latestView?.wind);
       cameraRig?.tick(dtSec);
       windStreaks?.tick(dtSec);
@@ -175,7 +179,10 @@ export function buildDioramaRenderer(): DioramaRenderer {
 
       if (webglRenderer && scene && cameraRig) {
         protectOverlayColors();
+        // The shake only rotates the camera for this draw; rig state and picking never see it.
+        cameraShake.apply(cameraRig.camera);
         webglRenderer.render(scene, cameraRig.camera);
+        cameraShake.restore(cameraRig.camera);
       }
       rafId = requestAnimationFrame(frame);
     };
@@ -385,10 +392,11 @@ export function buildDioramaRenderer(): DioramaRenderer {
       windStreaks.updateWind(initialView.wind);
       scene.add(windStreaks.group);
 
-      impactFlash = createImpactFlashVisual();
-      scene.add(impactFlash.group);
+      shockwaveRings = createShockwaveRings();
+      scene.add(shockwaveRings.group);
 
-      particlePool = createParticlePool();
+      // Sized so a full MLRS Salvo landing in one frame never recycles live particles (#78).
+      particlePool = createParticlePool(IMPACT_PARTICLE_POOL_CAPACITY);
       scene.add(particlePool.object);
       if (cameraRig) {
         particlePool.setViewport(webglRenderer.domElement.height, cameraRig.camera.fov);
@@ -431,9 +439,17 @@ export function buildDioramaRenderer(): DioramaRenderer {
           applyPatchToLiveTerrain(patch);
         },
         onImpactEffect: (pos, ordnanceType) => {
-          impactFlash?.trigger(pos);
+          // Inputs are the impact position and ordnance type only, never hit/miss (ADR-0001).
+          shockwaveRings?.trigger(pos, ordnanceType);
           if (particlePool) {
-            emitImpactDust(particlePool, pos, ordnanceType, clientSettings.effectsQuality);
+            emitImpactParticles(particlePool, pos, ordnanceType, clientSettings.effectsQuality);
+          }
+          if (cameraRig) {
+            const cam = cameraRig.camera.position;
+            cameraShake.addImpact(
+              ordnanceType,
+              Math.hypot(pos.x - cam.x, pos.y - cam.y, pos.z - cam.z),
+            );
           }
         },
         onImpactContactPlotted: (intel) => {
@@ -771,6 +787,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       for (const handle of unitMeshes.values()) {
         handle.setTurretSlewSec(turretSlewSec());
       }
+      cameraShake.setEnabled(!settings.reducedMotion);
       if (settings.reducedMotion && shotCamera?.isActive()) {
         shotCamera.overrideToManual();
       }
@@ -843,8 +860,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
       scootOverlay = null;
       windStreaks?.dispose();
       windStreaks = null;
-      impactFlash?.dispose();
-      impactFlash = null;
+      shockwaveRings?.dispose();
+      shockwaveRings = null;
+      cameraShake.cancel();
       particlePool?.dispose();
       particlePool = null;
       unitLifeEffects = null;
