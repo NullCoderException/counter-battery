@@ -37,7 +37,7 @@ Output is deterministic for a given set of arguments (seeds are `--seed` .. `--s
   - **Median / p90 rds** is match length in rounds, where one round is a player turn plus an AI turn. These are nearest-rank percentiles over all matches, with unfinished matches counted as longer than the cap. `>150` means that percentile falls among the unfinished matches.
   - **Player contact/shot** is the share of player Fire Actions that damaged an AI Unit, which is exactly the shots that plot an Impact Contact or kill. **AI contact/shot** is the share of AI Fire Actions that damaged a player Unit.
   - **Player dmg/turn** is AI HP lost during player turns, divided by player turns. **AI dmg/turn** is the reverse.
-  - **AI held fire** is the share of AI turns that emitted `ai_held_fire`, which covers both Scoot-only turns and no-shot turns.
+  - **AI held fire** is the share of AI turns that emitted `ai_held_fire`, which covers both Scoot-only turns and no-shot turns. Since #74 the harness splits it by reason (see [Held-fire reasons](#held-fire-reasons-issue-74)); the tables above that section predate the split.
 - **Overriding constants.** The sim reads its tunables from the objects exported by `src/contracts/sim.ts` when it uses them. The harness patches those objects in place inside the balance process only (`--ruleset`, `--overrides`) and restores them afterwards, so no `src/` changes were needed. A few values are cached at module load inside `src/sim/` (playable bounds, max traversable slope, crater roughness, and the wreck contact-clearing radius derived from the Howitzer Splash radius), so the harness doesn't offer them as overrides. Movement Budget changes also feed the spawn validator, so the same seed can produce a slightly different battlefield under a candidate ruleset.
 
 ### Caveats
@@ -280,3 +280,44 @@ These rows are identical to the `candidate-a` rows in the appendix: always-scoot
 | veteran | half-scoot+wind | 20% | 0% | 80% | 0% | 10 | 24 | 27% | 43% | 5.85 | 12.63 | 17% |
 
 The open items from the report still apply. Scooting play still barely separates the difficulties (always-scoot+wind wins 30–60% of these quick-run matches on every preset). Mistakes are now punished much faster: `never-scoot` lasts about 5–10 rounds and `half-scoot` about 8–16. The AI held-fire rate against scooting players is still 14–23%.
+
+## Held-fire reasons (issue #74)
+
+Measured on 2026-12-19. The harness now classifies every held-fire AI turn with `diagnoseAiHoldFire` (public `src/sim` seam, reads only `FactionView('ai')`, uses no PRNG, so match outcomes are unchanged):
+
+- **Held: scoot-only** (`reloading`): no living AI Unit had a Fire Action. This is the deliberate Scoot-only turn.
+- **Held: no-shot**: a Unit could fire but the AI found no shot. It is split into **no intel** (no Impact Contact, Origin Zone or Deployment Zone), **out of reach** (no ready Unit has a ballistic solution to any region from where it stands) and **guardrail** (solutions exist, all rejected by the friendly-Splash or terrain-clip guardrails).
+
+`npm run balance -- --matches 20 --max-rounds 150 --scoot never,always` on the current defaults (`candidate-a`):
+
+| Difficulty | Profile | Win | Draw | Loss | Unfin. | Median rds | p90 rds | Player contact/shot | AI contact/shot | Player dmg/turn | AI dmg/turn | AI held fire | Held: scoot-only | Held: no-shot | No-shot: no intel / out of reach / guardrail |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| recruit | never-scoot+wind | 10% | 0% | 90% | 0% | 10 | 13 | 38% | 65% | 9.96 | 16.30 | 8% | 8% | 0% | 0% / 0% / 0% |
+| recruit | always-scoot+wind | 45% | 0% | 55% | 0% | 23 | 38 | 25% | 27% | 5.89 | 4.76 | 23% | 22% | 0% | 0% / 0% / 0% |
+| standard | never-scoot+wind | 5% | 0% | 95% | 0% | 6 | 9 | 28% | 86% | 8.13 | 25.10 | 0% | 0% | 0% | 0% / 0% / 0% |
+| standard | always-scoot+wind | 35% | 0% | 65% | 0% | 20 | 37 | 20% | 32% | 4.58 | 6.06 | 18% | 18% | 0% | 0% / 0% / 0% |
+| veteran | never-scoot+wind | 0% | 0% | 100% | 0% | 6 | 7 | 20% | 89% | 4.04 | 29.82 | 0% | 0% | 0% | 0% / 0% / 0% |
+| veteran | always-scoot+wind | 40% | 0% | 60% | 0% | 27 | 48 | 18% | 25% | 4.32 | 4.44 | 21% | 21% | 1% | 0% / 0% / 1% |
+
+The same run with `--ruleset pre-tuning-2026-12`:
+
+| Difficulty | Profile | Win | Draw | Loss | Unfin. | Median rds | p90 rds | Player contact/shot | AI contact/shot | Player dmg/turn | AI dmg/turn | AI held fire | Held: scoot-only | Held: no-shot | No-shot: no intel / out of reach / guardrail |
+| recruit | never-scoot+wind | 0% | 0% | 100% | 0% | 12 | 17 | 19% | 59% | 4.75 | 13.49 | 0% | 0% | 0% | 0% / 0% / 0% |
+| recruit | always-scoot+wind | 40% | 0% | 20% | 40% | 71 | >150 | 7% | 6% | 1.57 | 1.06 | 25% | 25% | 0% | 0% / 0% / 0% |
+| standard | never-scoot+wind | 0% | 0% | 100% | 0% | 9 | 13 | 8% | 82% | 1.44 | 18.28 | 0% | 0% | 0% | 0% / 0% / 0% |
+| standard | always-scoot+wind | 5% | 0% | 20% | 75% | >150 | >150 | 4% | 4% | 0.69 | 0.86 | 21% | 20% | 1% | 0% / 0% / 1% |
+| veteran | never-scoot+wind | 0% | 0% | 100% | 0% | 7 | 10 | 3% | 85% | 0.56 | 21.38 | 0% | 0% | 0% | 0% / 0% / 0% |
+| veteran | always-scoot+wind | 5% | 0% | 5% | 90% | >150 | >150 | 4% | 4% | 0.65 | 0.78 | 25% | 23% | 1% | 0% / 0% / 1% |
+
+### Finding
+
+Held fire against scooting players is not the AI failing to find a shot. On the current defaults, no-shot turns are under 1% on every difficulty: 2 of 494 AI turns on Recruit, 0 of 499 on Standard and 3 of 553 on Veteran. Every other held turn is a lone MLRS on its Reload Cooldown: of the AI turns against `always-scoot+wind`, the AI held on 111 of 494 (Recruit), 89 of 499 (Standard) and 115 of 553 (Veteran), and in every one of those the Howitzer was already destroyed and the surviving MLRS had fired the turn before. While both AI Units live, or only the Howitzer does, the AI fired on every turn.
+
+So the rate is a consequence of the ruleset (an MLRS that is the last Unit can fire only every other turn), and it is higher against scooting players only because those matches last long enough for the AI to spend many turns as a lone MLRS. Against `never-scoot` the match ends before that happens. The same applies to the player's side.
+
+Because the no-shot share is already under the 5% target, #74 changed no AI behaviour and no constants. The match-length and win-rate columns above are identical to the pre-split run. Median length for Standard `always-scoot+wind` stays at 20 rounds.
+
+Two things for the owner, neither changed here:
+
+- If a lone MLRS skipping every other turn feels wrong in play, that is a ruleset question (Reload Cooldown), not an AI one.
+- The client shows "Enemy battery held fire — no radar contact" on these turns. That text is not the real reason, but naming the real one would tell the player the enemy is down to its MLRS.
