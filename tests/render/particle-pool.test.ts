@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import {
-  createParticlePool,
-  emitImpactDust,
-  type ParticleSpawn,
-} from '../../src/render/particle-pool';
+import { emitImpactParticles } from '../../src/render/impact-effects';
+import { createParticlePool, type ParticleSpawn } from '../../src/render/particle-pool';
 
 const spawnAt = (x: number, overrides: Partial<ParticleSpawn> = {}): ParticleSpawn => ({
   position: { x, y: 0, z: 0 },
@@ -30,7 +27,7 @@ describe('Pooled particle system (issue #77, pure geometry, zero WebGL)', () => 
     expect(arrays[2]!.length).toBe(64);
 
     for (let shot = 0; shot < 10; shot += 1) {
-      emitImpactDust(pool, { x: shot, y: 0, z: 0 }, 'howitzer_shell_155mm', 'high');
+      emitImpactParticles(pool, { x: shot, y: 0, z: 0 }, 'howitzer_shell_155mm', 'high');
       for (let f = 0; f < 30; f += 1) pool.tick(1 / 30, { x: 1, z: 0 });
     }
 
@@ -91,11 +88,11 @@ describe('Pooled particle system (issue #77, pure geometry, zero WebGL)', () => 
     pool.dispose();
   });
 
-  it('emits fewer dust particles on low effects quality', () => {
+  it('emits fewer impact particles on low effects quality', () => {
     const high = createParticlePool(256);
     const low = createParticlePool(256);
-    emitImpactDust(high, { x: 0, y: 0, z: 0 }, 'howitzer_shell_155mm', 'high');
-    emitImpactDust(low, { x: 0, y: 0, z: 0 }, 'howitzer_shell_155mm', 'low');
+    emitImpactParticles(high, { x: 0, y: 0, z: 0 }, 'howitzer_shell_155mm', 'high');
+    emitImpactParticles(low, { x: 0, y: 0, z: 0 }, 'howitzer_shell_155mm', 'low');
     expect(low.activeCount()).toBeGreaterThan(0);
     expect(low.activeCount()).toBeLessThan(high.activeCount());
     high.dispose();

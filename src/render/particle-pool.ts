@@ -1,6 +1,5 @@
 import * as THREE from 'three';
-import type { EffectsQuality } from '../contracts/client';
-import type { OrdnanceType, Vec3 } from '../contracts/sim';
+import type { Vec3 } from '../contracts/sim';
 
 /**
  * Pooled particle system (issue #77): one preallocated `THREE.Points` shared by every effect.
@@ -240,53 +239,4 @@ export function createParticlePool(capacity: number = DEFAULT_PARTICLE_CAPACITY)
       material.dispose();
     },
   };
-}
-
-const DUST_COUNT: Readonly<Record<EffectsQuality, Readonly<Record<OrdnanceType, number>>>> = {
-  high: { howitzer_shell_155mm: 26, mlrs_rocket: 12 },
-  low: { howitzer_shell_155mm: 10, mlrs_rocket: 5 },
-};
-
-const DUST_COLOR_START: readonly [number, number, number] = [0.62, 0.55, 0.44];
-const DUST_COLOR_END: readonly [number, number, number] = [0.4, 0.38, 0.34];
-
-/**
- * First user of the pool: a small wind-drifting dust puff at an impact point. The layered
- * impact effects of #78 build on the same pool. `random` is injectable for tests.
- */
-export function emitImpactDust(
-  pool: ParticlePoolHandle,
-  position: Vec3,
-  ordnanceType: OrdnanceType,
-  quality: EffectsQuality,
-  random: () => number = Math.random,
-): void {
-  const count = DUST_COUNT[quality][ordnanceType];
-  const scale = ordnanceType === 'howitzer_shell_155mm' ? 1 : 0.7;
-  for (let i = 0; i < count; i += 1) {
-    const angle = random() * Math.PI * 2;
-    const outward = (1.5 + random() * 4.5) * scale;
-    pool.emit({
-      position: {
-        x: position.x + Math.cos(angle) * 0.6,
-        y: position.y + 0.4,
-        z: position.z + Math.sin(angle) * 0.6,
-      },
-      velocity: {
-        x: Math.cos(angle) * outward,
-        y: (2.5 + random() * 5.5) * scale,
-        z: Math.sin(angle) * outward,
-      },
-      lifetimeSec: 0.9 + random() * 0.9,
-      sizeStart: 1.2 * scale,
-      sizeEnd: (4.5 + random() * 2.5) * scale,
-      colorStart: DUST_COLOR_START,
-      colorEnd: DUST_COLOR_END,
-      alphaStart: 0.55,
-      alphaEnd: 0,
-      gravityScale: 0.25,
-      windDrift: 2.2,
-      drag: 1.6,
-    });
-  }
 }
