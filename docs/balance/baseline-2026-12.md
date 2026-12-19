@@ -2,7 +2,7 @@
 
 Issue: #57 (parent spec #20). Produced with `npm run balance` on 2026-12-18 at commit `546c198` (main) plus the harness branch.
 
-**Status: proposal only.** None of the candidate constants below are applied to `src/contracts/sim.ts`. Chris picks the target match length first; the constant change then lands in its own PR.
+**Status: applied.** On 2026-12-19 Chris picked a target of about 20 rounds, and `candidate-a` became the default in `src/contracts/sim.ts` (see [Applied 2026-12-19](#applied-2026-12-19)). Everything above that section was measured before the change: "baseline" and "current constants" there mean the old defaults, which the harness now reproduces as `--ruleset pre-tuning-2026-12`.
 
 ## How to reproduce
 
@@ -10,9 +10,10 @@ Issue: #57 (parent spec #20). Produced with `npm run balance` on 2026-12-18 at c
 # Default quick run (10 seeds per cell, 100-round cap, wind-compensating profiles, ~25 s)
 npm run balance
 
-# The run behind every table in this report (20 seeds per cell, 150-round cap, both wind settings, ~5.5 min)
+# The run behind every table in this report (20 seeds per cell, 150-round cap, both wind settings, ~5.5 min).
+# The old defaults are now the pre-tuning-2026-12 ruleset (printed under that name instead of "baseline").
 npm run balance -- --matches 20 --max-rounds 150 --wind both \
-  --ruleset baseline,tight-radar,movement-only,candidate-a,candidate-b
+  --ruleset pre-tuning-2026-12,tight-radar,movement-only,candidate-a,candidate-b
 
 # Try your own constants without editing the contracts
 npm run balance -- --difficulty standard --scoot always --ruleset baseline \
@@ -44,7 +45,7 @@ Output is deterministic for a given set of arguments (seeds are `--seed` .. `--s
 - The bot is a competent-but-simple player, not a human. It never reasons about where a scooted Unit could have gone, and it does not remember empty probes. Absolute win rates are therefore pessimistic for the player. Match lengths and contact rates are the numbers to compare across rulesets.
 - Each cell has 20 matches, so treat differences of around ±10 percentage points or a few rounds as noise.
 
-## Baseline on current constants
+## Baseline on the pre-tuning constants
 
 Run: 20 seeds per cell, 150-round cap, both wind settings.
 
@@ -78,7 +79,7 @@ Run: 20 seeds per cell, 150-round cap, both wind settings.
 5. **The AI holds fire on 20–26% of its turns against scooting players**, against 0–7% against `never-scoot`. That's a quarter of its turns lost, which lengthens matches further. It looks like an AI behaviour issue (safety guardrails or a lack of usable intel) that's worth its own ticket.
 6. **Difficulty barely separates scooting play.** Recruit, Standard and Veteran all produce mostly unfinished matches for `always-scoot`, so the presets mostly change how fast a non-scooting player dies.
 
-## Candidate constant sets (not merged)
+## Candidate constant sets (proposed 2026-12-18)
 
 The issue suggests starting from 15–30 rounds for scooting play on Standard. The data says the main lever is how far a Unit scoots compared with Splash radius, not radar precision:
 
@@ -242,3 +243,40 @@ Target ~30 rounds: Movement Budgets 30/48 -> 20/32 m (clearance 10/16 m), candid
 | veteran | always-scoot+wind | 45% | 0% | 55% | 0% | 24 | 41 | 15% | 20% | 3.36 | 3.09 | 28% |
 | veteran | half-scoot | 0% | 0% | 100% | 0% | 9 | 16 | 16% | 53% | 3.59 | 13.40 | 11% |
 | veteran | half-scoot+wind | 0% | 0% | 100% | 0% | 8 | 19 | 18% | 49% | 3.69 | 12.36 | 15% |
+
+## Applied 2026-12-19
+
+Chris chose `candidate-a` (about 20 rounds for scooting play on Standard). The constants now in `src/contracts/sim.ts`:
+
+- Howitzer: Movement Budget 30 to 18 m, lock-reset clearance ring 15 to 9 m, Splash radius 14 to 18 m, Splash max/min damage 40/5 to 50/8.
+- MLRS: Movement Budget 48 to 28 m, lock-reset clearance ring 24 to 14 m, Splash radius 10 to 13 m, Splash max/min damage 20/4 to 24/6.
+
+The in-game Lock Reset copy (the hotkey overlay's cyan-ring note) now reads the ring sizes from the constants. `GLOSSARY.md` gives the ring only as 50% of the Movement Budget, so it needed no change.
+
+The `baseline` ruleset (no overrides) is now these constants, so `candidate-a` is a no-op. `pre-tuning-2026-12` holds the old values, and `tight-radar` and `movement-only` are now expressed on top of it so they still mean what this report measured. Re-running `--ruleset pre-tuning-2026-12,movement-only` on Standard reproduces this report's `baseline` and `movement-only` rows exactly.
+
+`npm run balance -- --difficulty standard --matches 20 --max-rounds 150` on the new defaults:
+
+| Difficulty | Profile | Win | Draw | Loss | Unfin. | Median rds | p90 rds | Player contact/shot | AI contact/shot | Player dmg/turn | AI dmg/turn | AI held fire |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| standard | never-scoot+wind | 5% | 0% | 95% | 0% | 6 | 9 | 28% | 86% | 8.13 | 25.10 | 0% |
+| standard | always-scoot+wind | 35% | 0% | 65% | 0% | 20 | 37 | 20% | 32% | 4.58 | 6.06 | 18% |
+| standard | half-scoot+wind | 5% | 0% | 95% | 0% | 9 | 16 | 25% | 56% | 5.59 | 14.93 | 6% |
+
+These rows are identical to the `candidate-a` rows in the appendix: always-scoot+wind median 20, p90 37, 0% unfinished, 35% wins, AI contact/shot 32%, AI held fire 18%. Spawns are unchanged because the spawn validator already read the patched Movement Budgets during the candidate run. The wreck contact-clearing radius, which is cached from the Howitzer Splash radius at module load and which the harness can't patch, moved from 14 to 18 m. It made no difference on these seeds.
+
+`npm run balance` (default quick run: 10 seeds per cell, 100-round cap, wind-compensating profiles) on the new defaults:
+
+| Difficulty | Profile | Win | Draw | Loss | Unfin. | Median rds | p90 rds | Player contact/shot | AI contact/shot | Player dmg/turn | AI dmg/turn | AI held fire |
+|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| recruit | never-scoot+wind | 10% | 0% | 90% | 0% | 10 | 13 | 39% | 59% | 10.40 | 16.26 | 2% |
+| recruit | always-scoot+wind | 60% | 0% | 40% | 0% | 21 | 29 | 29% | 22% | 7.30 | 4.52 | 19% |
+| recruit | half-scoot+wind | 60% | 0% | 40% | 0% | 16 | 19 | 37% | 40% | 8.97 | 9.23 | 15% |
+| standard | never-scoot+wind | 10% | 0% | 90% | 0% | 6 | 9 | 21% | 83% | 5.12 | 24.44 | 0% |
+| standard | always-scoot+wind | 30% | 0% | 70% | 0% | 20 | 36 | 22% | 32% | 4.91 | 6.88 | 14% |
+| standard | half-scoot+wind | 10% | 0% | 90% | 0% | 8 | 15 | 29% | 56% | 6.91 | 14.08 | 12% |
+| veteran | never-scoot+wind | 0% | 0% | 100% | 0% | 5 | 6 | 20% | 92% | 4.12 | 34.00 | 0% |
+| veteran | always-scoot+wind | 40% | 0% | 60% | 0% | 28 | 48 | 19% | 25% | 4.36 | 4.18 | 23% |
+| veteran | half-scoot+wind | 20% | 0% | 80% | 0% | 10 | 24 | 27% | 43% | 5.85 | 12.63 | 17% |
+
+The open items from the report still apply. Scooting play still barely separates the difficulties (always-scoot+wind wins 30–60% of these quick-run matches on every preset). Mistakes are now punished much faster: `never-scoot` lasts about 5–10 rounds and `half-scoot` about 8–16. The AI held-fire rate against scooting players is still 14–23%.
