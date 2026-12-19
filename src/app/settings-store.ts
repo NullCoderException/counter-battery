@@ -30,6 +30,8 @@ export interface SettingsStoreOptions {
 export interface SettingsStore {
   get(): ClientSettings;
   update(patch: Partial<ClientSettings>): ClientSettings;
+  /** True once the player (or the app on their behalf) has stored a value for `key`. */
+  isExplicit(key: keyof ClientSettings): boolean;
   subscribe(listener: (settings: ClientSettings) => void): () => void;
 }
 
@@ -69,6 +71,7 @@ export function sanitizeSettingsPatch(raw: unknown): Partial<ClientSettings> {
   }
   if (typeof src.reducedMotion === 'boolean') out.reducedMotion = src.reducedMotion;
   if (isEffectsQuality(src.effectsQuality)) out.effectsQuality = src.effectsQuality;
+  if (typeof src.hints === 'boolean') out.hints = src.hints;
   return out;
 }
 
@@ -108,6 +111,10 @@ export function createSettingsStore(options: SettingsStoreOptions = {}): Setting
       }
       for (const listener of listeners) listener(current);
       return current;
+    },
+
+    isExplicit(key: keyof ClientSettings): boolean {
+      return overrides[key] !== undefined;
     },
 
     subscribe(listener: (settings: ClientSettings) => void): () => void {

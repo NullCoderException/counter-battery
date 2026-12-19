@@ -26,6 +26,11 @@ import {
   resolveArcPresetAim,
   resolveTerrainAimInteraction,
 } from './aim-input';
+import {
+  COACHING_HINT_DURATION_MS,
+  COACHING_HINT_MESSAGES,
+  createCoachingHints,
+} from './coaching-hints';
 import { resolveFixture } from './fixture-harness';
 import {
   createInitialSessionState,
@@ -213,6 +218,39 @@ export function createAppCoordinator(
     }
   };
 
+  /**
+   * First-match coaching hints (issue #81). Evaluated only when the coordinator adopts a new
+   * player `FactionView` (plus that step's player-projected timeline), so no hint can depend
+   * on hidden enemy state (ADR-0001). At most one hint is shown per step.
+   */
+  const coachingHints = createCoachingHints();
+
+  const showCoachingHint = (
+    previous: FactionView | null,
+    timeline: ResolutionTimeline | null,
+  ): void => {
+    if (disposed) return;
+    const hintId = coachingHints.evaluate(
+      { previous, next: currentView, timeline },
+      settingsStore.get().hints,
+    );
+    if (hintId === null) return;
+    hud.pushToast({
+      id: `hint-${hintId}`,
+      message: COACHING_HINT_MESSAGES[hintId],
+      tone: 'hint',
+      durationMs: COACHING_HINT_DURATION_MS,
+    });
+  };
+
+  /** Hints default to off once a first match has been played out, unless the player chose. */
+  const retireHintsAfterCompletedMatch = (previous: FactionView): void => {
+    if (previous.matchOutcome !== null || currentView.matchOutcome === null) return;
+    if (settingsStore.isExplicit('hints')) return;
+    settingsStore.update({ hints: false });
+    updateHudOnly();
+  };
+
   const handlePlaybackCue = (cue: PlaybackCue): void => {
     if (disposed) return;
     // Audio hears the match only through these cues (ADR-0004), so it cannot leak hidden state.
@@ -300,6 +338,7 @@ export function createAppCoordinator(
 
     const unitId = session.selectedUnitId;
     const aim = session.draftAim;
+    const viewBeforeFire = currentView;
     const result = engine.dispatch({ type: 'fire', unitId, aim });
 
     if (!result.ok) {
@@ -338,6 +377,8 @@ export function createAppCoordinator(
     }
     syncAll();
     emitFriendlyDamageToasts(result.timeline, currentView);
+    showCoachingHint(viewBeforeFire, result.timeline);
+    retireHintsAfterCompletedMatch(viewBeforeFire);
   };
 
   const runMove = async (worldPos: { readonly x: number; readonly z: number }): Promise<void> => {
@@ -405,6 +446,7 @@ export function createAppCoordinator(
     }
 
     session = { ...session, confirmingHoldFire: false };
+    const viewBeforeEndTurn = currentView;
     const endRes = engine.dispatch({ type: 'end_turn' });
     if (!endRes.ok) {
       hud.pushToast({ message: endRes.message, tone: 'warning', durationMs: 2500 });
@@ -450,6 +492,8 @@ export function createAppCoordinator(
     applySmartMode('turn_start');
     syncAll();
     if (aiRes) emitFriendlyDamageToasts(aiRes.timeline, currentView);
+    showCoachingHint(viewBeforeEndTurn, aiRes?.timeline ?? null);
+    retireHintsAfterCompletedMatch(viewBeforeEndTurn);
   };
 
   const canAdjustSelectedUnitAim = (): boolean => {
@@ -608,6 +652,8 @@ export function createAppCoordinator(
         activeBookmark: session.activeBookmark,
       };
       syncAll();
+      coachingHints.reset();
+      showCoachingHint(null, null);
     },
     onOpenMatchStart: () => {
       if (disposed || session.playbackPhase !== 'idle') return;
@@ -759,6 +805,8 @@ export function createAppCoordinator(
   });
 
   syncAll();
+  // With the Match-Start modal open the first-turn hint waits for Start Match (`onNewMatch`).
+  if (!session.matchStartOpen) showCoachingHint(null, null);
 
   if (fixture.autoFireOnMount) {
     void runFire();

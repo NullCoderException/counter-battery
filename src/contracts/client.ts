@@ -174,6 +174,11 @@ export interface ClientSettings {
   /** Suppresses camera motion effects. Defaults from `prefers-reduced-motion`. */
   readonly reducedMotion: boolean;
   readonly effectsQuality: EffectsQuality;
+  /**
+   * First-match coaching hints (issue #81). On until the player switches them off; the app
+   * also switches them off after the first completed match unless the player chose a value.
+   */
+  readonly hints: boolean;
 }
 
 export const DEFAULT_CLIENT_SETTINGS: ClientSettings = {
@@ -181,6 +186,7 @@ export const DEFAULT_CLIENT_SETTINGS: ClientSettings = {
   volume: 0.8,
   reducedMotion: false,
   effectsQuality: 'high',
+  hints: true,
 } as const;
 
 /**
@@ -221,7 +227,8 @@ export interface DioramaRenderer {
 // HUD Port (`src/ui/`) — Pure Serializable Snapshots & Semantic Callbacks
 // ---------------------------------------------------------------------------
 
-export type HudToastTone = 'info' | 'warning' | 'danger' | 'success';
+/** `hint` is a first-match coaching hint (issue #81): styled apart from event toasts. */
+export type HudToastTone = 'info' | 'warning' | 'danger' | 'success' | 'hint';
 
 export interface HudToast {
   readonly id?: string;

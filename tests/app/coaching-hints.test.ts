@@ -1,0 +1,461 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it } from 'vitest';
+import type {
+  AudioEngine,
+  CameraFocusTarget,
+  ClientSettings,
+  DioramaRenderer,
+  InteractionState,
+  PlaybackCue,
+  RendererCallbacks,
+} from '../../src/contracts/client';
+import type {
+  FactionView,
+  FriendlyUnitView,
+  ImpactContactIntel,
+  MatchEngine,
+  MatchOutcome,
+  ProjectileImpactedEvent,
+  ResolutionTimeline,
+  WindVector,
+} from '../../src/contracts/sim';
+import { bootstrapApp, type AppShellHandle } from '../../src/app';
+import {
+  COACHING_HINT_MESSAGES,
+  COACHING_HINT_PRIORITY,
+  STRONG_WIND_MIN_SPEED_METERS_PER_SEC_SQ,
+  createCoachingHints,
+  type CoachingHintId,
+  type CoachingHintInput,
+} from '../../src/app/coaching-hints';
+import { SETTINGS_STORAGE_KEY } from '../../src/app/settings-store';
+import { createMatch } from '../../src/sim';
+
+// ---------------------------------------------------------------------------
+// Faction View builders: every scenario is a real player Faction View with a few fields changed.
+// ---------------------------------------------------------------------------
+
+const CALM: WindVector = { x: 0, z: -0.5, speed: 0.5, headingDeg: 0 };
+const GALE: WindVector = { x: 0, z: -2, speed: 2, headingDeg: 0 };
+
+function baseView(): FactionView {
+  const view = createMatch({ seed: 32 }).getFactionView('player');
+  return { ...view, wind: CALM, previousWind: null };
+}
+
+function withUnit(
+  view: FactionView,
+  index: number,
+  patch: Partial<FriendlyUnitView>,
+): FactionView {
+  return {
+    ...view,
+    friendlyUnits: view.friendlyUnits.map((unit, i) => (i === index ? { ...unit, ...patch } : unit)),
+  };
+}
+
+/** The view right after friendly Unit `index` completed a Fire Action where it stands. */
+function afterFiring(view: FactionView, index = 0, lockLevel: 1 | 2 | 3 = 1): FactionView {
+  const unit = view.friendlyUnits[index]!;
+  return withUnit(view, index, {
+    fireActionSpent: true,
+    lastFiredPosition: { x: unit.position.x, z: unit.position.z },
+    lockResetCleared: false,
+    counterBatteryLockLevel: lockLevel,
+  });
+}
+
+function nextPlayerTurn(view: FactionView, wind: WindVector = CALM): FactionView {
+  return {
+    ...view,
+    turnNumber: view.turnNumber + 1,
+    wind,
+    previousWind: view.wind,
+    friendlyUnits: view.friendlyUnits.map((unit) => ({ ...unit, fireActionSpent: false })),
+  };
+}
+
+function impactContact(id: string): ImpactContactIntel {
+  return {
+    id,
+    position: { x: 10, y: 0, z: 10 },
+    hitBand: 'heavy',
+    ageTurns: 0,
+    freshness: 'fresh',
+    createdOnTurn: 1,
+  };
+}
+
+function withImpactContact(view: FactionView, id: string): FactionView {
+  return {
+    ...view,
+    intel: { ...view.intel, impactContacts: [...view.intel.impactContacts, impactContact(id)] },
+  };
+}
+
+function damageTimeline(
+  unitId: string,
+  shooterSide: 'player' | 'ai' = 'ai',
+  damage = 30,
+): ResolutionTimeline {
+  const impact: ProjectileImpactedEvent = {
+    type: 'projectile_impacted',
+    timeSec: 1,
+    projectileId: 'p-1',
+    shooterSide,
+    ordnanceType: 'howitzer_shell_155mm',
+    position: { x: 0, y: 0, z: 0 },
+    outOfBounds: false,
+    craterPatch: null,
+    friendlyDamage: [{ unitId, damage, remainingHp: 50, directHit: false }],
+  };
+  return { viewerSide: 'player', durationSec: 2, events: [impact] };
+}
+
+/** One step that triggers exactly the named hint. */
+function triggerFor(id: CoachingHintId): CoachingHintInput {
+  const start = baseView();
+  switch (id) {
+    case 'origin_zone':
+      return { previous: start, next: afterFiring(start), timeline: null };
+    case 'lock_level': {
+      const fired = nextPlayerTurn(afterFiring(start));
+      return { previous: fired, next: afterFiring(fired, 0, 2), timeline: null };
+    }
+    case 'unmoved_damage': {
+      const fired = afterFiring(start);
+      const next = nextPlayerTurn(fired);
+      return { previous: fired, next, timeline: damageTimeline(next.friendlyUnits[0]!.id) };
+    }
+    case 'impact_contact':
+      return { previous: start, next: withImpactContact(start, 'ic-1'), timeline: null };
+    case 'strong_wind':
+      return { previous: start, next: nextPlayerTurn(start, GALE), timeline: null };
+  }
+}
+
+describe('Coaching hint triggers (issue #81)', () => {
+  it('uses one-line messages for every hint', () => {
+    expect([...COACHING_HINT_PRIORITY].sort()).toEqual(Object.keys(COACHING_HINT_MESSAGES).sort());
+    for (const message of Object.values(COACHING_HINT_MESSAGES)) {
+      expect(message).not.toContain('\n');
+      expect(message.length).toBeLessThanOrEqual(120);
+    }
+    expect(COACHING_HINT_MESSAGES.unmoved_damage).toContain('Scoot (M)');
+    expect(COACHING_HINT_MESSAGES.origin_zone).toContain('Origin Zone');
+    expect(COACHING_HINT_MESSAGES.lock_level).toContain('Counter-Battery Lock');
+    expect(COACHING_HINT_MESSAGES.impact_contact).toContain('Impact Contact');
+    expect(COACHING_HINT_MESSAGES.strong_wind).toContain('wind compass');
+  });
+
+  it.each(COACHING_HINT_PRIORITY)('fires "%s" on its trigger and at most once per match', (id) => {
+    const hints = createCoachingHints();
+    expect(hints.evaluate(triggerFor(id), true)).toBe(id);
+    // The same step again may surface a different hint that shares the trigger (a repeat shot
+    // is also a Fire Action), but never this one again.
+    for (let i = 0; i < 5; i += 1) expect(hints.evaluate(triggerFor(id), true)).not.toBe(id);
+    expect(hints.evaluate(triggerFor(id), true)).toBeNull();
+
+    // A new match re-arms it.
+    hints.reset();
+    expect(hints.evaluate(triggerFor(id), true)).toBe(id);
+  });
+
+  it.each(COACHING_HINT_PRIORITY)('never fires "%s" while hints are off, and does not use it up', (id) => {
+    const hints = createCoachingHints();
+    expect(hints.evaluate(triggerFor(id), false)).toBeNull();
+    expect(hints.evaluate(triggerFor(id), false)).toBeNull();
+    expect(hints.evaluate(triggerFor(id), true)).toBe(id);
+  });
+
+  it('stays silent when nothing changed, at match start in calm wind, and once the match is over', () => {
+    const hints = createCoachingHints();
+    const start = baseView();
+    expect(hints.evaluate({ previous: null, next: start, timeline: null }, true)).toBeNull();
+    expect(hints.evaluate({ previous: start, next: start, timeline: null }, true)).toBeNull();
+
+    const outcome: MatchOutcome = {
+      result: 'defeat',
+      stats: {
+        turnsElapsed: 3,
+        playerShotsFired: 1,
+        playerHits: 0,
+        aiShotsFired: 2,
+        aiHits: 2,
+        cratersCarved: 3,
+        survivingPlayerUnits: [],
+        seed: 32,
+      },
+    };
+    const trigger = triggerFor('origin_zone');
+    expect(
+      hints.evaluate({ ...trigger, next: { ...trigger.next, matchOutcome: outcome } }, true),
+    ).toBeNull();
+  });
+
+  it('fires the strong-wind hint on Turn 1 and only when a player turn starts', () => {
+    const windy = { ...baseView(), wind: GALE };
+    expect(createCoachingHints().evaluate({ previous: null, next: windy, timeline: null }, true)).toBe(
+      'strong_wind',
+    );
+
+    const hints = createCoachingHints();
+    // Same turn, same side: a Scoot or other mid-turn step is not a turn start.
+    expect(hints.evaluate({ previous: windy, next: windy, timeline: null }, true)).toBeNull();
+    // Just under the threshold.
+    const breezy: WindVector = { ...GALE, speed: STRONG_WIND_MIN_SPEED_METERS_PER_SEC_SQ - 0.01 };
+    expect(
+      hints.evaluate({ previous: windy, next: nextPlayerTurn(windy, breezy), timeline: null }, true),
+    ).toBeNull();
+    expect(
+      hints.evaluate({ previous: windy, next: nextPlayerTurn(windy, GALE), timeline: null }, true),
+    ).toBe('strong_wind');
+  });
+
+  it('suggests Scoot only for enemy damage on a surviving, mobile Unit that has not moved since firing', () => {
+    const fired = afterFiring(baseView());
+    const next = nextPlayerTurn(fired);
+    const unit = next.friendlyUnits[0]!;
+    const evaluate = (view: FactionView, timeline: ResolutionTimeline): CoachingHintId | null =>
+      createCoachingHints().evaluate({ previous: fired, next: view, timeline }, true);
+
+    expect(evaluate(next, damageTimeline(unit.id))).toBe('unmoved_damage');
+    // Never fired: there is no firing position to have stayed on.
+    expect(evaluate(nextPlayerTurn(baseView()), damageTimeline(unit.id))).toBeNull();
+    // Scooted away after firing.
+    const scooted = withUnit(next, 0, {
+      position: { ...unit.position, x: unit.position.x + 20 },
+      lockResetCleared: true,
+    });
+    expect(evaluate(scooted, damageTimeline(unit.id))).toBeNull();
+    // The player's own Splash is not return fire.
+    expect(evaluate(next, damageTimeline(unit.id, 'player'))).toBeNull();
+    // A Pinned Unit cannot Scoot, and a destroyed one is past helping.
+    expect(evaluate(withUnit(next, 0, { isPinned: true }), damageTimeline(unit.id))).toBeNull();
+    expect(evaluate(withUnit(next, 0, { destroyed: true, hp: 0 }), damageTimeline(unit.id))).toBeNull();
+    // A near miss with no damage.
+    expect(evaluate(next, damageTimeline(unit.id, 'ai', 0))).toBeNull();
+  });
+
+  it('shows one hint per step and keeps the others for their next trigger', () => {
+    const hints = createCoachingHints();
+    const start = baseView();
+    // First shot scores an Impact Contact: the Origin Zone hint goes first.
+    const firstShot = withImpactContact(afterFiring(start), 'ic-1');
+    expect(hints.evaluate({ previous: start, next: firstShot, timeline: null }, true)).toBe('origin_zone');
+
+    // Next turn: fires again from the same spot (Lock rises) and scores another contact.
+    const turn2 = nextPlayerTurn(firstShot);
+    const secondShot = withImpactContact(afterFiring(turn2, 0, 2), 'ic-2');
+    expect(hints.evaluate({ previous: turn2, next: secondShot, timeline: null }, true)).toBe('lock_level');
+
+    const turn3 = nextPlayerTurn(secondShot);
+    const thirdShot = withImpactContact(afterFiring(turn3, 0, 3), 'ic-3');
+    expect(hints.evaluate({ previous: turn3, next: thirdShot, timeline: null }, true)).toBe('impact_contact');
+  });
+
+  it('treats a second Fire Action from the very same spot as a new Origin Zone', () => {
+    const hints = createCoachingHints();
+    const turn2 = nextPlayerTurn(afterFiring(baseView()));
+    // Lock already at L3, so only the Origin Zone trigger can fire here.
+    const before = withUnit(turn2, 0, { counterBatteryLockLevel: 3 });
+    expect(
+      hints.evaluate({ previous: before, next: afterFiring(before, 0, 3), timeline: null }, true),
+    ).toBe('origin_zone');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// App wiring: hints reach the top-centre toast and obey the Hints switch.
+// ---------------------------------------------------------------------------
+
+class InstantRenderer implements DioramaRenderer {
+  mount(_c: HTMLElement, _v: FactionView, _cb: RendererCallbacks): void {}
+  syncView(_v: FactionView, _i: InteractionState): void {}
+  playTimeline(_t: ResolutionTimeline, _onCue: (cue: PlaybackCue) => void): Promise<void> {
+    return Promise.resolve();
+  }
+  focusCamera(_t: CameraFocusTarget): void {}
+  cancelCinematic(): void {}
+  dispose(): void {}
+}
+
+const silentAudio = (): AudioEngine => ({
+  handleCue: () => {},
+  applySettings: (_s: ClientSettings) => {},
+  dispose: () => {},
+});
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+}
+
+/** A seed whose Turn 1 wind is on the given side of the strong-wind threshold. */
+function findSeed(strongWind: boolean): number {
+  for (let seed = 1; seed < 500; seed += 1) {
+    const speed = createMatch({ seed }).getFactionView('player').wind.speed;
+    if (speed >= STRONG_WIND_MIN_SPEED_METERS_PER_SEC_SQ === strongWind) return seed;
+  }
+  throw new Error('no seed found');
+}
+
+describe('Coaching hints in the app shell (issue #81)', () => {
+  let app: AppShellHandle | null = null;
+  let roots: HTMLElement[] = [];
+
+  const mount = (options: Parameters<typeof bootstrapApp>[2]): HTMLElement => {
+    const diorama = document.createElement('div');
+    const hud = document.createElement('div');
+    document.body.append(diorama, hud);
+    roots = [diorama, hud];
+    app = bootstrapApp(diorama, hud, {
+      renderer: new InstantRenderer(),
+      audio: silentAudio(),
+      ...options,
+    });
+    return hud;
+  };
+
+  const hintTexts = (hud: HTMLElement): string[] =>
+    [...hud.querySelectorAll('[data-toast-tone="hint"]')].map((el) => el.textContent ?? '');
+
+  const click = (hud: HTMLElement, action: string): void => {
+    hud.querySelector<HTMLButtonElement>(`[data-hud-action="${action}"]`)!.click();
+  };
+
+  const endTurn = async (hud: HTMLElement): Promise<void> => {
+    click(hud, 'end-turn');
+    await settle();
+  };
+
+  afterEach(() => {
+    app?.dispose();
+    app = null;
+    for (const r of roots) r.remove();
+    roots = [];
+    window.localStorage.clear();
+  });
+
+  it('shows the Origin Zone hint once after the first Fire Action, then the Lock hint on a repeat shot', async () => {
+    const hud = mount({ search: `?seed=${findSeed(false)}` });
+    expect(hintTexts(hud)).toEqual([]);
+
+    click(hud, 'fire');
+    await settle();
+    expect(hintTexts(hud)).toContain(COACHING_HINT_MESSAGES.origin_zone);
+    // Hints sit in the pointer-transparent toast region, so they never block input.
+    const toast = hud.querySelector<HTMLElement>('[data-toast-tone="hint"]')!;
+    expect(toast.closest('[data-hud-toasts]')).not.toBeNull();
+    expect(toast.querySelector('button, input, a')).toBeNull();
+
+    await endTurn(hud);
+    click(hud, 'fire');
+    await settle();
+    const texts = hintTexts(hud);
+    expect(texts.filter((t) => t === COACHING_HINT_MESSAGES.origin_zone)).toHaveLength(1);
+    expect(texts).toContain(COACHING_HINT_MESSAGES.lock_level);
+    expect(new Set(texts).size).toBe(texts.length);
+  });
+
+  it('shows the strong-wind hint when a match starts in strong wind', () => {
+    const hud = mount({ search: `?seed=${findSeed(true)}` });
+    expect(hintTexts(hud)).toEqual([COACHING_HINT_MESSAGES.strong_wind]);
+  });
+
+  it('holds the Turn 1 hint back until Start Match closes the Match-Start modal', () => {
+    const seed = findSeed(true);
+    const hud = mount({ search: '', randomSeed: () => seed });
+    expect(hud.querySelector<HTMLElement>('[data-match-start-modal]')?.hidden).toBe(false);
+    expect(hintTexts(hud)).toEqual([]);
+    click(hud, 'start-match');
+    expect(hintTexts(hud)).toEqual([COACHING_HINT_MESSAGES.strong_wind]);
+  });
+
+  it('shows no hint at all while the Hints switch is off', async () => {
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ hints: false }));
+    const hud = mount({ search: `?seed=${findSeed(true)}` });
+    expect(
+      hud.querySelector('[data-hud-action="toggle-hints"]')!.getAttribute('aria-pressed'),
+    ).toBe('false');
+    click(hud, 'fire');
+    await settle();
+    await endTurn(hud);
+    click(hud, 'fire');
+    await settle();
+    expect(hintTexts(hud)).toEqual([]);
+  });
+
+  it('lets the player switch hints off for good from the settings panel', async () => {
+    const hud = mount({ search: `?seed=${findSeed(false)}` });
+    const toggle = hud.querySelector<HTMLButtonElement>('[data-hud-action="toggle-hints"]')!;
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+    toggle.click();
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(JSON.parse(window.localStorage.getItem(SETTINGS_STORAGE_KEY)!)).toEqual({ hints: false });
+
+    click(hud, 'fire');
+    await settle();
+    expect(hintTexts(hud)).toEqual([]);
+
+    // Switching back on resumes hints, and that choice is stored too.
+    toggle.click();
+    expect(JSON.parse(window.localStorage.getItem(SETTINGS_STORAGE_KEY)!)).toEqual({ hints: true });
+    await endTurn(hud);
+    click(hud, 'fire');
+    await settle();
+    expect(hintTexts(hud).length).toBeGreaterThan(0);
+  });
+
+  /** A real engine whose first player Fire Action ends the match. */
+  const engineEndingOnFire = (seed: number): MatchEngine => {
+    const real = createMatch({ seed });
+    const outcome: MatchOutcome = {
+      result: 'victory',
+      stats: {
+        turnsElapsed: 1,
+        playerShotsFired: 1,
+        playerHits: 1,
+        aiShotsFired: 0,
+        aiHits: 0,
+        cratersCarved: 1,
+        survivingPlayerUnits: [],
+        seed,
+      },
+    };
+    return {
+      getFactionView: (side) => real.getFactionView(side),
+      dispatch: (command) => {
+        const result = real.dispatch(command);
+        if (!result.ok || command.type !== 'fire') return result;
+        return { ...result, view: { ...result.view, matchOutcome: outcome } };
+      },
+      stepAiTurn: () => real.stepAiTurn(),
+      exportSnapshot: () => real.exportSnapshot(),
+      isMatchOver: () => real.isMatchOver(),
+    };
+  };
+
+  it('switches hints off by default after the first completed match', async () => {
+    const seed = findSeed(false);
+    const hud = mount({ search: `?seed=${seed}`, engine: engineEndingOnFire(seed) });
+    const toggle = hud.querySelector<HTMLButtonElement>('[data-hud-action="toggle-hints"]')!;
+    expect(toggle.getAttribute('aria-pressed')).toBe('true');
+
+    click(hud, 'fire');
+    await settle();
+    expect(toggle.getAttribute('aria-pressed')).toBe('false');
+    expect(JSON.parse(window.localStorage.getItem(SETTINGS_STORAGE_KEY)!)).toEqual({ hints: false });
+  });
+
+  it('keeps hints on after a completed match when the player switched them on explicitly', async () => {
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify({ hints: true }));
+    const seed = findSeed(false);
+    const hud = mount({ search: `?seed=${seed}`, engine: engineEndingOnFire(seed) });
+    click(hud, 'fire');
+    await settle();
+    expect(
+      hud.querySelector('[data-hud-action="toggle-hints"]')!.getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(JSON.parse(window.localStorage.getItem(SETTINGS_STORAGE_KEY)!)).toEqual({ hints: true });
+  });
+});
