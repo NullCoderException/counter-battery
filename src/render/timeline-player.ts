@@ -228,6 +228,8 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
             unitClass: masked.unitClass,
             ordnanceType: masked.ordnanceType,
             position: masked.entryPosition,
+            // The visible window only: both ends are in the masked event the player already has.
+            visibleWindowSec: Math.max(0, masked.impactTimeSec - masked.visibleFromTimeSec),
           });
         }
         if (t < masked.impactTimeSec) {

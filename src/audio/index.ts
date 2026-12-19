@@ -7,6 +7,7 @@
  * sound stronger, louder or different because of hidden enemy state.
  *
  * Issue #60 adds the procedural engine: Howitzer discharge, MLRS ignition and impacts.
+ * Issue #82 adds the incoming whistle, the intel cues and the interface sounds.
  */
 
 import type { CreateAudioEngineFn } from '../contracts/client';

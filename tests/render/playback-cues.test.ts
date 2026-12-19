@@ -195,8 +195,11 @@ describe('Playback cues for audio and effects (issue #77, ADR-0004)', () => {
         const source = masked.find((m) => m.projectileId === (c.cue as { projectileId: string }).projectileId)!;
         expect(c.atSec).toBeGreaterThanOrEqual(source.visibleFromTimeSec);
         expect(c.cue.position).toEqual(source.entryPosition);
+        // Issue #82 adds the visible window's own length (both ends are in the masked event the
+        // player already has) and nothing about the hidden part of the flight.
+        expect(c.cue.visibleWindowSec).toBe(source.impactTimeSec - source.visibleFromTimeSec);
         expect(Object.keys(c.cue).sort()).toEqual(
-          ['ordnanceType', 'position', 'projectileId', 'timeSec', 'type', 'unitClass'].sort(),
+          ['ordnanceType', 'position', 'projectileId', 'timeSec', 'type', 'unitClass', 'visibleWindowSec'].sort(),
         );
       }
     }
