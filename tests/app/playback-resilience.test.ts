@@ -145,6 +145,7 @@ describe('Playback failures never lock the game (#55)', () => {
       getFactionView: (side) => real.getFactionView(side),
       dispatch: (cmd) => real.dispatch(cmd),
       exportSnapshot: () => real.exportSnapshot(),
+      getRevealedHistory: () => real.getRevealedHistory(),
       isMatchOver: () => real.isMatchOver(),
       stepAiTurn: () => {
         throw new Error('ai planner crashed');

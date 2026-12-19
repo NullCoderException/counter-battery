@@ -14,6 +14,7 @@ import {
   type Vec2,
   type Vec3,
 } from '../contracts/sim';
+import { recordScoot, recordTurnUnits } from './history';
 import type { InternalMatchState, InternalUnit } from './snapshot';
 import { CELL_SIZE, GRID_CELLS, GRID_VERTICES, HALF_WORLD, sampleHeight } from './terrain';
 
@@ -1323,6 +1324,9 @@ export function resolveScootMove(
     unit.lastFiredPosition === null ||
     Math.hypot(unit.x - unit.lastFiredPosition.x, unit.z - unit.lastFiredPosition.z) >=
       profile.scootClearanceDistanceMeters - 1e-5;
+
+  recordScoot(state, unit, sample.waypoints, sample.costMeters);
+  recordTurnUnits(state);
 
   const moveEvent: UnitMovedEvent = {
     type: 'unit_moved',
