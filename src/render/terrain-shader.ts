@@ -43,6 +43,11 @@ export interface TerrainShaderUniforms {
    */
   readonly uOriginGeom: { value: THREE.Vector4[] };
   readonly uOriginColor: { value: THREE.Color[] };
+  /** Peak-to-peak brightness variation of the world-space grain (0.1 = ±5%). */
+  readonly uGrainStrength: { value: number };
+  /** Noise cells per metre for the fine and coarse grain octaves. */
+  readonly uGrainFineScale: { value: number };
+  readonly uGrainCoarseScale: { value: number };
 }
 
 export interface TerrainMaterialHandle {
@@ -156,6 +161,9 @@ export function createStylizedTerrainMaterial(): TerrainMaterialHandle {
         new THREE.Color(ORIGIN_ZONE_COLORS.howitzer.hex),
       ],
     },
+    uGrainStrength: { value: 0.11 },
+    uGrainFineScale: { value: 0.85 },
+    uGrainCoarseScale: { value: 0.16 },
   };
 
   const material = new THREE.MeshStandardMaterial({
@@ -166,7 +174,7 @@ export function createStylizedTerrainMaterial(): TerrainMaterialHandle {
     metalness: 0.03,
   });
 
-  material.customProgramCacheKey = () => 'cb-terrain-contours-scorch-v1';
+  material.customProgramCacheKey = () => 'cb-terrain-contours-scorch-grain-v2';
 
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uContourMinorStep = uniforms.uContourMinorStep;
@@ -183,6 +191,9 @@ export function createStylizedTerrainMaterial(): TerrainMaterialHandle {
     shader.uniforms.uDeployAlpha = uniforms.uDeployAlpha;
     shader.uniforms.uOriginGeom = uniforms.uOriginGeom;
     shader.uniforms.uOriginColor = uniforms.uOriginColor;
+    shader.uniforms.uGrainStrength = uniforms.uGrainStrength;
+    shader.uniforms.uGrainFineScale = uniforms.uGrainFineScale;
+    shader.uniforms.uGrainCoarseScale = uniforms.uGrainCoarseScale;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -218,8 +229,28 @@ uniform vec3 uDeployColor;
 uniform float uDeployAlpha;
 uniform vec4 uOriginGeom[2];
 uniform vec3 uOriginColor[2];
+uniform float uGrainStrength;
+uniform float uGrainFineScale;
+uniform float uGrainCoarseScale;
 varying vec3 vTerrainWorldPos;
 varying float vCraterScorch;
+
+// World-space value noise for terrain grain (#62). Anchored to the ground, so it never swims.
+float cbHash(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+float cbValueNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(cbHash(i), cbHash(i + vec2(1.0, 0.0)), f.x),
+    mix(cbHash(i + vec2(0.0, 1.0)), cbHash(i + vec2(1.0, 1.0)), f.x),
+    f.y
+  );
+}
 
 float cbContourLine(float worldY, float stepMeters, float lineWidth) {
   float coord = worldY / stepMeters;
@@ -233,6 +264,15 @@ float cbContourLine(float worldY, float stepMeters, float lineWidth) {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+// 0. Light world-space grain under everything else, so tints and contour lines stay crisp.
+//    The fine octave fades out once a pixel covers more than about one noise cell.
+vec2 cbGrainXZ = vTerrainWorldPos.xz;
+float cbFineFade = 1.0 - smoothstep(0.35, 1.1, length(fwidth(cbGrainXZ * uGrainFineScale)));
+float cbGrain =
+  (cbValueNoise(cbGrainXZ * uGrainFineScale) - 0.5) * 0.6 * cbFineFade +
+  (cbValueNoise(cbGrainXZ * uGrainCoarseScale + 17.0) - 0.5) * 0.4;
+diffuseColor.rgb *= 1.0 + cbGrain * uGrainStrength;
+
 // 1. Hybrid tactical zone tints (Tier 5 Deployment Zone + Tier 4 Origin Zones, clipped to playable bounds & <= 18% combined alpha cap)
 bool cbInPlayable = abs(vTerrainWorldPos.x) <= uPlayableHalf && abs(vTerrainWorldPos.z) <= uPlayableHalf;
 if (cbInPlayable) {

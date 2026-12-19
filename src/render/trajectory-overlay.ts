@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import type { Line2 } from 'three/addons/lines/Line2.js';
 import type { AimPreviewResult, TerrainView, Vec3 } from '../contracts/sim';
 import { writeDynamicLineDistances, writeDynamicPositions } from './dynamic-geometry';
 import { OVERLAY_RENDER_ORDER } from './origin-zone-overlay';
+import { createThickLine } from './thick-line';
 import { sampleRenderTerrainHeight } from './unit-mesh';
 
 export interface TrajectoryOverlayInput {
@@ -60,7 +62,8 @@ function drapeUnitCircle(
 
 export interface TrajectoryOverlayHandle {
   readonly group: THREE.Group;
-  readonly arcLine: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial>;
+  /** Thick screen-space aim arc (`Line2`, #61). */
+  readonly arcLine: Line2;
   readonly reticleGroup: THREE.Group;
   readonly salvoRingGroup: THREE.Group;
   readonly clipMarker: THREE.Group;
@@ -73,6 +76,21 @@ const SAFE_ARC_COLOR = '#fde68a';
 const SAFE_RETICLE_COLOR = '#fef3c7';
 const RISK_COLOR = '#f87171';
 const GHOST_COLOR = '#cbd5e1';
+/** Arc width in CSS pixels: clearly thicker than the 1px dashed ghost arc beside it. */
+const ARC_WIDTH_PX = 3;
+const ARC_INITIAL_CAPACITY_POINTS = 96;
+
+/** Packs lifted points into a reusable scratch array (grown only when it is too small). */
+function packLiftedPoints(scratch: Float32Array, points: readonly Vec3[], yLift: number): Float32Array {
+  const out = scratch.length >= points.length * 3 ? scratch : new Float32Array(points.length * 3 * 2);
+  for (let i = 0; i < points.length; i += 1) {
+    const pt = points[i]!;
+    out[i * 3] = pt.x;
+    out[i * 3 + 1] = pt.y + yLift;
+    out[i * 3 + 2] = pt.z;
+  }
+  return out;
+}
 
 /**
  * Writes lifted arc points into the geometry's reusable position attribute
@@ -95,18 +113,16 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
   group.name = 'trajectory-overlay-group';
 
   // 1. Live wind-uncorrected gravity parabola arc
-  const arcGeo = new THREE.BufferGeometry();
-  writeDynamicPositions(arcGeo, new Float32Array(0));
-  const arcMat = new THREE.LineBasicMaterial({
+  const arc = createThickLine({
+    name: 'aim-preview-arc',
+    maxPoints: ARC_INITIAL_CAPACITY_POINTS,
+    widthPx: ARC_WIDTH_PX,
     color: SAFE_ARC_COLOR,
-    transparent: true,
     opacity: 0.92,
   });
-  const arcLine = new THREE.Line(arcGeo, arcMat);
-  arcLine.name = 'aim-preview-arc';
-  arcLine.frustumCulled = false;
+  const arcLine = arc.line;
+  const arcMat = arc.material;
   arcLine.renderOrder = OVERLAY_RENDER_ORDER.aimArc;
-  arcLine.visible = false;
   group.add(arcLine);
 
   // 2. Tight Howitzer landing reticle + optional MLRS Salvo dispersion ring
@@ -268,6 +284,8 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
   ghostReticle.renderOrder = OVERLAY_RENDER_ORDER.ghostArc;
   group.add(ghostReticle);
 
+  let arcCoords: Float32Array = new Float32Array(ARC_INITIAL_CAPACITY_POINTS * 3);
+
   return {
     group,
     arcLine,
@@ -290,7 +308,8 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
       if (hasLivePreview && input.preview) {
         const preview = input.preview;
         arcLine.visible = true;
-        writePointsToGeometry(arcGeo, preview.points, 0.14);
+        arcCoords = packLiftedPoints(arcCoords, preview.points, 0.14);
+        arc.setPoints(arcCoords, preview.points.length);
 
         const isRisk = preview.clipRisk.hasRisk;
         arcMat.color.set(isRisk ? RISK_COLOR : SAFE_ARC_COLOR);
@@ -364,8 +383,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
     },
 
     dispose(): void {
-      arcGeo.dispose();
-      arcMat.dispose();
+      arc.dispose();
       outerRingGeo.dispose();
       centerDotGeo.dispose();
       reticleMat.dispose();

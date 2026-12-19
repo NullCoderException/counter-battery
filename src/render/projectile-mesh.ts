@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { writeDynamicPositions } from './dynamic-geometry';
+import { createFadingTrail, type FadingTrailHandle } from './thick-line';
 import {
   ORDNANCE_SPECS,
   type AimPreviewResult,
@@ -33,6 +34,12 @@ export interface ImpactFlashHandle {
   tick(dtSec: number): void;
   dispose(): void;
 }
+
+const MLRS_TRAIL_MAX_POINTS = 96;
+const HOWITZER_TRACER_MAX_POINTS = 24;
+/** Tracer length behind the shell, independent of frame rate. */
+const HOWITZER_TRACER_LENGTH_METERS = 14;
+const TRAIL_MIN_SPACING_METERS = 0.75;
 
 const UP_AXIS = new THREE.Vector3(0, 1, 0);
 const VELOCITY_DIR = new THREE.Vector3();
@@ -97,10 +104,25 @@ export function createHowitzerShellMesh(): HowitzerShellHandle {
   tracer.position.y = -1.05;
   group.add(tracer);
 
+  // Short bright tracer so the shell reads against terrain at diorama zoom (#61).
+  const trail = createFadingTrail({
+    name: 'howitzer-shell-tracer-trail',
+    maxPoints: HOWITZER_TRACER_MAX_POINTS,
+    maxLengthMeters: HOWITZER_TRACER_LENGTH_METERS,
+    minSpacingMeters: TRAIL_MIN_SPACING_METERS,
+    widthPx: 2.5,
+    headColor: [1.0, 0.95, 0.62],
+    tailColor: [0.98, 0.57, 0.24],
+    tailIntensity: 0.3,
+    baseOpacity: 0.9,
+    fadeRatePerSec: 2.4,
+    renderOrder: 9,
+  });
+
   return {
     ordnanceType: 'howitzer_shell_155mm',
     group,
-    trailObject: null,
+    trailObject: trail.object,
 
     setPose(position: Vec3, velocity: Vec3): void {
       group.position.set(position.x, position.y, position.z);
@@ -109,15 +131,20 @@ export function createHowitzerShellMesh(): HowitzerShellHandle {
         VELOCITY_DIR.normalize();
         group.quaternion.setFromUnitVectors(UP_AXIS, VELOCITY_DIR);
       }
+      trail.push(position);
     },
 
     setVisible(visible: boolean): void {
       group.visible = visible;
     },
 
-    resetTrail(): void {},
+    resetTrail(): void {
+      trail.reset();
+    },
 
-    fadeTrail(_dtSec: number): void {},
+    fadeTrail(dtSec: number): void {
+      trail.fade(dtSec);
+    },
 
     dispose(): void {
       bodyGeo.dispose();
@@ -128,13 +155,11 @@ export function createHowitzerShellMesh(): HowitzerShellHandle {
       noseMat.dispose();
       bandMat.dispose();
       tracerMat.dispose();
+      trail.dispose();
     },
   };
 }
 
-const MAX_TRAIL_POINTS = 96;
-const TRAIL_BASE_OPACITY = 0.88;
-const TRAIL_FADE_RATE_PER_SEC = 0.72;
 
 /**
  * Distinct low-poly finned MLRS rocket model oriented along local `+Y` with
@@ -225,75 +250,27 @@ export function createMlrsRocketMesh(): ProjectileVisualHandle {
   innerPlume.position.y = -1.58;
   group.add(innerPlume);
 
-  // World-space glowing exhaust trail driven by ORDNANCE_SPECS.mlrs_rocket.hasRocketTrail
-  let trailLine: THREE.Line<THREE.BufferGeometry, THREE.LineBasicMaterial> | null = null;
-  let trailGeo: THREE.BufferGeometry | null = null;
-  let trailMat: THREE.LineBasicMaterial | null = null;
-  const trailPositions = new Float32Array(MAX_TRAIL_POINTS * 3);
-  const trailColors = new Float32Array(MAX_TRAIL_POINTS * 3);
-  const recordedPoints: Vec3[] = [];
-  let trailOpacity = TRAIL_BASE_OPACITY;
-
-  if (ORDNANCE_SPECS.mlrs_rocket.hasRocketTrail) {
-    trailGeo = new THREE.BufferGeometry();
-    trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
-    trailGeo.setAttribute('color', new THREE.BufferAttribute(trailColors, 3));
-    trailGeo.setDrawRange(0, 0);
-
-    trailMat = new THREE.LineBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: TRAIL_BASE_OPACITY,
-      depthWrite: false,
-    });
-    trailLine = new THREE.Line(trailGeo, trailMat);
-    trailLine.name = 'mlrs-rocket-exhaust-trail';
-    trailLine.frustumCulled = false;
-    trailLine.visible = false;
-    trailLine.renderOrder = 9;
-  }
-
-  const syncTrailBuffer = (): void => {
-    if (!trailGeo || !trailLine) return;
-    const count = recordedPoints.length;
-    if (count < 2) {
-      trailGeo.setDrawRange(0, 0);
-      trailLine.visible = false;
-      return;
-    }
-
-    const tailR = 0.72;
-    const tailG = 0.44;
-    const tailB = 0.22;
-    const headR = 1.0;
-    const headG = 0.92;
-    const headB = 0.56;
-
-    for (let i = 0; i < count; i += 1) {
-      const pt = recordedPoints[i]!;
-      const t = i / (count - 1);
-      const idx = i * 3;
-      trailPositions[idx] = pt.x;
-      trailPositions[idx + 1] = pt.y;
-      trailPositions[idx + 2] = pt.z;
-
-      // Bright incandescent exhaust near rocket tail, softer amber-smoke further back
-      const intensity = 0.35 + 0.65 * t;
-      trailColors[idx] = (tailR + (headR - tailR) * t) * intensity;
-      trailColors[idx + 1] = (tailG + (headG - tailG) * t) * intensity;
-      trailColors[idx + 2] = (tailB + (headB - tailB) * t) * intensity;
-    }
-
-    (trailGeo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
-    (trailGeo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
-    trailGeo.setDrawRange(0, count);
-    trailLine.visible = trailOpacity > 0.02;
-  };
+  // World-space glowing exhaust trail driven by ORDNANCE_SPECS.mlrs_rocket.hasRocketTrail.
+  // Bright incandescent exhaust near the rocket, softer amber smoke further back.
+  const trail: FadingTrailHandle | null = ORDNANCE_SPECS.mlrs_rocket.hasRocketTrail
+    ? createFadingTrail({
+        name: 'mlrs-rocket-exhaust-trail',
+        maxPoints: MLRS_TRAIL_MAX_POINTS,
+        minSpacingMeters: TRAIL_MIN_SPACING_METERS,
+        widthPx: 3,
+        headColor: [1.0, 0.92, 0.56],
+        tailColor: [0.72, 0.44, 0.22],
+        tailIntensity: 0.35,
+        baseOpacity: 0.88,
+        fadeRatePerSec: 0.72,
+        renderOrder: 9,
+      })
+    : null;
 
   return {
     ordnanceType: 'mlrs_rocket',
     group,
-    trailObject: trailLine,
+    trailObject: trail?.object ?? null,
 
     setPose(position: Vec3, velocity: Vec3): void {
       group.position.set(position.x, position.y, position.z);
@@ -303,21 +280,7 @@ export function createMlrsRocketMesh(): ProjectileVisualHandle {
         group.quaternion.setFromUnitVectors(UP_AXIS, VELOCITY_DIR);
       }
 
-      if (trailLine && trailMat) {
-        trailOpacity = TRAIL_BASE_OPACITY;
-        trailMat.opacity = trailOpacity;
-        const last = recordedPoints[recordedPoints.length - 1];
-        if (
-          !last ||
-          Math.hypot(position.x - last.x, position.y - last.y, position.z - last.z) >= 0.75
-        ) {
-          if (recordedPoints.length >= MAX_TRAIL_POINTS) {
-            recordedPoints.shift();
-          }
-          recordedPoints.push({ x: position.x, y: position.y, z: position.z });
-          syncTrailBuffer();
-        }
-      }
+      trail?.push(position);
     },
 
     setVisible(visible: boolean): void {
@@ -325,20 +288,11 @@ export function createMlrsRocketMesh(): ProjectileVisualHandle {
     },
 
     resetTrail(): void {
-      recordedPoints.length = 0;
-      trailOpacity = TRAIL_BASE_OPACITY;
-      if (trailMat) trailMat.opacity = trailOpacity;
-      if (trailGeo) trailGeo.setDrawRange(0, 0);
-      if (trailLine) trailLine.visible = false;
+      trail?.reset();
     },
 
     fadeTrail(dtSec: number): void {
-      if (!trailLine || !trailMat || !trailLine.visible) return;
-      trailOpacity = Math.max(0, trailOpacity - dtSec * TRAIL_FADE_RATE_PER_SEC);
-      trailMat.opacity = trailOpacity;
-      if (trailOpacity <= 0.02) {
-        trailLine.visible = false;
-      }
+      trail?.fade(dtSec);
     },
 
     dispose(): void {
@@ -354,8 +308,7 @@ export function createMlrsRocketMesh(): ProjectileVisualHandle {
       finMat.dispose();
       outerPlumeMat.dispose();
       innerPlumeMat.dispose();
-      trailGeo?.dispose();
-      trailMat?.dispose();
+      trail?.dispose();
     },
   };
 }

@@ -33,6 +33,14 @@ import {
 } from './origin-zone-overlay';
 import { createParticlePool, emitImpactDust, type ParticlePoolHandle } from './particle-pool';
 import {
+  createRimLight,
+  createWarTableBackdropTexture,
+  excludeFromToneMapping,
+  BACKDROP_BASE_COLOR,
+  LOOK_TONE_MAPPING,
+  LOOK_TONE_MAPPING_EXPOSURE,
+} from './look';
+import {
   createImpactFlashVisual,
   createProjectileVisual,
   type ImpactFlashHandle,
@@ -71,6 +79,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let impactFlash: ImpactFlashHandle | null = null;
   let particlePool: ParticlePoolHandle | null = null;
   let clientSettings: ClientSettings = DEFAULT_CLIENT_SETTINGS;
+  let backdropTexture: THREE.Texture | null = null;
   let timelinePlayer: TimelinePlayer | null = null;
   const unitMeshes = new Map<string, UnitMeshHandle>();
   const wreckMeshes = new Map<string, WreckMeshHandle>();
@@ -88,6 +97,23 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let latestInteraction: InteractionState | null = null;
   /** Set when playback mutates live terrain/intel/meshes, forcing the next syncView to be a full one. */
   let liveStateDirty = false;
+
+  /**
+   * Keeps intel and tactical overlay colours exact under tone mapping (#62). Overlays build
+   * some materials lazily (live contacts, zone badges), so this runs once per frame before the
+   * draw; it walks a few dozen objects and only touches materials not yet opted out.
+   */
+  const protectOverlayColors = (): void => {
+    for (const overlay of [
+      deploymentZoneOverlay,
+      originZoneOverlay,
+      impactContactOverlay,
+      scootOverlay,
+      trajectoryOverlay,
+    ]) {
+      if (overlay) excludeFromToneMapping(overlay.group);
+    }
+  };
 
   const handleResize = (): void => {
     if (!hostContainer || !webglRenderer || !cameraRig) return;
@@ -126,6 +152,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       }
 
       if (webglRenderer && scene && cameraRig) {
+        protectOverlayColors();
         webglRenderer.render(scene, cameraRig.camera);
       }
       rafId = requestAnimationFrame(frame);
@@ -231,7 +258,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
       hostContainer = container;
       scene = new THREE.Scene();
       scene.name = 'counter-battery-diorama';
-      scene.background = new THREE.Color('#131b26');
+      backdropTexture = createWarTableBackdropTexture();
+      scene.background = backdropTexture;
 
       const width = Math.max(1, container.clientWidth || window.innerWidth || 1280);
       const height = Math.max(1, container.clientHeight || window.innerHeight || 720);
@@ -239,6 +267,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
       webglRenderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
       webglRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       webglRenderer.setSize(width, height, false);
+      webglRenderer.setClearColor(BACKDROP_BASE_COLOR);
+      webglRenderer.toneMapping = LOOK_TONE_MAPPING;
+      webglRenderer.toneMappingExposure = LOOK_TONE_MAPPING_EXPOSURE;
       webglRenderer.shadowMap.enabled = true;
       webglRenderer.shadowMap.type = THREE.PCFShadowMap;
       webglRenderer.domElement.style.width = '100%';
@@ -263,6 +294,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       sunLight.shadow.camera.bottom = -shadowExtent;
       sunLight.shadow.bias = -0.0005;
       scene.add(sunLight);
+      scene.add(createRimLight(sunLight.position));
 
       terrainMesh = createTerrainMesh(initialView.terrain);
       scene.add(terrainMesh.group);
@@ -768,6 +800,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
       impactFlash = null;
       particlePool?.dispose();
       particlePool = null;
+      backdropTexture?.dispose();
+      backdropTexture = null;
       latestView = null;
       latestInteraction = null;
 

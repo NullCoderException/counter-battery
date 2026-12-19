@@ -80,8 +80,18 @@ describe('balance harness match runner (issue #57)', () => {
     expect(a.playerTurns).toBeGreaterThan(0);
     expect(a.aiTurns).toBeGreaterThan(0);
 
+    // #74: every held-fire turn is attributed to exactly one reason.
+    const byReason = a.aiHeldFireByReason;
+    expect(
+      byReason.reloading + byReason.no_intel + byReason.out_of_reach + byReason.guardrail,
+    ).toBe(a.aiHeldFireTurns);
+
     const summary = summarize('veteran', spec.profile.name, [a]);
     expect(summary.matches).toBe(1);
     expect(summary.winRate + summary.drawRate + summary.lossRate + summary.unfinishedRate).toBeCloseTo(1);
+    expect(summary.aiHeldScootOnlyRate + summary.aiHeldNoShotRate).toBeCloseTo(summary.aiHeldFireRate);
+    expect(
+      summary.aiHeldNoIntelRate + summary.aiHeldOutOfReachRate + summary.aiHeldGuardrailRate,
+    ).toBeCloseTo(summary.aiHeldNoShotRate);
   });
 });
