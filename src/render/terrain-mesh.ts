@@ -69,6 +69,42 @@ function computeVertexMaxSlopeDeg(
   return Math.atan(maxGrad) * RAD_TO_DEG;
 }
 
+/** Ring distance (in vertices) of the cavity kernel; the crater recolour margin must cover it. */
+const CAVITY_KERNEL_RADIUS = 2;
+
+/**
+ * Cheap baked ambient-occlusion cue (#62): how far a vertex sits below (positive) or above
+ * (negative) the mean of its four neighbours two cells away, in metres. Crevices, valley floors
+ * and crater bowls come out positive; ridgelines and crater rims negative.
+ */
+function computeVertexCavityMeters(
+  heights: Float32Array,
+  cols: number,
+  ix: number,
+  iz: number,
+): number {
+  const k = CAVITY_KERNEL_RADIUS;
+  const x0 = Math.max(0, ix - k);
+  const x1 = Math.min(cols - 1, ix + k);
+  const z0 = Math.max(0, iz - k);
+  const z1 = Math.min(cols - 1, iz + k);
+  const mean =
+    ((heights[iz * cols + x0] ?? 0) +
+      (heights[iz * cols + x1] ?? 0) +
+      (heights[z0 * cols + ix] ?? 0) +
+      (heights[z1 * cols + ix] ?? 0)) /
+    4;
+  return mean - (heights[iz * cols + ix] ?? 0);
+}
+
+/** Brightness multiplier for a cavity value: mild darkening in hollows, a faint lift on crests. */
+export function cavityShade(cavityMeters: number): number {
+  if (cavityMeters >= 0) {
+    return 1 - Math.min(1, cavityMeters / 1.1) * 0.26;
+  }
+  return 1 + Math.min(1, -cavityMeters / 1.1) * 0.07;
+}
+
 function computeScorchFactor(height: number, initialHeight: number): number {
   const depression = initialHeight - height;
   if (depression <= 0.05) return 0;
@@ -332,6 +368,9 @@ export function createTerrainMesh(initialTerrain: TerrainView): TerrainMeshHandl
         const initH = baselineHeights[idx] ?? 0;
         const slopeDeg = computeVertexMaxSlopeDeg(currentHeights, cols, ix, iz);
         computeVertexColor(ix, iz, h, initH, slopeDeg, SCRATCH_COLOR);
+        SCRATCH_COLOR.multiplyScalar(
+          cavityShade(computeVertexCavityMeters(currentHeights, cols, ix, iz)),
+        );
         colorAttr.setXYZ(idx, SCRATCH_COLOR.r, SCRATCH_COLOR.g, SCRATCH_COLOR.b);
         scorchAttr.setX(idx, computeScorchFactor(h, initH));
       }
@@ -393,11 +432,13 @@ export function createTerrainMesh(initialTerrain: TerrainView): TerrainMeshHandl
       }
     }
 
-    // Recompute colors/slopes over dirty rect + 1-vertex border so adjacent slope cues stay exact
-    const colorMinIx = Math.max(0, minIx - 1);
-    const colorMaxIx = Math.min(cols - 1, maxIx + 1);
-    const colorMinIz = Math.max(0, minIz - 1);
-    const colorMaxIz = Math.min(cols - 1, maxIz + 1);
+    // Recompute colors over the dirty rect plus a border wide enough for the slope cue (1 vertex)
+    // and the cavity shade kernel, so both stay exact around a fresh crater.
+    const margin = CAVITY_KERNEL_RADIUS;
+    const colorMinIx = Math.max(0, minIx - margin);
+    const colorMaxIx = Math.min(cols - 1, maxIx + margin);
+    const colorMinIz = Math.max(0, minIz - margin);
+    const colorMaxIz = Math.min(cols - 1, maxIz + margin);
     refreshVertexColorsInRect(colorMinIx, colorMaxIx, colorMinIz, colorMaxIz);
 
     const startPosFloat = minIz * cols * 3;

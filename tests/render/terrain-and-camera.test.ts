@@ -20,7 +20,7 @@ describe('Stylized terrain mesh, Deployment Zone overlay, and camera rig (#33)',
     const mat = terrain.mesh.material;
     expect(mat.flatShading).toBe(true);
     expect(mat.vertexColors).toBe(true);
-    expect(mat.customProgramCacheKey()).toBe('cb-terrain-contours-scorch-v1');
+    expect(mat.customProgramCacheKey()).toBe('cb-terrain-contours-scorch-grain-v2');
 
     const pos = geom.attributes.position as THREE.BufferAttribute;
     const color = geom.attributes.color as THREE.BufferAttribute;
