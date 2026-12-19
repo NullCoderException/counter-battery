@@ -45,6 +45,8 @@ export interface TimelineVisualHooks {
     clearedOriginZoneId: IntelId | null,
   ) => void;
   onUnitMovePose?: (unitId: string, position: Vec3, headingRad: number) => void;
+  /** Current camera position, used to stamp impact cues with their camera distance (issue #60). */
+  getCameraPosition?: () => Vec3 | null;
 }
 
 export interface TimelinePlayOptions {
@@ -266,6 +268,7 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
           if (impact.craterPatch) {
             hooks.onApplyCraterPatch(impact.craterPatch);
           }
+          const camera = hooks.getCameraPosition?.();
           playback.onCue({
             type: 'projectile_impacted',
             timeSec: impact.timeSec,
@@ -273,6 +276,15 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
             shooterSide: impact.shooterSide,
             ordnanceType: impact.ordnanceType,
             position: impact.position,
+            ...(camera
+              ? {
+                  cameraDistanceMeters: Math.hypot(
+                    camera.x - impact.position.x,
+                    camera.y - impact.position.y,
+                    camera.z - impact.position.z,
+                  ),
+                }
+              : {}),
           });
         }
       }

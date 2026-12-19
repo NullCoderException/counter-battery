@@ -109,6 +109,40 @@ describe('Playback cues for audio and effects (issue #77, ADR-0004)', () => {
     expect(launches[0]!.atSec).toBeLessThan(impacts[0]!.atSec);
   });
 
+  it('stamps impact cues with the camera distance when the renderer supplies a camera (issue #60)', () => {
+    const engine = createMatch({ seed: 32, flatTerrain: true });
+    const howitzer = engine
+      .getFactionView('player')
+      .friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
+    const timeline = firePlayer(engine, howitzer.id);
+
+    // Without a camera hook (test doubles) the field is simply absent.
+    const plain = recordCues(timeline).find((c) => c.cue.type === 'projectile_impacted')!.cue;
+    expect('cameraDistanceMeters' in plain).toBe(false);
+
+    const camera = { x: 10, y: 80, z: -40 };
+    const player = createTimelinePlayer({
+      onShellPose: () => {},
+      onShellVisibility: () => {},
+      onApplyCraterPatch: () => {},
+      onImpactEffect: () => {},
+      getCameraPosition: () => camera,
+    });
+    const cues: PlaybackCue[] = [];
+    void player.play(timeline, (cue) => cues.push(cue));
+    for (let i = 0; i < 5000 && player.isPlaying(); i += 1) player.tick(0.02);
+    const impact = cues.find((c) => c.type === 'projectile_impacted')!;
+    if (impact.type !== 'projectile_impacted') throw new Error('unreachable');
+    expect(impact.cameraDistanceMeters).toBeCloseTo(
+      Math.hypot(
+        camera.x - impact.position.x,
+        camera.y - impact.position.y,
+        camera.z - impact.position.z,
+      ),
+      6,
+    );
+  });
+
   it('LEAK RULE: a masked incoming timeline emits no launch cue and no cue before visibleFromTimeSec', () => {
     let checkedTimelines = 0;
     for (const seed of [4001, 4002, 4003]) {
