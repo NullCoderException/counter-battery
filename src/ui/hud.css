@@ -1472,6 +1472,154 @@
   display: none;
 }
 
+/* Post-match Reveal (#79). Violet, pale cyan and lime are used by no live intel overlay, so
+   Reveal layers never read as Origin Zones, Impact Contacts or the Deployment Zone. The same three
+   colours are set in src/render/reveal-overlay.ts. */
+.cb-reveal-toggle {
+  position: fixed;
+  bottom: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: auto;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(14, 19, 27, 0.92);
+  border: 1px solid #c084fc;
+  color: #f3e8ff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+  z-index: 25;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+
+.cb-reveal-toggle[aria-pressed='true'] {
+  background: rgba(88, 28, 135, 0.92);
+}
+
+.cb-reveal-root {
+  display: contents;
+}
+
+.cb-reveal-panel {
+  position: fixed;
+  top: 72px;
+  left: 16px;
+  width: 264px;
+  max-height: calc(100vh - 72px - 236px);
+  overflow-y: auto;
+  pointer-events: auto;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(14, 19, 27, 0.9);
+  border: 1px solid rgba(192, 132, 252, 0.55);
+  backdrop-filter: blur(8px);
+  color: #e2e8f0;
+  z-index: 24;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+}
+
+.cb-reveal__title {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #e9d5ff;
+}
+
+.cb-reveal__heading {
+  margin: 12px 0 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.cb-reveal__legend,
+.cb-reveal__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cb-reveal__legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.cb-reveal__swatch {
+  flex: none;
+  width: 14px;
+  height: 4px;
+  border-radius: 2px;
+}
+
+.cb-reveal__swatch[data-reveal-swatch='enemy'] {
+  background: #c084fc;
+}
+
+.cb-reveal__swatch[data-reveal-swatch='player'] {
+  background: #67e8f9;
+}
+
+.cb-reveal__swatch[data-reveal-swatch='closest-miss'] {
+  background: #bef264;
+}
+
+.cb-reveal__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.cb-reveal__row-label {
+  color: #cbd5e1;
+}
+
+.cb-reveal__row[data-unit-side='ai'] .cb-reveal__row-label {
+  color: #e9d5ff;
+}
+
+.cb-reveal__row-value {
+  font-weight: 700;
+  color: #f8fafc;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.cb-reveal__row-value[data-reveal-distance] {
+  color: #d9f99d;
+}
+
+.cb-reveal__turn {
+  margin-top: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #94a3b8;
+}
+
+.cb-reveal__turn:first-child {
+  margin-top: 0;
+}
+
+.cb-reveal__empty {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
 /* Sector Bookmarks top-strip cluster (#33) */
 .cb-bookmark-strip {
   pointer-events: auto;

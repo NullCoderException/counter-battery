@@ -6,6 +6,7 @@ import { createHotkeyOverlay } from './hotkey-overlay';
 import { createIntelFeed } from './intel-feed';
 import { createMatchEndModal } from './match-end-modal';
 import { createMatchStartModal } from './match-start-modal';
+import { createRevealPanel } from './reveal-panel';
 import { createSettingsControl } from './settings-control';
 import { createStatusBanner } from './status-banner';
 import { createWindCompass } from './wind-compass';
@@ -57,11 +58,13 @@ export function createHudController(
   bottomRow.append(batteryCards.element, fireDock.element);
 
   const matchEndModal = createMatchEndModal(handlers);
+  const revealPanel = createRevealPanel(handlers);
 
   root.append(
     topRow,
     statusBanner.toastRegionEl,
     matchEndModal.showSummaryPillEl,
+    revealPanel.element,
     playbackPill,
     bottomRow,
     hotkeyOverlay.overlayEl,
@@ -82,6 +85,7 @@ export function createHudController(
       settingsControl.update(hudState);
       matchStartModal.update(hudState);
       matchEndModal.update(hudState);
+      revealPanel.update(hudState);
 
       const isPlayback = hudState.playbackPhase !== 'idle';
       bottomRow.dataset.playbackActive = isPlayback ? 'true' : 'false';
@@ -106,6 +110,7 @@ export function createHudController(
       settingsControl.dispose();
       matchStartModal.dispose();
       matchEndModal.dispose();
+      revealPanel.dispose();
       root.remove();
     },
   };

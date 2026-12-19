@@ -7,6 +7,7 @@ import {
   type InteractionState,
   type MapPin,
   type PlaybackPhase,
+  type RevealOverlayModel,
 } from '../contracts/client';
 import {
   BALLISTICS_CONFIG,
@@ -103,6 +104,7 @@ export function createInitialSessionState(
     playbackPhase: 'idle',
     confirmingHoldFire: false,
     inspectingBattlefield: false,
+    revealActive: false,
     hotkeyOverlayOpen: false,
     matchStartOpen,
     cameraYawRad: 0,
@@ -114,6 +116,7 @@ export function createInitialSessionState(
 export function projectInteractionState(
   session: ClientSessionState,
   aimPreview: AimPreviewResult | null,
+  revealModel: RevealOverlayModel | null = null,
 ): InteractionState {
   const lastShot = session.selectedUnitId
     ? session.lastShotByUnit[session.selectedUnitId] ?? null
@@ -131,6 +134,8 @@ export function projectInteractionState(
     hoveredTerrainPoint: session.hoveredTerrainPoint,
     playbackPhase: session.playbackPhase,
     inspectingBattlefield: session.inspectingBattlefield,
+    // Reveal layers belong to Inspect Battlefield; the summary modal covers the diorama.
+    reveal: session.revealActive && session.inspectingBattlefield ? revealModel : null,
     mapPins: session.mapPins,
   };
 }
@@ -155,6 +160,7 @@ export function projectHudState(
   session: ClientSessionState,
   aimPreview: AimPreviewResult | null,
   settings: ClientSettings = DEFAULT_CLIENT_SETTINGS,
+  revealModel: RevealOverlayModel | null = null,
 ): HudState {
   const selectedUnit =
     view.friendlyUnits.find((u) => u.id === session.selectedUnitId && !u.destroyed) ?? null;
@@ -221,6 +227,10 @@ export function projectHudState(
     matchOutcome: view.matchOutcome,
     inspectingBattlefield: session.inspectingBattlefield,
     statusPillText: getStatusPillText(session.playbackPhase),
+    reveal:
+      view.matchOutcome !== null && revealModel !== null
+        ? { active: session.revealActive, model: revealModel }
+        : null,
     mapPins: session.mapPins,
     settings,
   };

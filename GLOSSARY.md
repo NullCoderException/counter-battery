@@ -99,3 +99,11 @@ _Avoid_: Lock-on, triangulation stack, camping penalty, Scoot Clear
 **Revealed History**:
 The true, unmasked record of a finished match—every Unit position and HP per turn, every Scoot path, every Fire Action with its real launch point, flight and impacts, and the Battlefield Intel each side was issued—which the simulation hands out only once the match is decided.
 _Avoid_: Replay data, match log, debug view, truth view
+
+**Reveal**:
+The post-match overlay a player can switch on in Inspect Battlefield, drawn only from the Revealed History: every enemy Unit's final position, both sides' Scoot tracks and impact points, the per-turn damage list, and the Closest Miss to each enemy Unit.
+_Avoid_: Cheat view, x-ray, replay, live intel
+
+**Closest Miss**:
+The player's nearest impact to an enemy Unit that landed outside its weapon's splash radius and so could not have damaged it, measured over the ground to where the Unit stood when the shot landed.
+_Avoid_: Near hit, best shot, miss distance
