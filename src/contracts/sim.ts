@@ -374,6 +374,15 @@ export interface AiDifficultyConfig {
   readonly heldFireBeatSec: number;
 }
 
+/**
+ * Why the AI ended a turn without firing. Diagnostic only (balance harness, issue #74): it is
+ * derived from `FactionView('ai')` and must never be attached to anything the player client reads.
+ */
+export type AiHoldFireReason = 'reloading' | 'no_intel' | 'out_of_reach' | 'guardrail';
+
+/** Classifies a held-fire AI turn from the AI's own view (see `AiHoldFireReason`). */
+export type DiagnoseAiHoldFireFn = (aiView: FactionView) => AiHoldFireReason;
+
 export const DEFAULT_DIFFICULTY_PRESET: DifficultyPreset = 'standard';
 
 export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficultyConfig>> = {

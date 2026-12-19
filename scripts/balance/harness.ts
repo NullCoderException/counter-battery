@@ -6,8 +6,13 @@
  * `FactionView('ai')` to measure damage. The scripted player only ever sees the player view.
  */
 
-import type { DifficultyPreset, FactionSide, MatchEngine } from '../../src/contracts/sim';
-import { createMatch } from '../../src/sim';
+import type {
+  AiHoldFireReason,
+  DifficultyPreset,
+  FactionSide,
+  MatchEngine,
+} from '../../src/contracts/sim';
+import { createMatch, diagnoseAiHoldFire } from '../../src/sim';
 import { playPlayerTurn, type PlayerProfile } from './player-bot';
 import { createRng, hashSeed } from './rng';
 
@@ -28,6 +33,8 @@ export interface MatchRecord {
   /** AI Fire Actions that damaged at least one player Unit. */
   readonly aiContacts: number;
   readonly aiHeldFireTurns: number;
+  /** Held-fire AI turns by reason; the values sum to `aiHeldFireTurns`. */
+  readonly aiHeldFireByReason: Readonly<Record<AiHoldFireReason, number>>;
   /** AI HP lost during player turns. */
   readonly damageToAi: number;
   /** Player HP lost during AI turns. */
@@ -59,6 +66,12 @@ export function runMatch(spec: MatchSpec): MatchRecord {
   let aiFireActions = 0;
   let aiContacts = 0;
   let aiHeldFireTurns = 0;
+  const aiHeldFireByReason: Record<AiHoldFireReason, number> = {
+    reloading: 0,
+    no_intel: 0,
+    out_of_reach: 0,
+    guardrail: 0,
+  };
   let damageToAi = 0;
   let damageToPlayer = 0;
   let rounds = 0;
@@ -87,12 +100,15 @@ export function runMatch(spec: MatchSpec): MatchRecord {
 
     // Only step the AI on its own turn (MatchEngine.stepAiTurn is a no-op otherwise).
     const playerBefore = sideHp(engine, 'player');
+    // The AI plans from exactly this view, so classify it before the step mutates the match.
+    const aiViewBefore = engine.getFactionView('ai');
     const { timeline } = engine.stepAiTurn();
     const dealt = playerBefore - sideHp(engine, 'player');
     aiTurns += 1;
     damageToPlayer += dealt;
     if (timeline.events.some((e) => e.type === 'ai_held_fire')) {
       aiHeldFireTurns += 1;
+      aiHeldFireByReason[diagnoseAiHoldFire(aiViewBefore)] += 1;
     } else {
       aiFireActions += 1;
       if (dealt > 0) aiContacts += 1;
@@ -118,6 +134,7 @@ export function runMatch(spec: MatchSpec): MatchRecord {
     aiFireActions,
     aiContacts,
     aiHeldFireTurns,
+    aiHeldFireByReason,
     damageToAi,
     damageToPlayer,
   };
@@ -139,6 +156,13 @@ export interface CellSummary {
   readonly playerDamagePerTurn: number;
   readonly aiDamagePerTurn: number;
   readonly aiHeldFireRate: number;
+  /** Share of AI turns held because no Unit had a Fire Action (deliberate Scoot-only turns). */
+  readonly aiHeldScootOnlyRate: number;
+  /** Share of AI turns where a Unit could fire but the AI found no shot; sum of the three below. */
+  readonly aiHeldNoShotRate: number;
+  readonly aiHeldNoIntelRate: number;
+  readonly aiHeldOutOfReachRate: number;
+  readonly aiHeldGuardrailRate: number;
 }
 
 /** Nearest-rank percentile; unfinished matches sort last as +Infinity. */
@@ -164,6 +188,8 @@ export function summarize(
     .map((m) => (m.result === 'unfinished' ? Number.POSITIVE_INFINITY : m.rounds))
     .sort((a, b) => a - b);
   const sum = (f: (m: MatchRecord) => number) => records.reduce((acc, m) => acc + f(m), 0);
+  const aiTurns = sum((m) => m.aiTurns);
+  const held = (reason: AiHoldFireReason) => sum((m) => m.aiHeldFireByReason[reason]);
   return {
     difficulty,
     profile,
@@ -178,6 +204,11 @@ export function summarize(
     aiContactRate: ratio(sum((m) => m.aiContacts), sum((m) => m.aiFireActions)),
     playerDamagePerTurn: ratio(sum((m) => m.damageToAi), sum((m) => m.playerTurns)),
     aiDamagePerTurn: ratio(sum((m) => m.damageToPlayer), sum((m) => m.aiTurns)),
-    aiHeldFireRate: ratio(sum((m) => m.aiHeldFireTurns), sum((m) => m.aiTurns)),
+    aiHeldFireRate: ratio(sum((m) => m.aiHeldFireTurns), aiTurns),
+    aiHeldScootOnlyRate: ratio(held('reloading'), aiTurns),
+    aiHeldNoShotRate: ratio(held('no_intel') + held('out_of_reach') + held('guardrail'), aiTurns),
+    aiHeldNoIntelRate: ratio(held('no_intel'), aiTurns),
+    aiHeldOutOfReachRate: ratio(held('out_of_reach'), aiTurns),
+    aiHeldGuardrailRate: ratio(held('guardrail'), aiTurns),
   };
 }

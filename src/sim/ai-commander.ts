@@ -3,6 +3,7 @@ import {
   BALLISTICS_CONFIG,
   BATTLEFIELD_CONFIG,
   UNIT_PROFILES,
+  type AiHoldFireReason,
   type AimSolution,
   type FactionView,
   type FriendlyUnitView,
@@ -71,6 +72,9 @@ const HIT_BAND_WEIGHT: Readonly<Record<QualitativeHitBand, number>> = {
   heavy: 20,
   light: 12,
 };
+
+/** Elevations the AI tries per target, in order: Standard 45° first, then High arcs, then flat. */
+const AIM_ELEVATIONS_DEG: readonly number[] = [45, 56, 66, 74, 35, 25];
 
 function clampPlayable(coord: number): number {
   return Math.max(PLAYABLE_MIN + PLAYABLE_INSET, Math.min(PLAYABLE_MAX - PLAYABLE_INSET, coord));
@@ -579,7 +583,6 @@ function findSafeAimForShooter(
   shooterPosOverride?: Vec2,
 ): AimSolution | null {
   const preset = AI_DIFFICULTY_PRESETS[view.difficulty];
-  const elevations = [45, 56, 66, 74, 35, 25];
 
   const targetWorld: Vec3 = {
     x: target2d.x,
@@ -587,7 +590,7 @@ function findSafeAimForShooter(
     z: target2d.z,
   };
 
-  for (const elDeg of elevations) {
+  for (const elDeg of AIM_ELEVATIONS_DEG) {
     const nominal = solveWindCompensatedAim(
       view,
       shooter,
@@ -955,4 +958,52 @@ export function recordAiScootDirection(
   if (len > 1e-3) {
     memory.lastScootDirByUnit[unitId] = { x: dx / len, z: dz / len };
   }
+}
+
+/**
+ * Balance-harness diagnostic (issue #74): explains why the AI would hold fire on this view.
+ *
+ * Pure and PRNG-free: it reads only the AI's own `FactionView` (ADR-0001) and probes the centre
+ * of every prioritized target region instead of sampling, so it never perturbs a match. It is a
+ * classifier for turns the planner already held on, not a predictor of whether it will hold.
+ *
+ * - `reloading`: no living Unit has a Fire Action available (Reload Cooldown or already spent).
+ *   This is the deliberate Scoot-only turn.
+ * - `no_intel`: a Unit could fire but the view holds no Impact Contact, Origin Zone or Deployment Zone.
+ * - `out_of_reach`: intel exists, but no ready Unit has a ballistic solution to any region
+ *   from where it stands.
+ * - `guardrail`: solutions exist, but every one is rejected by the friendly-Splash / terrain-clip
+ *   guardrails.
+ */
+export function diagnoseAiHoldFire(aiView: FactionView): AiHoldFireReason {
+  const readyUnits = aiView.friendlyUnits.filter(
+    (u) => !u.destroyed && !u.fireActionSpent && u.reloadCooldownTurns === 0,
+  );
+  if (readyUnits.length === 0) return 'reloading';
+
+  const regions = buildPrioritizedTargetRegions(aiView);
+  if (regions.length === 0) return 'no_intel';
+
+  const preset = AI_DIFFICULTY_PRESETS[aiView.difficulty];
+  for (const region of regions) {
+    const x = clampPlayable(region.center.x);
+    const z = clampPlayable(region.center.z);
+    const targetWorld: Vec3 = { x, y: sampleHeight(aiView.terrain.heights, x, z), z };
+    for (const shooter of readyUnits) {
+      for (const elDeg of AIM_ELEVATIONS_DEG) {
+        if (
+          solveWindCompensatedAim(
+            aiView,
+            shooter,
+            targetWorld,
+            elDeg,
+            preset.windCompensationFactor,
+          )
+        ) {
+          return 'guardrail';
+        }
+      }
+    }
+  }
+  return 'out_of_reach';
 }

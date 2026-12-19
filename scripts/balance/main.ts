@@ -132,11 +132,11 @@ const rounds = (v: number | null, cap: number) => (v === null ? `>${cap}` : Stri
 
 export function formatTable(cells: readonly CellSummary[], maxRounds: number): string {
   const header =
-    '| Difficulty | Profile | Win | Draw | Loss | Unfin. | Median rds | p90 rds | Player contact/shot | AI contact/shot | Player dmg/turn | AI dmg/turn | AI held fire |';
-  const sep = '|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|';
+    '| Difficulty | Profile | Win | Draw | Loss | Unfin. | Median rds | p90 rds | Player contact/shot | AI contact/shot | Player dmg/turn | AI dmg/turn | AI held fire | Held: scoot-only | Held: no-shot | No-shot: no intel / out of reach / guardrail |';
+  const sep = '|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|';
   const rows = cells.map(
     (c) =>
-      `| ${c.difficulty} | ${c.profile} | ${pct(c.winRate)} | ${pct(c.drawRate)} | ${pct(c.lossRate)} | ${pct(c.unfinishedRate)} | ${rounds(c.medianRounds, maxRounds)} | ${rounds(c.p90Rounds, maxRounds)} | ${pct(c.playerContactRate)} | ${pct(c.aiContactRate)} | ${fix(c.playerDamagePerTurn)} | ${fix(c.aiDamagePerTurn)} | ${pct(c.aiHeldFireRate)} |`,
+      `| ${c.difficulty} | ${c.profile} | ${pct(c.winRate)} | ${pct(c.drawRate)} | ${pct(c.lossRate)} | ${pct(c.unfinishedRate)} | ${rounds(c.medianRounds, maxRounds)} | ${rounds(c.p90Rounds, maxRounds)} | ${pct(c.playerContactRate)} | ${pct(c.aiContactRate)} | ${fix(c.playerDamagePerTurn)} | ${fix(c.aiDamagePerTurn)} | ${pct(c.aiHeldFireRate)} | ${pct(c.aiHeldScootOnlyRate)} | ${pct(c.aiHeldNoShotRate)} | ${pct(c.aiHeldNoIntelRate)} / ${pct(c.aiHeldOutOfReachRate)} / ${pct(c.aiHeldGuardrailRate)} |`,
   );
   return [header, sep, ...rows].join('\n');
 }

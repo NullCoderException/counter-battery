@@ -11,7 +11,7 @@ import {
   type ProjectileImpactedEvent,
   type TurnBeatEvent,
 } from '../../src/contracts/sim';
-import { createMatch, restoreMatch, solveAimForTarget } from '../../src/sim';
+import { createMatch, diagnoseAiHoldFire, restoreMatch, solveAimForTarget } from '../../src/sim';
 
 const ALL_PRESETS: readonly DifficultyPreset[] = ['recruit', 'standard', 'veteran'];
 
@@ -118,6 +118,21 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
         (postSnapB.state as Record<string, unknown>).aiMemory,
       );
     }
+  });
+
+  it('diagnoses a held-fire turn with a ready Unit and no Battlefield Intel as no_intel (#74)', () => {
+    const snap = createCustomFlatSnapshot({
+      turnNumber: 2,
+      activeSide: 'ai',
+      deploymentZones: { player: null, ai: null },
+      originZones: { player: [], ai: [] },
+      impactContacts: { player: [], ai: [] },
+    });
+    const engine = restoreMatch(snap);
+    const aiView = engine.getFactionView('ai');
+    expect(aiView.friendlyUnits.some((u) => !u.destroyed && u.reloadCooldownTurns === 0)).toBe(true);
+    expect(diagnoseAiHoldFire(aiView)).toBe('no_intel');
+    expect(engine.stepAiTurn().timeline.events.some((e) => e.type === 'ai_held_fire')).toBe(true);
   });
 
   it('implements cross-turn Activation deduction, role-matched Howitzer/MLRS selection, solo-MLRS Reload Cooldown Scoot + AiHeldFire, and snapshot memory parity', () => {
@@ -285,6 +300,8 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
       'standard',
     );
     const soloEngine = restoreMatch(soloMlrsSnap);
+    // #74: the harness diagnostic classifies this turn as the deliberate Scoot-only kind.
+    expect(diagnoseAiHoldFire(soloEngine.getFactionView('ai'))).toBe('reloading');
     const soloRes = soloEngine.stepAiTurn();
     const heldEvt = soloRes.timeline.events.find(
       (e): e is AiHeldFireEvent => e.type === 'ai_held_fire',

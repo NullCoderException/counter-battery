@@ -10,11 +10,13 @@
 import type {
   ComputeScootFieldFn,
   CreateMatchFn,
+  DiagnoseAiHoldFireFn,
   PreviewAimFn,
   RestoreMatchFn,
   SampleScootPathFn,
   SolveAimForTargetFn,
 } from '../contracts/sim';
+import { diagnoseAiHoldFire as diagnoseAiHoldFireImpl } from './ai-commander';
 import { solveAimForTargetImpl } from './aiming';
 import { computeAimPreview } from './ballistics';
 import { createMatchEngine, restoreMatchEngine } from './engine';
@@ -39,3 +41,7 @@ export const computeScootField: ComputeScootFieldFn = (view, unitId) =>
 
 export const sampleScootPath: SampleScootPathFn = (field, destination) =>
   sampleScootPathImpl(field, destination);
+
+/** Balance-harness diagnostic only: never call it from the player client (ADR-0001). */
+export const diagnoseAiHoldFire: DiagnoseAiHoldFireFn = (aiView) =>
+  diagnoseAiHoldFireImpl(aiView);
