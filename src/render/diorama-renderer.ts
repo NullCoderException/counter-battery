@@ -38,6 +38,7 @@ import {
   IMPACT_PARTICLE_POOL_CAPACITY,
   type ShockwaveRingsHandle,
 } from './impact-effects';
+import { createLaunchEffects, type LaunchEffectsHandle } from './launch-effects';
 import { createParticlePool, type ParticlePoolHandle } from './particle-pool';
 import {
   createRimLight,
@@ -86,6 +87,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let shockwaveRings: ShockwaveRingsHandle | null = null;
   const cameraShake: CameraShakeHandle = createCameraShake();
   let particlePool: ParticlePoolHandle | null = null;
+  let launchEffects: LaunchEffectsHandle | null = null;
   let unitLifeEffects: UnitLifeEffectsHandle | null = null;
   /** Friendly Units below half HP (issue #84). Enemy Units never enter this set (ADR-0001). */
   const smokingUnitIds = new Set<string>();
@@ -403,6 +405,14 @@ export function buildDioramaRenderer(): DioramaRenderer {
       }
       unitLifeEffects = createUnitLifeEffects(particlePool);
       unitLifeEffects.setQuality(clientSettings.effectsQuality);
+
+      // Launch effects (#83) hear only the friendly `projectile_launched` cue, and can only
+      // look up friendly Unit meshes, so a hidden enemy launch can never produce one (ADR-0001).
+      launchEffects = createLaunchEffects({
+        pool: particlePool,
+        getUnit: (unitId) => unitMeshes.get(unitId),
+        getQuality: () => clientSettings.effectsQuality,
+      });
 
       cloneTerrainSnapshot(initialView.terrain);
 
@@ -773,7 +783,12 @@ export function buildDioramaRenderer(): DioramaRenderer {
         }
       }
 
-      return timelinePlayer.play(timeline, onCue, { extraHoldSec }).then(() => {
+      const onCueWithEffects = (cue: PlaybackCue): void => {
+        launchEffects?.handleCue(cue);
+        onCue(cue);
+      };
+
+      return timelinePlayer.play(timeline, onCueWithEffects, { extraHoldSec }).then(() => {
         const returnPose = shotCamera?.finishAndGetReturnPose() ?? null;
         if (returnPose) {
           cameraRig?.setGoalPose(returnPose);
@@ -863,6 +878,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       shockwaveRings?.dispose();
       shockwaveRings = null;
       cameraShake.cancel();
+      launchEffects = null;
       particlePool?.dispose();
       particlePool = null;
       unitLifeEffects = null;
