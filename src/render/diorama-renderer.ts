@@ -651,6 +651,10 @@ export function buildDioramaRenderer(): DioramaRenderer {
       };
 
       const onPointerMove = (event: PointerEvent): void => {
+        if (latestInteraction?.mode !== 'aim') {
+          isTerrainDragging = false;
+          isShiftBending = false;
+        }
         if (isShiftBending) {
           if (!event.shiftKey && isTerrainDragging) {
             isShiftBending = false;

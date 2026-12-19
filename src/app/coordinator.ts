@@ -38,10 +38,9 @@ import {
   normalizeDraftAim,
   projectHudState,
   projectInteractionState,
+  toggleMapPinAt,
 } from './session-state';
 import { createSettingsStore, type SettingsStore } from './settings-store';
-
-const MAP_PIN_HIT_RADIUS_METERS = 4.5;
 
 export interface BootstrapAppOptions {
   readonly renderer?: DioramaRenderer;
@@ -111,6 +110,13 @@ export function createAppCoordinator(
   let nextMapPinSeq = 1;
   let isAnimatingMove = false;
   let disposed = false;
+
+  const isMatchInteractionIdle = (): boolean =>
+    !disposed &&
+    !isAnimatingMove &&
+    !session.matchStartOpen &&
+    session.playbackPhase === 'idle' &&
+    currentView.matchOutcome === null;
 
   const isTextInputFocused = (target: EventTarget | null): boolean => {
     const activeEl =
@@ -744,14 +750,7 @@ export function createAppCoordinator(
       event.preventDefault();
       handlers.onSetMode(session.mode === 'scoot' ? 'aim' : 'scoot');
     } else if (event.key.toLowerCase() === 'p') {
-      if (
-        session.playbackPhase !== 'idle' ||
-        isAnimatingMove ||
-        currentView.matchOutcome !== null ||
-        session.matchStartOpen
-      ) {
-        return;
-      }
+      if (!isMatchInteractionIdle()) return;
       event.preventDefault();
       handlers.onSetMode(session.mode === 'pin' ? 'aim' : 'pin');
     } else if (event.key === 'Escape' || event.key === ' ') {
@@ -787,34 +786,14 @@ export function createAppCoordinator(
     },
     onTerrainClick: (worldPos, modifiers) => {
       if (session.mode === 'pin') {
-        if (
-          disposed ||
-          isAnimatingMove ||
-          session.matchStartOpen ||
-          session.playbackPhase !== 'idle' ||
-          currentView.matchOutcome !== null
-        ) {
-          return;
-        }
-        let closestIndex = -1;
-        let closestDist = MAP_PIN_HIT_RADIUS_METERS;
-        for (let i = 0; i < session.mapPins.length; i += 1) {
-          const pin = session.mapPins[i]!;
-          const dist = Math.hypot(pin.position.x - worldPos.x, pin.position.z - worldPos.z);
-          if (dist <= closestDist) {
-            closestDist = dist;
-            closestIndex = i;
-          }
-        }
-        if (closestIndex >= 0) {
-          session = {
-            ...session,
-            mapPins: session.mapPins.filter((_, i) => i !== closestIndex),
-          };
-          syncAll();
-          return;
-        }
-        if (session.mapPins.length >= MAX_MAP_PINS) {
+        if (!isMatchInteractionIdle()) return;
+        const toggleResult = toggleMapPinAt(
+          session.mapPins,
+          worldPos,
+          currentView.turnNumber,
+          () => `pin-${nextMapPinSeq++}`,
+        );
+        if (toggleResult.kind === 'limit_reached') {
           hud.pushToast({
             message: `Pin limit reached (${MAX_MAP_PINS}/${MAX_MAP_PINS}) — click a pin to remove or clear all`,
             tone: 'warning',
@@ -822,15 +801,7 @@ export function createAppCoordinator(
           });
           return;
         }
-        const pin = {
-          id: `pin-${nextMapPinSeq++}`,
-          position: { x: worldPos.x, z: worldPos.z },
-          turnPlaced: currentView.turnNumber,
-        };
-        session = {
-          ...session,
-          mapPins: [...session.mapPins, pin],
-        };
+        session = { ...session, mapPins: toggleResult.mapPins };
         syncAll();
         return;
       }

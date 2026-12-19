@@ -1,4 +1,4 @@
-import { MAX_MAP_PINS, type HudHandlers, type HudState, type InteractionMode } from '../contracts/client';
+import type { HudHandlers, HudState, InteractionMode } from '../contracts/client';
 import type { FriendlyUnitView, UnitId } from '../contracts/sim';
 
 export const PINNED_CARD_PILL_TEXT = 'Pinned · >32°';
@@ -48,7 +48,6 @@ export function createPinnedCardPill(unitId: UnitId): HTMLSpanElement {
 export interface ScootControlsView {
   readonly modeToggleRow: HTMLDivElement;
   readonly panelEl: HTMLDivElement;
-  readonly pinPanelEl: HTMLDivElement;
   update(hudState: HudState, isPlayerIdle: boolean): void;
   dispose(): void;
 }
@@ -59,8 +58,8 @@ function formatMeters(value: number): string {
 }
 
 /**
- * Renders the Aim / Scoot (`M`) mode segmented toggle and contextual Scoot-mode
- * Movement Budget + live hover path readout inside the Fire Control Dock.
+ * Renders the Aim / Scoot (`M`) / Pin (`P`) mode segmented toggle and contextual
+ * Scoot-mode Movement Budget + live hover path readout inside the Fire Control Dock.
  */
 export function createScootControls(handlers: HudHandlers): ScootControlsView {
   const modeToggleRow = document.createElement('div');
@@ -88,7 +87,7 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
   pinBtn.className = 'cb-mode-btn';
   pinBtn.dataset.hudModeBtn = 'pin';
   pinBtn.textContent = 'Pin [P]';
-  pinBtn.title = 'Toggle Map Pin mode (P)';
+  pinBtn.title = 'Map Pin mode (P)';
   pinBtn.addEventListener('click', () => handlers.onSetMode('pin'));
 
   modeToggleRow.append(aimBtn, scootBtn, pinBtn);
@@ -122,73 +121,30 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
 
   panelEl.append(budgetRow, barTrack, hoverReadout);
 
-  const pinPanelEl = document.createElement('div');
-  pinPanelEl.className = 'cb-pin-panel';
-  pinPanelEl.dataset.hudPinPanel = 'true';
-  pinPanelEl.hidden = true;
-
-  const pinRow = document.createElement('div');
-  pinRow.className = 'cb-pin-panel__row';
-
-  const pinMeta = document.createElement('div');
-  pinMeta.className = 'cb-pin-panel__meta';
-
-  const pinLabel = document.createElement('span');
-  pinLabel.className = 'cb-pin-panel__label';
-  pinLabel.textContent = 'Chalk Pins';
-
-  const pinCountValue = document.createElement('span');
-  pinCountValue.className = 'cb-pin-panel__value';
-  pinCountValue.dataset.hudPinCount = 'true';
-  pinCountValue.textContent = `0 / ${MAX_MAP_PINS}`;
-
-  pinMeta.append(pinLabel, pinCountValue);
-
-  const clearPinsBtn = document.createElement('button');
-  clearPinsBtn.type = 'button';
-  clearPinsBtn.className = 'cb-pin-panel__clear';
-  clearPinsBtn.dataset.hudAction = 'clear-pins';
-  clearPinsBtn.textContent = 'Clear All';
-  clearPinsBtn.disabled = true;
-  clearPinsBtn.addEventListener('click', () => handlers.onClearMapPins?.());
-
-  pinRow.append(pinMeta, clearPinsBtn);
-
-  const pinHint = document.createElement('div');
-  pinHint.className = 'cb-pin-panel__hint';
-  pinHint.textContent = 'Click terrain to place pin · Click existing pin to remove';
-
-  pinPanelEl.append(pinRow, pinHint);
-
   return {
     modeToggleRow,
     panelEl,
-    pinPanelEl,
 
     update(hudState: HudState, isPlayerIdle: boolean): void {
       const selectedUnit =
         hudState.friendlyUnits.find((u) => u.id === hudState.selectedUnitId) ?? null;
-      const isAim = hudState.mode === 'aim';
-      const isScoot = hudState.mode === 'scoot';
-      const isPin = hudState.mode === 'pin';
+      const isAimMode = hudState.mode === 'aim';
+      const isScootMode = hudState.mode === 'scoot';
+      const isPinMode = hudState.mode === 'pin';
       const pinCount = hudState.mapPins?.length ?? 0;
 
-      aimBtn.dataset.active = isAim ? 'true' : 'false';
-      aimBtn.setAttribute('aria-pressed', isAim ? 'true' : 'false');
+      aimBtn.dataset.active = isAimMode ? 'true' : 'false';
+      aimBtn.setAttribute('aria-pressed', isAimMode ? 'true' : 'false');
       aimBtn.disabled = !isPlayerIdle || !selectedUnit || selectedUnit.destroyed;
 
-      scootBtn.dataset.active = isScoot ? 'true' : 'false';
-      scootBtn.setAttribute('aria-pressed', isScoot ? 'true' : 'false');
+      scootBtn.dataset.active = isScootMode ? 'true' : 'false';
+      scootBtn.setAttribute('aria-pressed', isScootMode ? 'true' : 'false');
       scootBtn.disabled = !isPlayerIdle || !hudState.canScoot;
 
-      pinBtn.dataset.active = isPin ? 'true' : 'false';
-      pinBtn.setAttribute('aria-pressed', isPin ? 'true' : 'false');
+      pinBtn.dataset.active = isPinMode ? 'true' : 'false';
+      pinBtn.setAttribute('aria-pressed', isPinMode ? 'true' : 'false');
       pinBtn.disabled = !isPlayerIdle;
       pinBtn.textContent = pinCount > 0 ? `Pin [P] · ${pinCount}` : 'Pin [P]';
-
-      pinPanelEl.hidden = !isPin;
-      pinCountValue.textContent = `${pinCount} / ${MAX_MAP_PINS}`;
-      clearPinsBtn.disabled = !isPlayerIdle || pinCount === 0;
 
       if (selectedUnit?.isPinned) {
         scootBtn.title = 'Pinned by >32° slopes — Aim & Fire still available';
@@ -198,7 +154,7 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
         scootBtn.title = 'Toggle Scoot mode (M)';
       }
 
-      panelEl.hidden = !isScoot;
+      panelEl.hidden = !isScootMode;
       if (!selectedUnit) {
         budgetValue.textContent = '0 / 0 m';
         barFill.style.width = '0%';
@@ -238,7 +194,6 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
     dispose(): void {
       modeToggleRow.remove();
       panelEl.remove();
-      pinPanelEl.remove();
     },
   };
 }
