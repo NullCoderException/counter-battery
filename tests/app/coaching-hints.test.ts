@@ -433,6 +433,7 @@ describe('Coaching hints in the app shell (issue #81)', () => {
       getRevealedHistory: () => real.getRevealedHistory(),
       exportSnapshot: () => real.exportSnapshot(),
       isMatchOver: () => real.isMatchOver(),
+      getRevealedHistory: () => real.getRevealedHistory(),
     };
   };
 
