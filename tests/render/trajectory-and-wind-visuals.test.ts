@@ -52,7 +52,7 @@ describe('3D Trajectory Overlay & Diegetic Wind Streaks (pure Three.js geometry,
     expect(overlay.ghostLine.geometry.attributes.lineDistance).toBeDefined();
 
     // Safe color is warm white/gold (not red)
-    const safeColor = (overlay.arcLine.material as THREE.LineBasicMaterial).color;
+    const safeColor = overlay.arcLine.material.color;
     expect(safeColor.g).toBeGreaterThan(0.6);
 
     // Clip Risk preview switches arc & reticle to red and shows clip marker at clipPoint
@@ -74,7 +74,7 @@ describe('3D Trajectory Overlay & Diegetic Wind Streaks (pure Three.js geometry,
       ghostArcPoints: ghostPoints,
     });
 
-    const riskColor = (overlay.arcLine.material as THREE.LineBasicMaterial).color;
+    const riskColor = overlay.arcLine.material.color;
     expect(riskColor.r).toBeGreaterThan(0.85);
     expect(riskColor.g).toBeLessThan(0.5);
     expect(overlay.clipMarker.visible).toBe(true);
