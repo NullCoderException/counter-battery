@@ -140,6 +140,12 @@ export type PlaybackCue =
       readonly shooterSide: FactionSide;
       readonly ordnanceType: OrdnanceType;
       readonly position: Vec3;
+      /**
+       * Distance from the player's camera to the impact when the cue fired (issue #60), so audio
+       * can scale loudness by distance. It describes the player's own viewpoint, never enemy
+       * state. Omitted by emitters that have no camera (test doubles).
+       */
+      readonly cameraDistanceMeters?: number;
     }
   | {
       readonly type: 'unit_scoot_started';

@@ -398,6 +398,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
         onShellPose: () => {},
         onShellVisibility: () => {},
         onProjectilesFrame: syncProjectilesFrame,
+        getCameraPosition: () => cameraRig?.camera.position ?? null,
         onApplyCraterPatch: (patch) => {
           terrainMesh?.applyCraterPatch(patch);
           applyPatchToLiveTerrain(patch);

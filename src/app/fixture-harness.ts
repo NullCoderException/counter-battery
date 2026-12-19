@@ -28,6 +28,16 @@ function parseQueryParams(search: string): URLSearchParams {
   return new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
 }
 
+/**
+ * `?fixture=audio` is the audio soundboard (issue #60). It is a page of its own with no match
+ * and no diorama, so `src/main.ts` routes it instead of it resolving to a `MatchConfig` here.
+ */
+export const AUDIO_SOUNDBOARD_FIXTURE = 'audio';
+
+export function isAudioSoundboardRoute(search: string): boolean {
+  return parseFixtureName(search) === AUDIO_SOUNDBOARD_FIXTURE;
+}
+
 export function parseFixtureName(search: string): string | null {
   const raw = parseQueryParams(search).get('fixture');
   if (!raw) return null;
