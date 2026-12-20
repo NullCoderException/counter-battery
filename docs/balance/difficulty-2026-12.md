@@ -2,7 +2,7 @@
 
 Issue: #75 (roadmap #58). Measured with `npm run balance` on 2026-12-19, on top of the `candidate-a` constants from [baseline-2026-12.md](./baseline-2026-12.md).
 
-**Status: proposed in the PR for #75, waiting for the owner's sign-off.** The preset values below are the new defaults in `src/contracts/sim.ts` on that branch. The old values stay available as `--ruleset pre-difficulty-2026-12`, and the new ones are spelled out as `difficulty-a` (a no-op on top of the defaults).
+**Status: adopted in PR #103 on 2026-12-19.** The preset values below are the defaults in `src/contracts/sim.ts`. The old values stay available as `--ruleset pre-difficulty-2026-12`, and the new ones are spelled out as `difficulty-a` (a no-op on top of the defaults).
 
 ## Result
 

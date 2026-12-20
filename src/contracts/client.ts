@@ -140,8 +140,55 @@ export interface RevealDamageEntry {
   readonly destroyed: boolean;
 }
 
+/** A Unit of either side as it stood at the end of one Reveal Step (issue #85). */
+export interface RevealStepUnit extends RevealUnitMarker {
+  readonly side: FactionSide;
+}
+
+/** One shell's or rocket's whole flight, drawn as a static arc on its Reveal Step (issue #85). */
+export interface RevealShotArc {
+  readonly projectileId: ProjectileId;
+  readonly side: FactionSide;
+  /** Launch point first, impact (or the point it left the Battlefield) last. */
+  readonly points: readonly Vec3[];
+}
+
+/** An Origin Zone as `observerSide` was first issued it during a Reveal Step (issue #85). */
+export interface RevealIssuedOriginZone {
+  readonly observerSide: FactionSide;
+  readonly center: Vec2;
+  readonly radiusMeters: number;
+}
+
+/** An Impact Contact as `observerSide` was first issued it during a Reveal Step (issue #85). */
+export interface RevealIssuedImpactContact {
+  readonly observerSide: FactionSide;
+  readonly position: Vec3;
+}
+
 /**
- * Static whole-match overlay shown in Inspect Battlefield after the match (issue #79).
+ * What a `RevealOverlayModel` carries on top of its usual layers when it shows one Reveal Step
+ * instead of the whole match (issue #85). Step 0 is the match start; step `n` is the state at
+ * the end of the `n`th recorded turn.
+ */
+export interface RevealStep {
+  readonly stepIndex: number;
+  /** 0 for the match start. */
+  readonly turnNumber: number;
+  /** Whose turn the step is; `null` for the match start. */
+  readonly side: FactionSide | null;
+  /** Wind during that turn; `null` for the match start. */
+  readonly wind: WindVector | null;
+  /** Every Unit of both sides at the end of the step. */
+  readonly units: readonly RevealStepUnit[];
+  readonly shotArcs: readonly RevealShotArc[];
+  readonly issuedOriginZones: readonly RevealIssuedOriginZone[];
+  readonly issuedImpactContacts: readonly RevealIssuedImpactContact[];
+}
+
+/**
+ * Overlay shown in Inspect Battlefield after the match: the static whole-match Reveal
+ * (issue #79), or one Reveal Step of it when `step` is set (issue #85).
  *
  * LEAK RULE (ADR-0001): `src/app/` builds this only from `MatchEngine.getRevealedHistory()`,
  * which is `null` until the match is decided, so no Reveal data can exist during live play.
@@ -154,12 +201,29 @@ export interface RevealOverlayModel {
   readonly closestMisses: readonly RevealClosestMiss[];
   /** In the order the damage happened. */
   readonly damageLog: readonly RevealDamageEntry[];
+  /**
+   * Set when this model shows one Reveal Step (issue #85): the layers above then hold only that
+   * turn's Scoots, impacts and damage, and `enemyUnits` is where the enemy stood at its end.
+   * `null` or omitted for the whole-match overlay.
+   */
+  readonly step?: RevealStep | null;
+}
+
+/** Turn scrubber of the Reveal panel (issue #85). */
+export interface HudRevealScrubberState {
+  /** Number of recorded turns: the scrubber runs from step 0 (match start) to this. */
+  readonly stepCount: number;
+  /** Selected step, or `null` while the whole-match overlay is shown. */
+  readonly stepIndex: number | null;
 }
 
 /** Reveal as the HUD sees it: present only once the match is over and its history is readable. */
 export interface HudRevealState {
   readonly active: boolean;
+  /** The whole-match model, or the selected Reveal Step's. */
   readonly model: RevealOverlayModel;
+  /** Omitted by callers that have no turn scrubber to offer. */
+  readonly scrubber?: HudRevealScrubberState | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -405,6 +469,8 @@ export interface HudHandlers {
   readonly onToggleInspect: () => void;
   /** Switches the post-match Reveal layers on or off (issue #79). */
   readonly onToggleReveal?: () => void;
+  /** Selects a Reveal Step of the Reveal, or `null` for the whole match (issue #85). */
+  readonly onSetRevealStep?: (stepIndex: number | null) => void;
   readonly onToggleHotkeyOverlay?: () => void;
   readonly onOpenMatchStart?: () => void;
   readonly onChangeSettings?: (patch: Partial<ClientSettings>) => void;
@@ -438,6 +504,8 @@ export interface ClientSessionState {
   readonly inspectingBattlefield: boolean;
   /** Player has the post-match Reveal layers switched on (issue #79). */
   readonly revealActive: boolean;
+  /** Reveal Step selected on the Reveal turn scrubber; `null` shows the whole match (issue #85). */
+  readonly revealStep: number | null;
   readonly hotkeyOverlayOpen: boolean;
   readonly matchStartOpen: boolean;
   /** Clockwise from North (`-Z`) in radians, matching `sim` compass azimuth sign. */

@@ -1,14 +1,17 @@
 import type {
   HudHandlers,
+  HudRevealState,
   HudState,
   RevealClosestMiss,
   RevealDamageEntry,
   RevealOverlayModel,
+  RevealStep,
 } from '../contracts/client';
 import type { FactionSide, UnitClass } from '../contracts/sim';
 
 /**
- * Post-match Reveal control and readout (issue #79).
+ * Post-match Reveal control and readout (issue #79), with the turn scrubber that steps through
+ * the match (issue #85).
  *
  * The toggle and the panel exist only in Inspect Battlefield after the match: neither is in the
  * document while `HudState.reveal` is `null`, which is the case for the whole of live play
@@ -83,6 +86,53 @@ function damageRow(entry: RevealDamageEntry): HTMLElement {
   return row;
 }
 
+/** Label of a Reveal Step, as the scrubber shows it. */
+export function formatRevealStepLabel(step: RevealStep): string {
+  if (step.side === null) return 'Match start';
+  return `Turn ${step.turnNumber} · ${step.side === 'player' ? 'Your turn' : 'Enemy turn'}`;
+}
+
+/** One Reveal Step: where every Unit stood, and what happened during that turn. */
+function renderRevealStep(bodyEl: HTMLElement, model: RevealOverlayModel, step: RevealStep): void {
+  bodyEl.append(el('h4', 'cb-reveal__heading', 'Units'));
+  const unitList = el('ul', 'cb-reveal__list');
+  unitList.dataset.revealStepUnits = 'true';
+  for (const unit of step.units) {
+    const row = el('li', 'cb-reveal__row');
+    row.dataset.revealStepUnit = unit.unitId;
+    row.dataset.unitSide = unit.side;
+    row.append(
+      el('span', 'cb-reveal__row-label', unitName(unit.side, unit.unitClass)),
+      el('span', 'cb-reveal__row-value', unit.destroyed ? 'Wreck' : `${unit.hp}/${unit.maxHp} HP`),
+    );
+    unitList.append(row);
+  }
+  bodyEl.append(unitList);
+
+  if (step.side === null) return;
+
+  // One line, so the damage below stays in view without scrolling the panel.
+  const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+  const parts = [
+    count(model.scootTracks.length, 'Scoot', 'Scoots'),
+    count(step.shotArcs.length, 'shot', 'shots'),
+    `${step.issuedOriginZones.length + step.issuedImpactContacts.length} intel issued`,
+  ];
+  if (step.wind) parts.unshift(`Wind ${step.wind.speed.toFixed(1)} m/s`);
+  const summary = el('p', 'cb-reveal__step-summary', parts.join(' · '));
+  summary.dataset.revealStepSummary = 'true';
+  bodyEl.append(summary);
+
+  bodyEl.append(el('h4', 'cb-reveal__heading', 'Damage'));
+  const damageList = el('ul', 'cb-reveal__list');
+  damageList.dataset.revealDamageLog = 'true';
+  if (model.damageLog.length === 0) {
+    damageList.append(el('li', 'cb-reveal__empty', 'No damage this turn.'));
+  }
+  for (const entry of model.damageLog) damageList.append(damageRow(entry));
+  bodyEl.append(damageList);
+}
+
 function renderModel(bodyEl: HTMLElement, model: RevealOverlayModel): void {
   bodyEl.replaceChildren();
 
@@ -93,6 +143,11 @@ function renderModel(bodyEl: HTMLElement, model: RevealOverlayModel): void {
     legendRow('closest-miss', 'Your closest miss'),
   );
   bodyEl.append(legend);
+
+  if (model.step) {
+    renderRevealStep(bodyEl, model, model.step);
+    return;
+  }
 
   bodyEl.append(el('h4', 'cb-reveal__heading', 'Closest miss'));
   const missList = el('ul', 'cb-reveal__list');
@@ -144,7 +199,68 @@ export function createRevealPanel(handlers: HudHandlers): RevealPanelView {
   panelEl.setAttribute('aria-label', 'Post-match reveal');
   const titleEl = el('h3', 'cb-reveal__title', 'Reveal');
   const bodyEl = el('div', 'cb-reveal__body');
-  panelEl.append(titleEl, bodyEl);
+
+  // Turn scrubber (issue #85): step 0 is the match start, then one step per recorded turn.
+  const scrubberEl = el('div', 'cb-reveal__scrubber');
+  scrubberEl.dataset.revealScrubber = 'true';
+  const stepLabelEl = el('div', 'cb-reveal__step-label');
+  stepLabelEl.dataset.revealStepLabel = 'true';
+  stepLabelEl.setAttribute('aria-live', 'polite');
+  const stepButton = (action: string, text: string, label: string): HTMLButtonElement => {
+    const button = el('button', 'cb-reveal__step-button', text);
+    button.type = 'button';
+    button.dataset.hudAction = action;
+    button.setAttribute('aria-label', label);
+    return button;
+  };
+  const prevEl = stepButton('reveal-step-prev', '◀', 'Previous turn');
+  const nextEl = stepButton('reveal-step-next', '▶', 'Next turn');
+  const sliderEl = el('input', 'cb-reveal__slider');
+  sliderEl.type = 'range';
+  sliderEl.min = '0';
+  sliderEl.step = '1';
+  sliderEl.dataset.revealStepSlider = 'true';
+  sliderEl.setAttribute('aria-label', 'Reveal turn');
+  const wholeEl = el('button', 'cb-reveal__whole-match', 'Whole match');
+  wholeEl.type = 'button';
+  wholeEl.dataset.hudAction = 'reveal-whole-match';
+  const controlsEl = el('div', 'cb-reveal__scrubber-row');
+  controlsEl.append(prevEl, sliderEl, nextEl);
+  scrubberEl.append(stepLabelEl, controlsEl, wholeEl);
+
+  let stepCount = 0;
+  let stepIndex: number | null = null;
+  // From the whole-match view, "previous" lands on the last turn.
+  prevEl.addEventListener('click', () =>
+    handlers.onSetRevealStep?.(stepIndex === null ? stepCount : stepIndex - 1),
+  );
+  nextEl.addEventListener('click', () => {
+    if (stepIndex !== null) handlers.onSetRevealStep?.(stepIndex + 1);
+  });
+  sliderEl.addEventListener('input', () => handlers.onSetRevealStep?.(Number(sliderEl.value)));
+  wholeEl.addEventListener('click', () => handlers.onSetRevealStep?.(null));
+
+  panelEl.append(titleEl, scrubberEl, bodyEl);
+
+  const updateScrubber = (reveal: HudRevealState): void => {
+    const scrubber = reveal.scrubber ?? null;
+    scrubberEl.hidden = scrubber === null;
+    if (scrubber === null) return;
+    stepCount = scrubber.stepCount;
+    stepIndex = scrubber.stepIndex;
+    sliderEl.max = String(stepCount);
+    const value = String(stepIndex ?? stepCount);
+    if (sliderEl.value !== value) sliderEl.value = value;
+    const step = reveal.model.step ?? null;
+    stepLabelEl.textContent =
+      stepIndex === null || step === null
+        ? 'Whole match'
+        : `${formatRevealStepLabel(step)} (${stepIndex} of ${stepCount})`;
+    sliderEl.setAttribute('aria-valuetext', stepLabelEl.textContent);
+    prevEl.disabled = stepIndex === 0;
+    nextEl.disabled = stepIndex === null || stepIndex >= stepCount;
+    wholeEl.setAttribute('aria-pressed', stepIndex === null ? 'true' : 'false');
+  };
 
   let renderedModel: RevealOverlayModel | null = null;
 
@@ -168,6 +284,7 @@ export function createRevealPanel(handlers: HudHandlers): RevealPanelView {
         panelEl.remove();
         return;
       }
+      updateScrubber(reveal);
       if (renderedModel !== reveal.model) {
         renderModel(bodyEl, reveal.model);
         renderedModel = reveal.model;

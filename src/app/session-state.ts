@@ -6,6 +6,7 @@ import {
   type HudState,
   type InteractionState,
   type MapPin,
+  type HudRevealScrubberState,
   type PlaybackPhase,
   type RevealOverlayModel,
 } from '../contracts/client';
@@ -105,6 +106,7 @@ export function createInitialSessionState(
     confirmingHoldFire: false,
     inspectingBattlefield: false,
     revealActive: false,
+    revealStep: null,
     hotkeyOverlayOpen: false,
     matchStartOpen,
     cameraYawRad: 0,
@@ -161,6 +163,7 @@ export function projectHudState(
   aimPreview: AimPreviewResult | null,
   settings: ClientSettings = DEFAULT_CLIENT_SETTINGS,
   revealModel: RevealOverlayModel | null = null,
+  revealScrubber: HudRevealScrubberState | null = null,
 ): HudState {
   const selectedUnit =
     view.friendlyUnits.find((u) => u.id === session.selectedUnitId && !u.destroyed) ?? null;
@@ -229,7 +232,7 @@ export function projectHudState(
     statusPillText: getStatusPillText(session.playbackPhase),
     reveal:
       view.matchOutcome !== null && revealModel !== null
-        ? { active: session.revealActive, model: revealModel }
+        ? { active: session.revealActive, model: revealModel, scrubber: revealScrubber }
         : null,
     mapPins: session.mapPins,
     settings,
