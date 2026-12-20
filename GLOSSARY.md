@@ -108,6 +108,10 @@ _Avoid_: Replay data, match log, debug view, truth view
 The post-match overlay a player can switch on in Inspect Battlefield, drawn only from the Revealed History: every enemy Unit's final position, both sides' Scoot tracks and impact points, the per-turn damage list, and the Closest Miss to each enemy Unit.
 _Avoid_: Cheat view, x-ray, replay, live intel
 
+**Reveal Step**:
+One stop on the Reveal's turn scrubber: the match start, or the Battlefield as it truly stood when one side's turn ended, with both sides' Units, the terrain as cratered up to then, and only that turn's Scoots, shots, damage and newly issued Battlefield Intel. Leaving the scrubber on Whole Match shows the Reveal of the entire match instead.
+_Avoid_: Replay frame, playback, rewind state
+
 **Closest Miss**:
 The player's nearest impact to an enemy Unit that landed outside its weapon's splash radius and so could not have damaged it, measured over the ground to where the Unit stood when the shot landed.
 _Avoid_: Near hit, best shot, miss distance

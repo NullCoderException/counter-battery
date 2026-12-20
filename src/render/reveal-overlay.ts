@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type {
   RevealClosestMiss,
   RevealOverlayModel,
+  RevealStep,
   RevealUnitMarker,
 } from '../contracts/client';
 import type { FactionSide, TerrainView, Vec2, Vec3 } from '../contracts/sim';
@@ -16,8 +17,11 @@ import { sampleRenderTerrainHeight } from './unit-mesh';
  * from `getRevealedHistory()` after the match is decided, so this overlay is empty for the whole
  * of live play (ADR-0001).
  *
- * Everything is built once per model and freed on `sync(null)` (New Match, Reveal switched off)
- * or `dispose()`; nothing is allocated per frame.
+ * A model that carries a Reveal Step (issue #85) also gets that turn's shot arcs and the intel
+ * issued during it, still in Reveal colours.
+ *
+ * Everything is built once per model and freed when the model changes (another Reveal Step,
+ * Reveal switched off, New Match) or on `dispose()`; nothing is allocated per frame.
  */
 export interface RevealOverlayHandle {
   readonly group: THREE.Group;
@@ -40,6 +44,7 @@ export const REVEAL_COLORS = {
 
 /** Above every live overlay tier (`OVERLAY_RENDER_ORDER` tops out at the aim arc). */
 const RENDER_ORDER = {
+  intel: 29,
   track: 30,
   impact: 31,
   marker: 32,
@@ -50,6 +55,7 @@ const RENDER_ORDER = {
 const GROUND_OFFSET_METERS = 0.5;
 const BEACON_HEIGHT_METERS = 16;
 const MISS_LINK_SAMPLES = 24;
+const ZONE_OUTLINE_SAMPLES = 48;
 
 const sideColor = (side: FactionSide): string =>
   side === 'ai' ? REVEAL_COLORS.enemy : REVEAL_COLORS.player;
@@ -187,11 +193,28 @@ export function createRevealOverlay(): RevealOverlayHandle {
     terrain: TerrainView,
     renderOrder: number,
   ): void => {
+    addThickLine3d(
+      name,
+      points.map((p) => ({ x: p.x, y: groundY(terrain, p.x, p.z), z: p.z })),
+      color,
+      widthPx,
+      renderOrder,
+    );
+  };
+
+  /** A line through world points as given, not draped on the ground. */
+  const addThickLine3d = (
+    name: string,
+    points: readonly Vec3[],
+    color: string,
+    widthPx: number,
+    renderOrder: number,
+  ): void => {
     if (points.length < 2) return;
     const coords = new Float32Array(points.length * 3);
     points.forEach((p, i) => {
       coords[i * 3] = p.x;
-      coords[i * 3 + 1] = groundY(terrain, p.x, p.z);
+      coords[i * 3 + 1] = p.y;
       coords[i * 3 + 2] = p.z;
     });
     const line = createThickLine({
@@ -345,6 +368,48 @@ export function createRevealOverlay(): RevealOverlayHandle {
     }
   };
 
+  /** Reveal Step extras (issue #85): that turn's shot arcs and the intel issued during it. */
+  const buildStepLayers = (step: RevealStep, terrain: TerrainView): void => {
+    step.shotArcs.forEach((arc, i) => {
+      addThickLine3d(`reveal-shot-arc-${arc.side}-${i}`, arc.points, sideColor(arc.side), 2, RENDER_ORDER.track);
+    });
+
+    // Issued Origin Zones: a bare outline in the observer's Reveal colour, unlike the filled
+    // rose-to-amber discs of live Origin Zones.
+    step.issuedOriginZones.forEach((zone, i) => {
+      const outline: Vec2[] = [];
+      for (let k = 0; k <= ZONE_OUTLINE_SAMPLES; k += 1) {
+        const angle = (k / ZONE_OUTLINE_SAMPLES) * Math.PI * 2;
+        outline.push({
+          x: zone.center.x + Math.cos(angle) * zone.radiusMeters,
+          z: zone.center.z + Math.sin(angle) * zone.radiusMeters,
+        });
+      }
+      addThickLine(
+        `reveal-issued-origin-zone-${zone.observerSide}-${i}`,
+        outline,
+        sideColor(zone.observerSide),
+        2,
+        terrain,
+        RENDER_ORDER.intel,
+      );
+    });
+
+    for (const side of ['player', 'ai'] as const) {
+      const contactGeo = new THREE.RingGeometry(3.4, 3.9, 6);
+      contactGeo.rotateX(-Math.PI / 2);
+      addGroundInstances(
+        `reveal-issued-impact-contacts-${side}`,
+        contactGeo,
+        sideColor(side),
+        0.85,
+        step.issuedImpactContacts.filter((c) => c.observerSide === side).map((c) => c.position),
+        terrain,
+        RENDER_ORDER.intel,
+      );
+    }
+  };
+
   return {
     group,
 
@@ -353,7 +418,10 @@ export function createRevealOverlay(): RevealOverlayHandle {
       clear();
       currentModel = model;
       group.visible = model !== null;
-      if (model) build(model, terrain);
+      if (model) {
+        build(model, terrain);
+        if (model.step) buildStepLayers(model.step, terrain);
+      }
     },
 
     getLabels(): readonly string[] {

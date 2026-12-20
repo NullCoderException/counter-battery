@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { buildRevealStepModel } from '../../src/app/reveal-steps';
 import { buildRevealOverlayModel } from '../../src/app/reveal-model';
 import {
   createRevealOverlay,
@@ -101,6 +102,62 @@ describe('Reveal overlay layers (#79)', () => {
     trackAll();
     expect(pending.size).toBeGreaterThan(10);
     overlay.dispose();
+    expect(pending.size).toBe(0);
+    expect(overlay.group.children).toHaveLength(0);
+  });
+
+  it('draws a Reveal Step\'s shot arcs and issued intel, and frees them when the step changes (#85)', () => {
+    const { history, model: whole, terrain } = finishedMatch();
+    const steps = history.turns.map((_, i) => buildRevealStepModel(history, whole, i + 1));
+    const withShots = steps.find((s) => s.step!.shotArcs.length > 0 && s.step!.side === 'player')!;
+    const withZone = steps.find((s) => s !== withShots && s.step!.issuedOriginZones.length > 0)!;
+    expect(withShots).toBeTruthy();
+    expect(withZone).toBeTruthy();
+
+    const overlay = createRevealOverlay();
+    const pending = new Set<object>();
+    const trackAll = (): void => {
+      const track = (target: THREE.EventDispatcher<{ dispose: object }>): void => {
+        if (pending.has(target)) return;
+        pending.add(target);
+        target.addEventListener('dispose', () => pending.delete(target));
+      };
+      overlay.group.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry && !(obj instanceof THREE.Sprite)) track(mesh.geometry);
+        const material = mesh.material as THREE.Material | undefined;
+        if (material) track(material);
+        if (obj instanceof THREE.InstancedMesh) track(obj);
+      });
+    };
+
+    overlay.sync(withShots, terrain);
+    withShots.step!.shotArcs.forEach((arc, i) => {
+      expect(overlay.group.getObjectByName(`reveal-shot-arc-${arc.side}-${i}`)).toBeTruthy();
+    });
+    const impacts = overlay.group.getObjectByName('reveal-impacts-player') as THREE.InstancedMesh;
+    expect(impacts.count).toBe(withShots.impacts.length);
+    // Only this turn's layers: nothing of the other side's.
+    expect(overlay.group.getObjectByName('reveal-impacts-ai')).toBeUndefined();
+    trackAll();
+    expect(pending.size).toBeGreaterThan(3);
+
+    // Another step: everything the previous one allocated is freed before the new one is built.
+    overlay.sync(withZone, terrain);
+    expect(pending.size).toBe(0);
+    const zone = withZone.step!.issuedOriginZones[0]!;
+    expect(overlay.group.getObjectByName(`reveal-issued-origin-zone-${zone.observerSide}-0`)).toBeTruthy();
+    for (const unit of withZone.enemyUnits) {
+      expect(overlay.getLabels()).toContain(formatRevealUnitLabel(unit));
+    }
+    trackAll();
+
+    // Back to the whole match, then New Match: nothing of any step is left.
+    overlay.sync(whole, terrain);
+    expect(pending.size).toBe(0);
+    expect(overlay.group.getObjectByName(`reveal-issued-origin-zone-${zone.observerSide}-0`)).toBeUndefined();
+    trackAll();
+    overlay.sync(null, terrain);
     expect(pending.size).toBe(0);
     expect(overlay.group.children).toHaveLength(0);
   });

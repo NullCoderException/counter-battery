@@ -5,6 +5,8 @@ import {
   type DioramaRenderer,
   type HudController,
   type HudHandlers,
+  type HudRevealScrubberState,
+  type HudState,
   type MountHudFn,
   type PlaybackCue,
   type RevealOverlayModel,
@@ -17,6 +19,7 @@ import {
   type MatchConfig,
   type MatchEngine,
   type ResolutionTimeline,
+  type RevealedMatchHistory,
 } from '../contracts/sim';
 import { createAudioEngine } from '../audio';
 import { createDioramaRenderer } from '../render';
@@ -34,6 +37,7 @@ import {
   createCoachingHints,
 } from './coaching-hints';
 import { resolveFixture } from './fixture-harness';
+import { buildRevealStepModel, projectRevealStepView, revealStepCount } from './reveal-steps';
 import { buildRevealOverlayModel } from './reveal-model';
 import {
   createInitialSessionState,
@@ -192,33 +196,81 @@ export function createAppCoordinator(
   };
 
   /**
-   * Post-match Reveal (issue #79). Built once per finished match, and only from
-   * `getRevealedHistory()`, which the engine keeps `null` while the match is live (ADR-0001).
+   * Post-match Reveal (issue #79) and its turn scrubber (issue #85). Built once per finished
+   * match, and only from `getRevealedHistory()`, which the engine keeps `null` while the match
+   * is live (ADR-0001).
    */
-  let cachedReveal: { readonly engine: MatchEngine; readonly model: RevealOverlayModel | null } | null =
-    null;
-  const getRevealModel = (): RevealOverlayModel | null => {
+  interface RevealCache {
+    readonly engine: MatchEngine;
+    readonly history: RevealedMatchHistory | null;
+    readonly whole: RevealOverlayModel | null;
+    /** Last Reveal Step shown: its model and the rewound view the renderer draws for it. */
+    step: { readonly index: number; readonly model: RevealOverlayModel; readonly view: FactionView } | null;
+  }
+  let cachedReveal: RevealCache | null = null;
+  const getRevealCache = (): RevealCache | null => {
     if (currentView.matchOutcome === null) return null;
     if (cachedReveal === null || cachedReveal.engine !== engine) {
       const history = engine.getRevealedHistory();
-      cachedReveal = { engine, model: history ? buildRevealOverlayModel(history) : null };
+      cachedReveal = {
+        engine,
+        history,
+        whole: history ? buildRevealOverlayModel(history) : null,
+        step: null,
+      };
     }
-    return cachedReveal.model;
+    return cachedReveal;
+  };
+  /** The selected Reveal Step, or `null` while the whole match is shown. */
+  const getRevealStep = (): RevealCache['step'] => {
+    const cache = getRevealCache();
+    if (!cache?.history || !cache.whole || session.revealStep === null) return null;
+    if (cache.step === null || cache.step.index !== session.revealStep) {
+      const model = buildRevealStepModel(cache.history, cache.whole, session.revealStep);
+      cache.step = {
+        index: session.revealStep,
+        model,
+        view: projectRevealStepView(currentView, cache.history, model),
+      };
+    }
+    return cache.step;
+  };
+  const getRevealModel = (): RevealOverlayModel | null =>
+    getRevealStep()?.model ?? getRevealCache()?.whole ?? null;
+  const getRevealScrubber = (): HudRevealScrubberState | null => {
+    const history = getRevealCache()?.history;
+    return history
+      ? { stepCount: revealStepCount(history), stepIndex: session.revealStep }
+      : null;
+  };
+  /** The renderer draws the rewound Battlefield only while a Reveal Step is actually on show. */
+  const getRenderView = (): FactionView => {
+    if (!session.revealActive || !session.inspectingBattlefield) return currentView;
+    return getRevealStep()?.view ?? currentView;
   };
 
   let hud!: HudController;
 
+  const projectHud = (preview: AimPreviewResult | null): HudState =>
+    projectHudState(
+      currentView,
+      session,
+      preview,
+      settingsStore.get(),
+      getRevealModel(),
+      getRevealScrubber(),
+    );
+
   const updateHudOnly = (): void => {
     if (disposed) return;
-    hud.update(projectHudState(currentView, session, computeCurrentAimPreview(), settingsStore.get(), getRevealModel()));
+    hud.update(projectHud(computeCurrentAimPreview()));
   };
 
   const syncAll = (): void => {
     if (disposed) return;
     const preview = computeCurrentAimPreview();
-    const revealModel = getRevealModel();
-    renderer.syncView(currentView, projectInteractionState(session, preview, revealModel));
-    hud.update(projectHudState(currentView, session, preview, settingsStore.get(), revealModel));
+    renderer.syncView(getRenderView(), projectInteractionState(session, preview, getRevealModel()));
+    hud.update(projectHud(preview));
   };
 
   const emitFriendlyDamageToasts = (timeline: ResolutionTimeline, view: FactionView): void => {
@@ -467,7 +519,7 @@ export function createAppCoordinator(
       return;
     }
 
-    const hudSnapshot = projectHudState(currentView, session, computeCurrentAimPreview(), settingsStore.get(), getRevealModel());
+    const hudSnapshot = projectHud(computeCurrentAimPreview());
     if (hudSnapshot.hasUnusedFireAction && !session.confirmingHoldFire) {
       session = { ...session, confirmingHoldFire: true };
       updateHudOnly();
@@ -708,6 +760,17 @@ export function createAppCoordinator(
     onToggleReveal: () => {
       if (disposed || currentView.matchOutcome === null || getRevealModel() === null) return;
       session = { ...session, revealActive: !session.revealActive };
+      syncAll();
+    },
+    onSetRevealStep: (stepIndex) => {
+      const scrubber = getRevealScrubber();
+      if (disposed || scrubber === null || !session.revealActive) return;
+      const next =
+        stepIndex === null || !Number.isFinite(stepIndex)
+          ? null
+          : Math.max(0, Math.min(scrubber.stepCount, Math.round(stepIndex)));
+      if (next === session.revealStep) return;
+      session = { ...session, revealStep: next };
       syncAll();
     },
     onChangeSettings: (patch) => {
