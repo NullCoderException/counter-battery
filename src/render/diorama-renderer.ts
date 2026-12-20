@@ -46,10 +46,15 @@ import {
   createRimLight,
   createWarTableBackdropTexture,
   excludeFromToneMapping,
-  BACKDROP_BASE_COLOR,
   LOOK_TONE_MAPPING,
   LOOK_TONE_MAPPING_EXPOSURE,
 } from './look';
+import {
+  applyLightingMood,
+  lightingMoodForSeed,
+  type LightingMood,
+  type MoodLights,
+} from './lighting-mood';
 import { createRevealOverlay, type RevealOverlayHandle } from './reveal-overlay';
 import { createProjectileVisual, type ProjectileVisualHandle } from './projectile-mesh';
 import { createShotCameraController, type ShotCameraController } from './shot-camera';
@@ -99,6 +104,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
   const smokingUnitIds = new Set<string>();
   let clientSettings: ClientSettings = DEFAULT_CLIENT_SETTINGS;
   let backdropTexture: THREE.Texture | null = null;
+  let moodLights: MoodLights | null = null;
+  let activeMood: LightingMood | null = null;
   let timelinePlayer: TimelinePlayer | null = null;
   const unitMeshes = new Map<string, UnitMeshHandle>();
   const wreckMeshes = new Map<string, WreckMeshHandle>();
@@ -134,6 +141,22 @@ export function buildDioramaRenderer(): DioramaRenderer {
     ]) {
       if (overlay) excludeFromToneMapping(overlay.group);
     }
+  };
+
+  /**
+   * Lighting Mood (#86): a pure function of the match seed, so it only changes when a New Match
+   * brings a new seed. Lights are retuned in place and the old backdrop texture is disposed.
+   */
+  const applyMoodForSeed = (seed: number): void => {
+    const mood = lightingMoodForSeed(seed);
+    if (mood === activeMood || !scene || !webglRenderer || !moodLights) return;
+    activeMood = mood;
+    applyLightingMood(moodLights, mood);
+    backdropTexture?.dispose();
+    backdropTexture = createWarTableBackdropTexture(mood);
+    scene.background = backdropTexture;
+    webglRenderer.setClearColor(mood.backdropBase);
+    hostContainer?.setAttribute('data-lighting-mood', mood.id);
   };
 
   /** Reduced motion keeps today's behaviour: the turret snaps to the drafted aim. */
@@ -301,8 +324,6 @@ export function buildDioramaRenderer(): DioramaRenderer {
       hostContainer = container;
       scene = new THREE.Scene();
       scene.name = 'counter-battery-diorama';
-      backdropTexture = createWarTableBackdropTexture();
-      scene.background = backdropTexture;
 
       const width = Math.max(1, container.clientWidth || window.innerWidth || 1280);
       const height = Math.max(1, container.clientHeight || window.innerHeight || 720);
@@ -310,7 +331,6 @@ export function buildDioramaRenderer(): DioramaRenderer {
       webglRenderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
       webglRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       webglRenderer.setSize(width, height, false);
-      webglRenderer.setClearColor(BACKDROP_BASE_COLOR);
       webglRenderer.toneMapping = LOOK_TONE_MAPPING;
       webglRenderer.toneMappingExposure = LOOK_TONE_MAPPING_EXPOSURE;
       webglRenderer.shadowMap.enabled = true;
@@ -321,11 +341,10 @@ export function buildDioramaRenderer(): DioramaRenderer {
       container.appendChild(webglRenderer.domElement);
 
       // Lighting suited for flat-shaded tabletop diorama readability
-      const hemiLight = new THREE.HemisphereLight('#d8e6f5', '#2a332b', 0.85);
+      const hemiLight = new THREE.HemisphereLight();
       scene.add(hemiLight);
 
-      const sunLight = new THREE.DirectionalLight('#fff6e5', 1.45);
-      sunLight.position.set(110, 175, -80);
+      const sunLight = new THREE.DirectionalLight();
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.set(2048, 2048);
       sunLight.shadow.camera.near = 20;
@@ -337,7 +356,12 @@ export function buildDioramaRenderer(): DioramaRenderer {
       sunLight.shadow.camera.bottom = -shadowExtent;
       sunLight.shadow.bias = -0.0005;
       scene.add(sunLight);
-      scene.add(createRimLight(sunLight.position));
+      const rimLight = createRimLight(sunLight.position);
+      scene.add(rimLight);
+      // Colours, intensities and the sun direction come from the match's Lighting Mood (#86).
+      moodLights = { hemi: hemiLight, sun: sunLight, rim: rimLight };
+      activeMood = null;
+      applyMoodForSeed(initialView.seed);
 
       terrainMesh = createTerrainMesh(initialView.terrain);
       scene.add(terrainMesh.group);
@@ -733,6 +757,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       latestInteraction = interactionState;
       if (viewChanged) {
         liveStateDirty = false;
+        applyMoodForSeed(view.seed);
         cloneTerrainSnapshot(view.terrain);
         // Re-uploads the terrain grid only if its heights actually differ (crater, new match).
         terrainMesh?.syncFromTerrainView(view.terrain);
@@ -925,6 +950,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
       smokingUnitIds.clear();
       backdropTexture?.dispose();
       backdropTexture = null;
+      moodLights = null;
+      activeMood = null;
+      hostContainer?.removeAttribute('data-lighting-mood');
       latestView = null;
       latestInteraction = null;
 
