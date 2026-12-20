@@ -84,6 +84,10 @@ _Avoid_: Hole, pit, blast mark, terrain dent
 Area-of-effect blast damage radiating outward from an impact point with radial distance falloff, distinct from a direct hull hit.
 _Avoid_: AoE, blast radius, shrapnel
 
+**Lighting Mood**:
+The cosmetic light and backdrop preset of a match—Clear day, Overcast morning or Golden dusk—fixed by the match seed, which changes the sun, shadows and backdrop but never the simulation, Battlefield Intel colours or match outcome.
+_Avoid_: Weather, time of day, theme, biome
+
 **Radar Signature**:
 The weapon-specific detectability emitted when a Unit fires—low for a Howitzer and high for an MLRS—which sets the base radius of the resulting Origin Zone.
 _Avoid_: Noise, loudness, heat, detection level

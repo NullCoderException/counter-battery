@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { placeRimLight } from './lighting-mood';
 
 /**
  * Look pass (issue #62): tone mapping, war-table backdrop, rim light, and the rule that keeps
@@ -14,18 +15,26 @@ import * as THREE from 'three';
 export const LOOK_TONE_MAPPING: THREE.ToneMapping = THREE.ACESFilmicToneMapping;
 export const LOOK_TONE_MAPPING_EXPOSURE = 1.0;
 
-/** Flat colour the scene had before the gradient; still used as the clear colour. */
-export const BACKDROP_BASE_COLOR = '#131b26';
 const BACKDROP_CENTER_SRGB: readonly [number, number, number] = [0x22, 0x2e, 0x3d];
 const BACKDROP_EDGE_SRGB: readonly [number, number, number] = [0x0a, 0x0f, 0x16];
 const BACKDROP_SIZE = 256;
+
+/** sRGB 8-bit centre and edge of the gradient; a Lighting Mood (#86) supplies its own pair. */
+export interface BackdropPalette {
+  readonly backdropCenter: readonly [number, number, number];
+  readonly backdropEdge: readonly [number, number, number];
+}
 
 /**
  * Subtle radial "war-table" gradient: a slightly lit centre falling off to a dark vignette.
  * Built procedurally (no DOM canvas) and dithered by one 8-bit step so the dark ramp does not
  * band. As an sRGB `scene.background` texture it is drawn screen-aligned and is not tone mapped.
  */
-export function createWarTableBackdropTexture(): THREE.DataTexture {
+export function createWarTableBackdropTexture(
+  palette: BackdropPalette = { backdropCenter: BACKDROP_CENTER_SRGB, backdropEdge: BACKDROP_EDGE_SRGB },
+): THREE.DataTexture {
+  const center = palette.backdropCenter;
+  const edge = palette.backdropEdge;
   const data = new Uint8Array(BACKDROP_SIZE * BACKDROP_SIZE * 4);
   const half = (BACKDROP_SIZE - 1) / 2;
   let seed = 0x9e3779b9;
@@ -46,7 +55,7 @@ export function createWarTableBackdropTexture(): THREE.DataTexture {
       const i = (y * BACKDROP_SIZE + x) * 4;
       const n = dither();
       for (let c = 0; c < 3; c += 1) {
-        const v = BACKDROP_CENTER_SRGB[c]! + (BACKDROP_EDGE_SRGB[c]! - BACKDROP_CENTER_SRGB[c]!) * t;
+        const v = center[c]! + (edge[c]! - center[c]!) * t;
         data[i + c] = Math.max(0, Math.min(255, Math.round(v + n)));
       }
       data[i + 3] = 255;
@@ -68,8 +77,7 @@ export function createWarTableBackdropTexture(): THREE.DataTexture {
 export function createRimLight(sunPosition: THREE.Vector3): THREE.DirectionalLight {
   const rim = new THREE.DirectionalLight('#a9c4ff', 0.42);
   rim.name = 'rim-light';
-  // Opposite the sun in azimuth and much lower, so it grazes ridges from behind.
-  rim.position.set(-sunPosition.x, sunPosition.y * 0.32, -sunPosition.z);
+  placeRimLight(rim, sunPosition);
   rim.castShadow = false;
   return rim;
 }
