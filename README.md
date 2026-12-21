@@ -1,5 +1,6 @@
 # Counter-Battery
 
+[![Play Live](https://img.shields.io/badge/Play-GitHub%20Pages-e76f51?logo=githubpages&logoColor=white)](https://nullcoderexception.github.io/counter-battery/)
 [![CI](https://github.com/NullCoderException/counter-battery/actions/workflows/ci.yml/badge.svg)](https://github.com/NullCoderException/counter-battery/actions/workflows/ci.yml)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
 ![Three.js](https://img.shields.io/badge/Three.js-3D%20Diorama-000000?logo=threedotjs&logoColor=white)
@@ -9,6 +10,8 @@
 
 Counter-Battery is a browser-based 3D turn-based modern artillery duel built with **Three.js**, **strict TypeScript**, and **zero-asset procedural Web Audio**. Every match plays out on a deformable tabletop diorama under **symmetric Fog of War**: you never see living enemy Units, and neither does the AI.
 
+**[Play in your browser →](https://nullcoderexception.github.io/counter-battery/)** *(live build from `main`)*
+
 ![Counter-Battery 3D diorama showing an MLRS trajectory arcing over a central ridge toward enemy radar Origin Zones](./docs/images/battlefield-counter-battery.png)
 
 *An MLRS sighting over the central ridge onto a tightened enemy `MLRS · L3` Origin Zone and `HEAVY` Impact Contact while wind pushes across the valley.*
@@ -17,7 +20,7 @@ Counter-Battery is a browser-based 3D turn-based modern artillery duel built wit
 
 ## Quick Start
 
-Requires Node.js (CI runs Node 26) and a WebGL-capable browser.
+Play immediately at **[nullcoderexception.github.io/counter-battery](https://nullcoderexception.github.io/counter-battery/)**, or run locally (requires Node.js — CI runs Node 26 — and a WebGL-capable browser):
 
 ```sh
 git clone https://github.com/NullCoderException/counter-battery.git
@@ -183,6 +186,10 @@ See the option reference at the top of [scripts/balance/main.ts](./scripts/balan
 `npm run test:e2e` builds the app, serves it with `vite preview` on port `5174`, and drives headless Chromium with SwiftShader WebGL: it starts a seeded match from the Match-Start modal, fires a Howitzer shot, resolves an AI turn, mounts every `?fixture=` route, and exercises the `?fixture=audio` soundboard, failing on any `pageerror`, `console.error`, or HTTP `4xx`/`5xx`. Install Chromium once with `npx playwright install --with-deps chromium`, or point `PW_CHROMIUM_PATH` at an existing Chrome/Chromium binary.
 
 GitHub Actions CI ([.github/workflows/ci.yml](./.github/workflows/ci.yml)) runs `typecheck`, `test`, and `build` on every PR and push to `main`, followed by the Playwright `e2e` job; CI must be green before merge.
+
+### Deployment
+
+Every push to `main` that passes CI is published to GitHub Pages by the `deploy` job in the same workflow, using the build the smoke test ran against. This needs **Settings → Pages → Source** set to **GitHub Actions** (a one-time step). The Vite `base` is relative (`./`), so the build works under the `/counter-battery/` path as well as at a domain root.
 
 ---
 
