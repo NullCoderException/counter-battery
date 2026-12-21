@@ -103,9 +103,9 @@ describe('Look pass (issue #62, pure geometry, zero WebGL)', () => {
 
   it('darkens a crater bowl when the crater is carved', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
-    const view = engine.getFactionView('player');
+    const view = engine.getFactionView('north');
     const terrain = createTerrainMesh(view.terrain);
-    const res = engine.dispatch({
+    const res = engine.dispatch('north', {
       type: 'fire',
       unitId: view.friendlyUnits[0]!.id,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },

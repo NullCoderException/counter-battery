@@ -26,7 +26,8 @@ export type SeamViolationRule =
   | 'app-dag'
   | 'audio-no-three'
   | 'audio-dag'
-  | 'sim-public-entrypoint-only';
+  | 'sim-public-entrypoint-only'
+  | 'ai-commander-isolation';
 
 export interface SeamViolation {
   readonly file: string;
@@ -86,6 +87,12 @@ const FORBIDDEN_DOM_SYMBOLS = new Set<string>([
 ]);
 
 const FORBIDDEN_DOM_PACKAGES = new Set<string>(['jsdom', 'happy-dom']);
+
+const FORBIDDEN_AI_COMMANDER_TARGETS = new Set<string>([
+  'src/sim/engine',
+  'src/sim/snapshot',
+  'src/sim/history',
+]);
 
 function toPosixPath(filePath: string): string {
   return filePath.split(path.sep).join('/');
@@ -423,6 +430,18 @@ export function analyzeSourceFile(file: VirtualSourceFile): SeamViolation[] {
             rule: 'sim-no-dom',
             specifierOrSymbol: specifier,
             message: `${posixPath}:${line} imports '${specifier}'; src/sim/ must have zero DOM dependencies (ADR-0003).`,
+          });
+        } else if (
+          posixPath === 'src/sim/ai-commander.ts' &&
+          resolved &&
+          FORBIDDEN_AI_COMMANDER_TARGETS.has(resolved)
+        ) {
+          violations.push({
+            file: posixPath,
+            line,
+            rule: 'ai-commander-isolation',
+            specifierOrSymbol: specifier,
+            message: `${posixPath}:${line} imports '${specifier}'; Fair AI commander must never import engine.ts, snapshot.ts, or history.ts (ADR-0001, ADR-0005).`,
           });
         } else if (
           !resolved ||

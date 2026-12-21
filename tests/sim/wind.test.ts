@@ -21,8 +21,8 @@ describe('Wind simulation and unit wind sensitivity (public src/sim seam)', () =
   it('initializes Turn 1 wind deterministically via sfc32 in [0.4, 1.8] m/s² at a random compass heading', () => {
     const matchA = createMatch({ seed: 42, flatTerrain: true });
     const matchB = createMatch({ seed: 42, flatTerrain: true });
-    const viewA = matchA.getFactionView('player');
-    const viewB = matchB.getFactionView('player');
+    const viewA = matchA.getFactionView('north');
+    const viewB = matchB.getFactionView('north');
 
     expect(viewA.wind).toEqual(viewB.wind);
     expect(viewA.previousWind).toBeNull();
@@ -40,7 +40,7 @@ describe('Wind simulation and unit wind sensitivity (public src/sim seam)', () =
     const headings = new Set<number>();
     const speeds = new Set<number>();
     for (let seed = 1; seed <= 40; seed += 1) {
-      const w = createMatch({ seed, flatTerrain: true }).getFactionView('player').wind;
+      const w = createMatch({ seed, flatTerrain: true }).getFactionView('north').wind;
       expect(w.speed).toBeGreaterThanOrEqual(WIND_CONFIG.turn1MinSpeedMetersPerSecSq);
       expect(w.speed).toBeLessThanOrEqual(WIND_CONFIG.turn1MaxSpeedMetersPerSecSq);
       expect(w.headingDeg).toBeGreaterThanOrEqual(0);
@@ -52,60 +52,63 @@ describe('Wind simulation and unit wind sensitivity (public src/sim seam)', () =
     expect(speeds.size).toBeGreaterThanOrEqual(8);
   });
 
-  it('shifts wind every turn (both Player->AI and AI->Player) within ±0.35 m/s² and ±25°, clamped to [0.0, 2.5] m/s²', () => {
+  it('shifts wind every turn (both North->South and South->North) within ±0.35 m/s² and ±25°, clamped to [0.0, 2.5] m/s²', () => {
     const engine = createMatch({ seed: 'wind-shift-soak', flatTerrain: true });
-    let prevWind = engine.getFactionView('player').wind;
+    let prevWind = engine.getFactionView('north').wind;
     let sawSpeedChange = false;
     let sawHeadingChange = false;
 
     for (let turn = 1; turn <= 30; turn += 1) {
-      const endRes = engine.dispatch({ type: 'end_turn' });
+      const endRes = engine.dispatch('north', { type: 'end_turn' });
       expect(endRes.ok).toBe(true);
       if (!endRes.ok) break;
 
-      const aiTurnWind = endRes.view.wind;
+      const southTurnWind = endRes.view.wind;
       expect(endRes.view.previousWind).toEqual(prevWind);
       const endTurnEvt = endRes.timeline.events.find(
         (e): e is TurnEndedEvent => e.type === 'turn_ended',
       );
-      expect(endTurnEvt?.nextWind).toEqual(aiTurnWind);
+      expect(endTurnEvt?.nextWind).toEqual(southTurnWind);
 
-      expect(aiTurnWind.speed).toBeGreaterThanOrEqual(WIND_CONFIG.minSpeedMetersPerSecSq);
-      expect(aiTurnWind.speed).toBeLessThanOrEqual(WIND_CONFIG.maxSpeedMetersPerSecSq);
-      expect(Math.abs(aiTurnWind.speed - prevWind.speed)).toBeLessThanOrEqual(
+      expect(southTurnWind.speed).toBeGreaterThanOrEqual(WIND_CONFIG.minSpeedMetersPerSecSq);
+      expect(southTurnWind.speed).toBeLessThanOrEqual(WIND_CONFIG.maxSpeedMetersPerSecSq);
+      expect(Math.abs(southTurnWind.speed - prevWind.speed)).toBeLessThanOrEqual(
         WIND_CONFIG.maxTurnSpeedDeltaMetersPerSecSq + 1e-9,
       );
-      expect(Math.abs(shortestHeadingDeltaDeg(prevWind.headingDeg, aiTurnWind.headingDeg))).toBeLessThanOrEqual(
+      expect(Math.abs(shortestHeadingDeltaDeg(prevWind.headingDeg, southTurnWind.headingDeg))).toBeLessThanOrEqual(
         WIND_CONFIG.maxTurnHeadingDeltaDeg + 1e-9,
       );
 
-      if (Math.abs(aiTurnWind.speed - prevWind.speed) > 1e-4) sawSpeedChange = true;
-      if (Math.abs(shortestHeadingDeltaDeg(prevWind.headingDeg, aiTurnWind.headingDeg)) > 1e-3) {
+      if (Math.abs(southTurnWind.speed - prevWind.speed) > 1e-4) sawSpeedChange = true;
+      if (Math.abs(shortestHeadingDeltaDeg(prevWind.headingDeg, southTurnWind.headingDeg)) > 1e-3) {
         sawHeadingChange = true;
       }
 
-      const aiRes = engine.stepAiTurn();
-      const nextPlayerWind = aiRes.view.wind;
-      expect(aiRes.view.previousWind).toEqual(aiTurnWind);
-      const aiEndEvt = aiRes.timeline.events.find(
-        (e): e is TurnEndedEvent => e.type === 'turn_ended',
-      );
-      expect(aiEndEvt?.nextWind).toEqual(nextPlayerWind);
+      const southEnd = engine.dispatch('south', { type: 'end_turn' });
+      expect(southEnd.ok).toBe(true);
+      if (!southEnd.ok) break;
+      const nextNorthView = engine.getFactionView('north');
+      const nextNorthWind = nextNorthView.wind;
+      expect(nextNorthView.previousWind).toEqual(southTurnWind);
+      const southEndEvt = engine
+        .getIncomingTimeline('north')!
+        .events.find((e): e is TurnEndedEvent => e.type === 'turn_ended');
+      expect(southEndEvt?.nextWind).toEqual(nextNorthWind);
 
-      expect(nextPlayerWind.speed).toBeGreaterThanOrEqual(WIND_CONFIG.minSpeedMetersPerSecSq);
-      expect(nextPlayerWind.speed).toBeLessThanOrEqual(WIND_CONFIG.maxSpeedMetersPerSecSq);
-      expect(Math.abs(nextPlayerWind.speed - aiTurnWind.speed)).toBeLessThanOrEqual(
+      expect(nextNorthWind.speed).toBeGreaterThanOrEqual(WIND_CONFIG.minSpeedMetersPerSecSq);
+      expect(nextNorthWind.speed).toBeLessThanOrEqual(WIND_CONFIG.maxSpeedMetersPerSecSq);
+      expect(Math.abs(nextNorthWind.speed - southTurnWind.speed)).toBeLessThanOrEqual(
         WIND_CONFIG.maxTurnSpeedDeltaMetersPerSecSq + 1e-9,
       );
       expect(
-        Math.abs(shortestHeadingDeltaDeg(aiTurnWind.headingDeg, nextPlayerWind.headingDeg)),
+        Math.abs(shortestHeadingDeltaDeg(southTurnWind.headingDeg, nextNorthWind.headingDeg)),
       ).toBeLessThanOrEqual(WIND_CONFIG.maxTurnHeadingDeltaDeg + 1e-9);
 
-      const rad = (nextPlayerWind.headingDeg * Math.PI) / 180;
-      expect(nextPlayerWind.x).toBeCloseTo(Math.sin(rad) * nextPlayerWind.speed, 6);
-      expect(nextPlayerWind.z).toBeCloseTo(-Math.cos(rad) * nextPlayerWind.speed, 6);
+      const rad = (nextNorthWind.headingDeg * Math.PI) / 180;
+      expect(nextNorthWind.x).toBeCloseTo(Math.sin(rad) * nextNorthWind.speed, 6);
+      expect(nextNorthWind.z).toBeCloseTo(-Math.cos(rad) * nextNorthWind.speed, 6);
 
-      prevWind = nextPlayerWind;
+      prevWind = nextNorthWind;
     }
 
     expect(sawSpeedChange).toBe(true);
@@ -134,8 +137,8 @@ describe('Wind simulation and unit wind sensitivity (public src/sim seam)', () =
         previousWind: null,
         units: [
           {
-            id: 'player-mlrs',
-            side: 'player',
+            id: 'north-mlrs',
+            side: 'north',
             unitClass: 'mlrs',
             x: 0,
             z: -80,
@@ -171,17 +174,17 @@ describe('Wind simulation and unit wind sensitivity (public src/sim seam)', () =
     const howAim = { azimuthDeg: 180, elevationDeg: 45, powerPct: howPower };
     const mlrsAim = { azimuthDeg: 180, elevationDeg: 45, powerPct: mlrsPower };
 
-    const howUnit = howEngine.getFactionView('player').friendlyUnits[0]!;
-    const mlrsUnit = mlrsEngine.getFactionView('player').friendlyUnits[0]!;
-    const howPreview = previewAim(howEngine.getFactionView('player'), howUnit.id, howAim);
-    const mlrsPreview = previewAim(mlrsEngine.getFactionView('player'), mlrsUnit.id, mlrsAim);
+    const howUnit = howEngine.getFactionView('north').friendlyUnits[0]!;
+    const mlrsUnit = mlrsEngine.getFactionView('north').friendlyUnits[0]!;
+    const howPreview = previewAim(howEngine.getFactionView('north'), howUnit.id, howAim);
+    const mlrsPreview = previewAim(mlrsEngine.getFactionView('north'), mlrsUnit.id, mlrsAim);
 
     // Previews must remain wind-uncorrected (landing x equals shooter x for 180° South shot)
     expect(howPreview.landingPoint?.x).toBeCloseTo(howUnit.position.x, 4);
     expect(mlrsPreview.landingPoint?.x).toBeCloseTo(mlrsUnit.position.x, 4);
 
-    const howFire = howEngine.dispatch({ type: 'fire', unitId: 'player-howitzer', aim: howAim });
-    const mlrsFire = mlrsEngine.dispatch({ type: 'fire', unitId: 'player-mlrs', aim: mlrsAim });
+    const howFire = howEngine.dispatch('north', { type: 'fire', unitId: 'north-howitzer', aim: howAim });
+    const mlrsFire = mlrsEngine.dispatch('north', { type: 'fire', unitId: 'north-mlrs', aim: mlrsAim });
     expect(howFire.ok).toBe(true);
     expect(mlrsFire.ok).toBe(true);
     if (!howFire.ok || !mlrsFire.ok) return;

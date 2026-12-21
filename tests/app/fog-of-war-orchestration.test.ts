@@ -123,9 +123,9 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
     const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
     const endTurnBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="end-turn"]')!;
 
-    // Splash hit 6 m from hidden ai-howitzer at (26, 80) -> Heavy Splash Impact Contact (no exact enemy damage in HUD!)
+    // Splash hit 6 m from hidden south-howitzer at (26, 80) -> Heavy Splash Impact Contact (no exact enemy damage in HUD!)
     const view1 = stub.syncCalls[stub.syncCalls.length - 1]!.view;
-    const shooter = view1.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+    const shooter = view1.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
     const splashAim = solveWindCompensatedFlatAimAt45(
       'howitzer',
       shooter.position.x,
@@ -163,7 +163,7 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
     await flushMicrotasks();
 
     // Enemy Battery strip shows Hidden + clickable Impact Contact chip
-    const enemyHowSlot = root.querySelector<HTMLButtonElement>('[data-enemy-unit="ai-howitzer"]')!;
+    const enemyHowSlot = root.querySelector<HTMLButtonElement>('[data-enemy-unit="south-howitzer"]')!;
     expect(enemyHowSlot.dataset.enemyVisibility).toBe('hidden');
     const contactChip = root.querySelector<HTMLButtonElement>(`[data-intel-focus="${plotted!.intel.id}"]`)!;
     expect(contactChip).not.toBeNull();
@@ -173,7 +173,7 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
     contactChip.click();
     expect(stub.focusCalls).toContainEqual({ kind: 'intel', intelId: plotted!.intel.id });
 
-    // End turn and step to Turn 2, then deal lethal damage to ai-howitzer -> Destroyed slot + contact cleared!
+    // End turn and step to Turn 2, then deal lethal damage to south-howitzer -> Destroyed slot + contact cleared!
     endTurnBtn.click();
     await flushMicrotasks();
     while (stub.pendingTimelines.length > 0) {
@@ -181,11 +181,11 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
       await flushMicrotasks();
     }
 
-    // Direct hit on ai-howitzer at its live (post-Scoot) position finishes off remaining HP
+    // Direct hit on south-howitzer at its live (post-Scoot) position finishes off remaining HP
     const fireDirectAtAiHowitzer = async () => {
       const v = stub.syncCalls[stub.syncCalls.length - 1]!.view;
-      const u = v.friendlyUnits.find((item) => item.id === 'player-howitzer')!;
-      const aiHow = engine.getFactionView('ai').friendlyUnits.find((item) => item.id === 'ai-howitzer')!;
+      const u = v.friendlyUnits.find((item) => item.id === 'north-howitzer')!;
+      const aiHow = engine.getFactionView('south').friendlyUnits.find((item) => item.id === 'south-howitzer')!;
       const solved = solveWindCompensatedFlatAimAt45(
         'howitzer',
         u.position.x,
@@ -210,7 +210,7 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
     };
 
     await fireDirectAtAiHowitzer();
-    if (root.querySelector<HTMLButtonElement>('[data-enemy-unit="ai-howitzer"]')?.dataset.enemyVisibility !== 'destroyed') {
+    if (root.querySelector<HTMLButtonElement>('[data-enemy-unit="south-howitzer"]')?.dataset.enemyVisibility !== 'destroyed') {
       endTurnBtn.click();
       await flushMicrotasks();
       while (stub.pendingTimelines.length > 0) {
@@ -220,11 +220,11 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
       await fireDirectAtAiHowitzer();
     }
 
-    const destroyedSlot = root.querySelector<HTMLButtonElement>('[data-enemy-unit="ai-howitzer"]')!;
+    const destroyedSlot = root.querySelector<HTMLButtonElement>('[data-enemy-unit="south-howitzer"]')!;
     expect(destroyedSlot.dataset.enemyVisibility).toBe('destroyed');
     expect(root.querySelector(`[data-intel-focus="${plotted!.intel.id}"]`)).toBeNull();
     destroyedSlot.click();
-    expect(stub.focusCalls).toContainEqual({ kind: 'intel', intelId: 'ai-howitzer' });
+    expect(stub.focusCalls).toContainEqual({ kind: 'intel', intelId: 'south-howitzer' });
   });
 
   it('transitions Enemy Turn -> Incoming Fire! status pill via onCue on masked incoming fire and surfaces exact numeric HP deltas for friendly damage taken', async () => {
@@ -266,9 +266,9 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
     await flushMicrotasks();
 
     // Exact numeric HP delta toast appears for friendly damage taken (when player unit is hit)
-    // Verify via self-damage friendly fire shot right in front of player-howitzer on Turn 2!
+    // Verify via self-damage friendly fire shot right in front of north-howitzer on Turn 2!
     const view2 = stub.syncCalls[stub.syncCalls.length - 1]!.view;
-    const how = view2.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+    const how = view2.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
     const preHp = how.hp;
     // Shoot nearly straight up (80° elevation, 0% power -> lands ~6 m away -> friendly Splash!)
     setInputValue(root, 'azimuth', 180);
@@ -281,12 +281,12 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
     await flushMicrotasks();
 
     const postView = stub.syncCalls[stub.syncCalls.length - 1]!.view;
-    const postHp = postView.friendlyUnits.find((u) => u.id === 'player-howitzer')!.hp;
+    const postHp = postView.friendlyUnits.find((u) => u.id === 'north-howitzer')!.hp;
     const dmg = preHp - postHp;
     expect(dmg).toBeGreaterThan(0);
     // Exact numeric HP delta appears both in toast AND friendly battery card
     expect(root.querySelector('[data-hud-toasts="true"]')?.textContent).toContain(`-${dmg} HP`);
-    expect(root.querySelector('[data-unit-hp="player-howitzer"]')?.textContent).toBe(`${postHp} / 100 HP`);
+    expect(root.querySelector('[data-unit-hp="north-howitzer"]')?.textContent).toBe(`${postHp} / 100 HP`);
   });
 
   it('loads the ?fixture=fog-of-war-contacts real-browser verification route with coalesced MLRS Impact Contacts and Hidden enemy slots', () => {
@@ -338,7 +338,7 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
     assertCleanHudDom('initial mount');
 
     // Fire player MLRS salvo
-    root.querySelector<HTMLButtonElement>('[data-unit-card="player-mlrs"]')!.click();
+    root.querySelector<HTMLButtonElement>('[data-unit-card="north-mlrs"]')!.click();
     fireBtn.click();
     await flushMicrotasks();
     const salvoCall = stub.pendingTimelines.shift()!;

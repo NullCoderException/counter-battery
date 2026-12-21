@@ -34,10 +34,10 @@ export interface BatterySpawns {
 export interface GeneratedBattlefield {
   readonly archetype: BattlefieldArchetype;
   readonly heights: Float32Array;
-  readonly playerSpawns: BatterySpawns;
-  readonly aiSpawns: BatterySpawns;
-  readonly playerDeploymentZone: DeploymentZoneIntel;
-  readonly aiDeploymentZone: DeploymentZoneIntel;
+  readonly northSpawns: BatterySpawns;
+  readonly southSpawns: BatterySpawns;
+  readonly northDeploymentZone: DeploymentZoneIntel;
+  readonly southDeploymentZone: DeploymentZoneIntel;
   readonly usedGoldenFallback: boolean;
 }
 
@@ -541,7 +541,7 @@ function tryPlaceOnHeightmap(
     return null;
   }
 
-  // -Z (Player) candidates in [-108, -42], +Z (AI) candidates in [42, +108]
+  // -Z (North) candidates in [-108, -42], +Z (South) candidates in [42, +108]
   const padCache = new Map<number, boolean>();
 
   const scootCache = new Map<string, ScootRoomResult>();
@@ -560,23 +560,23 @@ function tryPlaceOnHeightmap(
   const dzRadius = COUNTER_BATTERY_CONFIG.deploymentZoneRadiusMeters;
 
   for (let attempt = 0; attempt < SPAWN_FAIRNESS_CONFIG.maxSpawnAttemptsPerHeightmap; attempt += 1) {
-    const playerPair = pickRandomPair(prng, heights, slopes, SPAWN_MIN, -42, padCache);
-    if (!playerPair) continue;
-    const aiPair = pickRandomPair(prng, heights, slopes, 42, SPAWN_MAX, padCache);
-    if (!aiPair) continue;
+    const northPair = pickRandomPair(prng, heights, slopes, SPAWN_MIN, -42, padCache);
+    if (!northPair) continue;
+    const southPair = pickRandomPair(prng, heights, slopes, 42, SPAWN_MAX, padCache);
+    if (!southPair) continue;
 
     // Elevation parity <= 8 m
-    const playerMeanY = 0.5 * (playerPair[0].y + playerPair[1].y);
-    const aiMeanY = 0.5 * (aiPair[0].y + aiPair[1].y);
-    if (Math.abs(playerMeanY - aiMeanY) > maxElevDiff) continue;
+    const northMeanY = 0.5 * (northPair[0].y + northPair[1].y);
+    const southMeanY = 0.5 * (southPair[0].y + southPair[1].y);
+    if (Math.abs(northMeanY - southMeanY) > maxElevDiff) continue;
 
     // Opposing separation >= 140 m across all 4 pairs
     let sepOk = true;
     for (let i = 0; i < 2 && sepOk; i += 1) {
       for (let j = 0; j < 2; j += 1) {
         const d = Math.hypot(
-          playerPair[i]!.x - aiPair[j]!.x,
-          playerPair[i]!.z - aiPair[j]!.z,
+          northPair[i]!.x - southPair[j]!.x,
+          northPair[i]!.z - southPair[j]!.z,
         );
         if (d < minOppSep) {
           sepOk = false;
@@ -587,17 +587,17 @@ function tryPlaceOnHeightmap(
     if (!sepOk) continue;
 
     // Assign MLRS to forward-capable slot with <= 200 m reach
-    const pRoles = assignBatteryRoles(playerPair, aiPair, 1);
-    if (!pRoles) continue;
-    const aRoles = assignBatteryRoles(aiPair, playerPair, -1);
-    if (!aRoles) continue;
+    const nRoles = assignBatteryRoles(northPair, southPair, 1);
+    if (!nRoles) continue;
+    const sRoles = assignBatteryRoles(southPair, northPair, -1);
+    if (!sRoles) continue;
 
     // BFS Scoot room + >= 2 lock-reset escape points separated by >= 60°
     const scootChecks: readonly [CandidatePoint, UnitClass][] = [
-      [pRoles.howitzer, 'howitzer'],
-      [pRoles.mlrs, 'mlrs'],
-      [aRoles.howitzer, 'howitzer'],
-      [aRoles.mlrs, 'mlrs'],
+      [nRoles.howitzer, 'howitzer'],
+      [nRoles.mlrs, 'mlrs'],
+      [sRoles.howitzer, 'howitzer'],
+      [sRoles.mlrs, 'mlrs'],
     ];
     let scootOk = true;
     for (const [pt, cls] of scootChecks) {
@@ -612,88 +612,88 @@ function tryPlaceOnHeightmap(
     }
     if (!scootOk) continue;
 
-    // Sample Turn 1 60 m Deployment Zones (player sees AI zone; AI sees player zone)
-    const playerDzCenter = sampleDeploymentZoneCenter(prng, aRoles.howitzer, aRoles.mlrs);
-    const aiDzCenter = sampleDeploymentZoneCenter(prng, pRoles.howitzer, pRoles.mlrs);
+    // Sample Turn 1 60 m Deployment Zones (North sees South zone; South sees North zone)
+    const northDzCenter = sampleDeploymentZoneCenter(prng, sRoles.howitzer, sRoles.mlrs);
+    const southDzCenter = sampleDeploymentZoneCenter(prng, nRoles.howitzer, nRoles.mlrs);
 
     // 45° forward lip clearance >= 25 m horizontally
     if (
-      !hasForwardLipClearance(heights, pRoles.howitzer, 'howitzer', 180, playerDzCenter) ||
-      !hasForwardLipClearance(heights, pRoles.mlrs, 'mlrs', 180, playerDzCenter) ||
-      !hasForwardLipClearance(heights, aRoles.howitzer, 'howitzer', 0, aiDzCenter) ||
-      !hasForwardLipClearance(heights, aRoles.mlrs, 'mlrs', 0, aiDzCenter)
+      !hasForwardLipClearance(heights, nRoles.howitzer, 'howitzer', 180, northDzCenter) ||
+      !hasForwardLipClearance(heights, nRoles.mlrs, 'mlrs', 180, northDzCenter) ||
+      !hasForwardLipClearance(heights, sRoles.howitzer, 'howitzer', 0, southDzCenter) ||
+      !hasForwardLipClearance(heights, sRoles.mlrs, 'mlrs', 0, southDzCenter)
     ) {
       continue;
     }
 
     // Zero-wind analytical ballistic clearance: Howitzer -> both opposing Units
     if (
-      !hasUnobstructedZeroWindShot(heights, pRoles.howitzer, 'howitzer', aRoles.howitzer) ||
-      !hasUnobstructedZeroWindShot(heights, pRoles.howitzer, 'howitzer', aRoles.mlrs) ||
-      !hasUnobstructedZeroWindShot(heights, aRoles.howitzer, 'howitzer', pRoles.howitzer) ||
-      !hasUnobstructedZeroWindShot(heights, aRoles.howitzer, 'howitzer', pRoles.mlrs)
+      !hasUnobstructedZeroWindShot(heights, nRoles.howitzer, 'howitzer', sRoles.howitzer) ||
+      !hasUnobstructedZeroWindShot(heights, nRoles.howitzer, 'howitzer', sRoles.mlrs) ||
+      !hasUnobstructedZeroWindShot(heights, sRoles.howitzer, 'howitzer', nRoles.howitzer) ||
+      !hasUnobstructedZeroWindShot(heights, sRoles.howitzer, 'howitzer', nRoles.mlrs)
     ) {
       continue;
     }
 
     // MLRS -> at least 1 opposing Unit
-    const pMlrsHitsOpp =
-      hasUnobstructedZeroWindShot(heights, pRoles.mlrs, 'mlrs', aRoles.howitzer) ||
-      hasUnobstructedZeroWindShot(heights, pRoles.mlrs, 'mlrs', aRoles.mlrs);
-    if (!pMlrsHitsOpp) continue;
+    const nMlrsHitsOpp =
+      hasUnobstructedZeroWindShot(heights, nRoles.mlrs, 'mlrs', sRoles.howitzer) ||
+      hasUnobstructedZeroWindShot(heights, nRoles.mlrs, 'mlrs', sRoles.mlrs);
+    if (!nMlrsHitsOpp) continue;
 
-    const aMlrsHitsOpp =
-      hasUnobstructedZeroWindShot(heights, aRoles.mlrs, 'mlrs', pRoles.howitzer) ||
-      hasUnobstructedZeroWindShot(heights, aRoles.mlrs, 'mlrs', pRoles.mlrs);
-    if (!aMlrsHitsOpp) continue;
+    const sMlrsHitsOpp =
+      hasUnobstructedZeroWindShot(heights, sRoles.mlrs, 'mlrs', nRoles.howitzer) ||
+      hasUnobstructedZeroWindShot(heights, sRoles.mlrs, 'mlrs', nRoles.mlrs);
+    if (!sMlrsHitsOpp) continue;
 
     // MLRS -> >= 50% of sample points inside opposing Deployment Zone
-    const pDzPts = sampleDeploymentZonePoints(playerDzCenter, dzRadius, heights);
-    const pNeeded = Math.ceil(
-      pDzPts.length * SPAWN_FAIRNESS_CONFIG.mlrsDeploymentZoneMinReachableFraction,
+    const nDzPts = sampleDeploymentZonePoints(northDzCenter, dzRadius, heights);
+    const nNeeded = Math.ceil(
+      nDzPts.length * SPAWN_FAIRNESS_CONFIG.mlrsDeploymentZoneMinReachableFraction,
     );
-    let pHits = 0;
-    for (let i = 0; i < pDzPts.length; i += 1) {
-      if (hasUnobstructedZeroWindShot(heights, pRoles.mlrs, 'mlrs', pDzPts[i]!)) {
-        pHits += 1;
+    let nHits = 0;
+    for (let i = 0; i < nDzPts.length; i += 1) {
+      if (hasUnobstructedZeroWindShot(heights, nRoles.mlrs, 'mlrs', nDzPts[i]!)) {
+        nHits += 1;
       }
-      if (pHits >= pNeeded) break;
-      if (pHits + (pDzPts.length - 1 - i) < pNeeded) break;
+      if (nHits >= nNeeded) break;
+      if (nHits + (nDzPts.length - 1 - i) < nNeeded) break;
     }
-    if (pHits < pNeeded) continue;
+    if (nHits < nNeeded) continue;
 
-    const aDzPts = sampleDeploymentZonePoints(aiDzCenter, dzRadius, heights);
-    const aNeeded = Math.ceil(
-      aDzPts.length * SPAWN_FAIRNESS_CONFIG.mlrsDeploymentZoneMinReachableFraction,
+    const sDzPts = sampleDeploymentZonePoints(southDzCenter, dzRadius, heights);
+    const sNeeded = Math.ceil(
+      sDzPts.length * SPAWN_FAIRNESS_CONFIG.mlrsDeploymentZoneMinReachableFraction,
     );
-    let aHits = 0;
-    for (let i = 0; i < aDzPts.length; i += 1) {
-      if (hasUnobstructedZeroWindShot(heights, aRoles.mlrs, 'mlrs', aDzPts[i]!)) {
-        aHits += 1;
+    let sHits = 0;
+    for (let i = 0; i < sDzPts.length; i += 1) {
+      if (hasUnobstructedZeroWindShot(heights, sRoles.mlrs, 'mlrs', sDzPts[i]!)) {
+        sHits += 1;
       }
-      if (aHits >= aNeeded) break;
-      if (aHits + (aDzPts.length - 1 - i) < aNeeded) break;
+      if (sHits >= sNeeded) break;
+      if (sHits + (sDzPts.length - 1 - i) < sNeeded) break;
     }
-    if (aHits < aNeeded) continue;
+    if (sHits < sNeeded) continue;
 
     return {
-      playerSpawns: {
-        howitzer: { x: pRoles.howitzer.x, z: pRoles.howitzer.z },
-        mlrs: { x: pRoles.mlrs.x, z: pRoles.mlrs.z },
+      northSpawns: {
+        howitzer: { x: nRoles.howitzer.x, z: nRoles.howitzer.z },
+        mlrs: { x: nRoles.mlrs.x, z: nRoles.mlrs.z },
       },
-      aiSpawns: {
-        howitzer: { x: aRoles.howitzer.x, z: aRoles.howitzer.z },
-        mlrs: { x: aRoles.mlrs.x, z: aRoles.mlrs.z },
+      southSpawns: {
+        howitzer: { x: sRoles.howitzer.x, z: sRoles.howitzer.z },
+        mlrs: { x: sRoles.mlrs.x, z: sRoles.mlrs.z },
       },
-      playerDeploymentZone: {
-        id: 'deploy-zone-ai',
-        center: playerDzCenter,
+      northDeploymentZone: {
+        id: 'deploy-zone-south',
+        center: northDzCenter,
         radiusMeters: dzRadius,
         createdOnTurn: 1,
       },
-      aiDeploymentZone: {
-        id: 'deploy-zone-player',
-        center: aiDzCenter,
+      southDeploymentZone: {
+        id: 'deploy-zone-north',
+        center: southDzCenter,
         radiusMeters: dzRadius,
         createdOnTurn: 1,
       },
@@ -755,16 +755,16 @@ export function generateFairBattlefield(
   return {
     archetype,
     heights: flatHeights,
-    playerSpawns: { howitzer: { x: -28, z: -84 }, mlrs: { x: 26, z: -72 } },
-    aiSpawns: { howitzer: { x: 28, z: 84 }, mlrs: { x: -26, z: 72 } },
-    playerDeploymentZone: {
-      id: 'deploy-zone-ai',
+    northSpawns: { howitzer: { x: -28, z: -84 }, mlrs: { x: 26, z: -72 } },
+    southSpawns: { howitzer: { x: 28, z: 84 }, mlrs: { x: -26, z: 72 } },
+    northDeploymentZone: {
+      id: 'deploy-zone-south',
       center: { x: 0, z: 78 },
       radiusMeters: COUNTER_BATTERY_CONFIG.deploymentZoneRadiusMeters,
       createdOnTurn: 1,
     },
-    aiDeploymentZone: {
-      id: 'deploy-zone-player',
+    southDeploymentZone: {
+      id: 'deploy-zone-north',
       center: { x: 0, z: -78 },
       radiusMeters: COUNTER_BATTERY_CONFIG.deploymentZoneRadiusMeters,
       createdOnTurn: 1,

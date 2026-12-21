@@ -530,15 +530,15 @@ describe('Procedural 3D battlefields & fair Battery spawns (public src/sim seam,
     for (const archetype of ARCHETYPES) {
       const a = createMatch({ seed: 'alpha-ridge-42', archetype });
       const b = createMatch({ seed: 'alpha-ridge-42', archetype });
-      expect(a.getFactionView('player')).toEqual(b.getFactionView('player'));
-      expect(a.getFactionView('ai')).toEqual(b.getFactionView('ai'));
-      expect(a.getFactionView('player').archetype).toBe(archetype);
+      expect(a.getFactionView('north')).toEqual(b.getFactionView('north'));
+      expect(a.getFactionView('south')).toEqual(b.getFactionView('south'));
+      expect(a.getFactionView('north').archetype).toBe(archetype);
     }
 
     // Different seeds produce genuinely distinct terrains (not falling back to a single golden map)
     const uniqueSignatures = new Set<string>();
     for (let s = 1; s <= 15; s += 1) {
-      const h = createMatch({ seed: s, archetype: 'central_ridge_passes' }).getFactionView('player').terrain.heights;
+      const h = createMatch({ seed: s, archetype: 'central_ridge_passes' }).getFactionView('north').terrain.heights;
       uniqueSignatures.add(`${h[1000]!.toFixed(3)},${h[8320]!.toFixed(3)},${h[14000]!.toFixed(3)}`);
     }
     expect(uniqueSignatures.size).toBe(15);
@@ -546,7 +546,7 @@ describe('Procedural 3D battlefields & fair Battery spawns (public src/sim seam,
     // Without archetype override, seed deterministically selects across all 3 macro archetypes
     const seen = new Set<string>();
     for (let seed = 1; seed <= 30; seed += 1) {
-      const view = createMatch({ seed }).getFactionView('player');
+      const view = createMatch({ seed }).getFactionView('north');
       seen.add(view.archetype);
     }
     expect(seen.has('central_ridge_passes')).toBe(true);
@@ -556,19 +556,19 @@ describe('Procedural 3D battlefields & fair Battery spawns (public src/sim seam,
 
   it('enforces ADR-0001 Fog of War and round-trips procedural state & Deployment Zones through restoreMatch', () => {
     const engine = createMatch({ seed: 1337, archetype: 'central_ridge_passes' });
-    const playerView = engine.getFactionView('player');
-    const aiView = engine.getFactionView('ai');
+    const northView = engine.getFactionView('north');
+    const southView = engine.getFactionView('south');
 
-    expect(playerView.opposingUnits).toHaveLength(2);
-    for (const opp of playerView.opposingUnits) {
+    expect(northView.opposingUnits).toHaveLength(2);
+    for (const opp of northView.opposingUnits) {
       expect(opp.visibility).toBe('hidden');
       expect(Object.keys(opp).sort()).toEqual(['id', 'unitClass', 'visibility']);
     }
 
     const parsed = JSON.parse(JSON.stringify(engine.exportSnapshot())) as MatchSnapshot;
     const restored = restoreMatch(parsed);
-    expect(restored.getFactionView('player')).toEqual(playerView);
-    expect(restored.getFactionView('ai')).toEqual(aiView);
+    expect(restored.getFactionView('north')).toEqual(northView);
+    expect(restored.getFactionView('south')).toEqual(southView);
   });
 
   it(
@@ -583,9 +583,9 @@ describe('Procedural 3D battlefields & fair Battery spawns (public src/sim seam,
         const t0 = performance.now();
         const engine = createMatch({ seed, archetype });
         totalGenMs += performance.now() - t0;
-        const playerView = engine.getFactionView('player');
-        const aiView = engine.getFactionView('ai');
-        assertAllBattlefieldInvariants(playerView, aiView);
+        const northView = engine.getFactionView('north');
+        const southView = engine.getFactionView('south');
+        assertAllBattlefieldInvariants(northView, southView);
       }
 
       const avgGenMs = totalGenMs / totalSeeds;

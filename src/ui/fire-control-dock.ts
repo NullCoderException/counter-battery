@@ -62,7 +62,8 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
     update(hudState: HudState): void {
       const isPlayback = hudState.playbackPhase !== 'idle';
       const isMatchOver = hudState.matchOutcome !== null;
-      const isPlayerIdle = !isPlayback && !isMatchOver && hudState.activeSide === 'player';
+      const isPlayerIdle =
+        !isPlayback && !isMatchOver && hudState.activeSide === hudState.viewerSide;
       const selectedUnit =
         hudState.friendlyUnits.find((u) => u.id === hudState.selectedUnitId) ?? null;
       const isStandby =

@@ -97,7 +97,7 @@ describe('App orchestration end-to-end in jsdom (real sim + real HUD + stub rend
 
     expect(stub.mounted).toBe(true);
     expect(stub.syncCalls.length).toBeGreaterThanOrEqual(1);
-    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 1 · PLAYER');
+    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 1 · NORTH');
 
     const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
     const endTurnBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="end-turn"]')!;
@@ -170,19 +170,20 @@ describe('App orchestration end-to-end in jsdom (real sim + real HUD + stub rend
     // Resolve any player turn_ended timeline and the AI held-fire timeline
     while (stub.pendingTimelines.length > 0) {
       const next = stub.pendingTimelines.shift()!;
-      const heldFireEvent = next.timeline.events.find((e) => e.type === 'ai_held_fire');
-      if (heldFireEvent && heldFireEvent.type === 'ai_held_fire') {
+      const heldFireEvent = next.timeline.events.find((e) => e.type === 'turn_held_fire');
+      if (heldFireEvent && heldFireEvent.type === 'turn_held_fire') {
         next.onCue({
-          type: 'ai_held_fire',
+          type: 'turn_held_fire',
           timeSec: heldFireEvent.timeSec,
           durationSec: heldFireEvent.durationSec,
+          side: heldFireEvent.side,
         });
       }
       next.resolve();
       await flushMicrotasks();
     }
 
-    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 2 · PLAYER');
+    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 2 · NORTH');
     expect(fireBtn.disabled).toBe(false);
     expect(endTurnBtn.textContent).toBe('End Turn');
 
@@ -190,7 +191,7 @@ describe('App orchestration end-to-end in jsdom (real sim + real HUD + stub rend
     endTurnBtn.click();
     await flushMicrotasks();
     expect(endTurnBtn.textContent).toBe('Confirm Hold Fire?');
-    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 2 · PLAYER');
+    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 2 · NORTH');
 
     // Second click confirms and advances to Turn 3
     endTurnBtn.click();
@@ -199,7 +200,7 @@ describe('App orchestration end-to-end in jsdom (real sim + real HUD + stub rend
       stub.pendingTimelines.shift()!.resolve();
       await flushMicrotasks();
     }
-    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 3 · PLAYER');
+    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 3 · NORTH');
   });
 
   it('wraps azimuth across 0°/360° and clamps elevation/power via HUD steppers and supports ?fixture=walking-skeleton-crater', async () => {

@@ -12,8 +12,10 @@ import {
 } from '../contracts/client';
 import {
   BALLISTICS_CONFIG,
+  DEFAULT_DIFFICULTY_PRESET,
   type AimPreviewResult,
   type AimSolution,
+  type DifficultyPreset,
   type FactionView,
   type Vec2,
 } from '../contracts/sim';
@@ -144,13 +146,13 @@ export function projectInteractionState(
 
 function getStatusPillText(phase: PlaybackPhase): string | null {
   switch (phase) {
-    case 'player_flight':
+    case 'outgoing_flight':
       return 'Drag or [Esc] to free camera';
-    case 'ai_turn':
+    case 'opposing_turn':
       return 'Enemy Turn';
-    case 'ai_incoming':
+    case 'incoming_fire':
       return 'Incoming Fire!';
-    case 'ai_held_fire':
+    case 'turn_held_fire':
       return 'Enemy Battery Held Fire';
     case 'idle':
       return null;
@@ -161,14 +163,16 @@ export function projectHudState(
   view: FactionView,
   session: ClientSessionState,
   aimPreview: AimPreviewResult | null,
+  difficulty: DifficultyPreset = DEFAULT_DIFFICULTY_PRESET,
   settings: ClientSettings = DEFAULT_CLIENT_SETTINGS,
   revealModel: RevealOverlayModel | null = null,
   revealScrubber: HudRevealScrubberState | null = null,
 ): HudState {
+  const isViewerTurn = view.activeSide === view.viewerSide;
   const selectedUnit =
     view.friendlyUnits.find((u) => u.id === session.selectedUnitId && !u.destroyed) ?? null;
   const canFire =
-    view.activeSide === 'player' &&
+    isViewerTurn &&
     view.matchOutcome === null &&
     session.playbackPhase === 'idle' &&
     selectedUnit !== null &&
@@ -177,7 +181,7 @@ export function projectHudState(
     (view.activatedUnitId === null || view.activatedUnitId === selectedUnit.id);
 
   const canScoot =
-    view.activeSide === 'player' &&
+    isViewerTurn &&
     view.matchOutcome === null &&
     session.playbackPhase === 'idle' &&
     selectedUnit !== null &&
@@ -186,7 +190,7 @@ export function projectHudState(
     (view.activatedUnitId === null || view.activatedUnitId === selectedUnit.id);
 
   const hasUnusedFireAction =
-    view.activeSide === 'player' &&
+    isViewerTurn &&
     view.matchOutcome === null &&
     view.friendlyUnits.some(
       (u) =>
@@ -202,9 +206,10 @@ export function projectHudState(
 
   return {
     turnNumber: view.turnNumber,
+    viewerSide: view.viewerSide,
     activeSide: view.activeSide,
     playbackPhase: session.playbackPhase,
-    difficulty: view.difficulty,
+    difficulty,
     wind: view.wind,
     previousWind: view.previousWind,
     cameraYawRad: session.cameraYawRad,

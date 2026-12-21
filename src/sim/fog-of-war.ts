@@ -50,7 +50,7 @@ const HIT_BAND_RANK: Readonly<Record<QualitativeHitBand, number>> = {
 const WRECK_CONTACT_CLEAR_RADIUS_METERS = UNIT_PROFILES.howitzer.splashRadiusMeters;
 
 export function oppositeSide(side: FactionSide): FactionSide {
-  return side === 'player' ? 'ai' : 'player';
+  return side === 'north' ? 'south' : 'north';
 }
 
 export function computeIntelFreshness(ageTurns: number): IntelFreshness {
@@ -155,7 +155,6 @@ export function projectFactionView(state: InternalMatchState, side: FactionSide)
     turnNumber: state.turnNumber,
     activeSide: state.activeSide,
     activatedUnitId: state.activeSide === side ? state.activatedUnitId : null,
-    difficulty: state.difficulty,
     archetype: state.archetype,
     seed: state.seed,
     wind: { ...state.wind },
@@ -239,20 +238,24 @@ export function recordOpposingImpactContact(
   return projected;
 }
 
+export interface ClearedImpactContactsResult {
+  readonly observerSide: FactionSide;
+  readonly clearedIds: readonly IntelId[];
+}
+
 /**
  * Clears Impact Contacts held by the side opposing `destroyedUnit` that either tracked
  * `destroyedUnit` (with no other surviving affected unit) or overlap the newly revealed
- * permanent Destroyed wreck. Returns cleared contact IDs strictly when the owning observer
- * matches `viewerSide`.
+ * permanent Destroyed wreck. Callers attach `clearedIds` strictly to timelines viewed by
+ * `observerSide`.
  */
 export function clearImpactContactsForDestroyedUnit(
   state: InternalMatchState,
   destroyedUnit: InternalUnit,
-  viewerSide: FactionSide,
-): readonly IntelId[] {
+): ClearedImpactContactsResult {
   const observerSide = oppositeSide(destroyedUnit.side);
   const contacts = state.impactContacts[observerSide];
-  if (contacts.length === 0) return [];
+  if (contacts.length === 0) return { observerSide, clearedIds: [] };
 
   const livingUnitIds = new Set<UnitId>(
     state.units.filter((u) => u.hp > 0).map((u) => u.id),
@@ -277,7 +280,7 @@ export function clearImpactContactsForDestroyedUnit(
   }
 
   state.impactContacts[observerSide].splice(0, contacts.length, ...kept);
-  return observerSide === viewerSide ? clearedIds : [];
+  return { observerSide, clearedIds };
 }
 
 /**

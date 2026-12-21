@@ -120,10 +120,11 @@ export function buildRevealStepModel(
     }
   }
 
+  const viewerSide = whole.viewerSide ?? 'north';
   const issuedOriginZones: RevealIssuedOriginZone[] = [];
   const issuedImpactContacts: RevealIssuedImpactContact[] = [];
   if (turn) {
-    for (const observerSide of ['player', 'ai'] as const) {
+    for (const observerSide of ['north', 'south'] as const) {
       const issued = turn.intelIssued[observerSide];
       for (const zone of issued.originZones) {
         issuedOriginZones.push({ observerSide, center: zone.center, radiusMeters: zone.radiusMeters });
@@ -135,7 +136,8 @@ export function buildRevealStepModel(
   }
 
   return {
-    enemyUnits: units.filter((u) => u.side === 'ai'),
+    viewerSide,
+    enemyUnits: units.filter((u) => u.side !== viewerSide),
     scootTracks,
     impacts,
     closestMisses: whole.closestMisses.filter((m) => projectileIds.has(m.projectileId)),

@@ -7,14 +7,14 @@ import { createProjectileVisual } from '../../src/render/projectile-mesh';
 import { createFadingTrail, createThickLine } from '../../src/render/thick-line';
 import { createTimelinePlayer } from '../../src/render/timeline-player';
 import { createTrajectoryOverlay } from '../../src/render/trajectory-overlay';
-import { createMatch, previewAim, solveAimForTarget } from '../../src/sim';
+import { createAiCommander, createMatch, previewAim, solveAimForTarget } from '../../src/sim';
 
 const instanceCount = (line: Line2): number => line.geometry.instanceCount;
 
 describe('Thick aim arc and projectile trails (issue #61, pure geometry, zero WebGL)', () => {
   it('draws the aim arc as a Line2 wider than 1px while the ghost arc stays a thin dashed line', () => {
     const engine = createMatch({ seed: 34 });
-    const view = engine.getFactionView('player');
+    const view = engine.getFactionView('north');
     const preview = previewAim(view, view.friendlyUnits[0]!.id, {
       azimuthDeg: 180,
       elevationDeg: 45,
@@ -138,18 +138,20 @@ describe('Thick aim arc and projectile trails (issue #61, pure geometry, zero We
   it('ADR-0001: a masked incoming projectile has no trail geometry before visibleFromTimeSec', () => {
     let checked = 0;
     for (const seed of [4001, 4002, 4003]) {
-      const engine = createMatch({ seed, difficulty: 'standard' });
-      const pView = engine.getFactionView('player');
+      const engine = createMatch({ seed });
+      const southAi = createAiCommander({ side: 'south', seed, difficulty: 'standard' });
+      const pView = engine.getFactionView('north');
       const dz = pView.intel.deploymentZone!;
       const howitzer = pView.friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
       const solved = solveAimForTarget(pView, howitzer.id, { x: dz.center.x, y: 12, z: dz.center.z }, 45);
-      engine.dispatch({
+      engine.dispatch('north', {
         type: 'fire',
         unitId: howitzer.id,
         aim: { azimuthDeg: solved.azimuthDeg, elevationDeg: 45, powerPct: solved.powerPct },
       });
-      engine.dispatch({ type: 'end_turn' });
-      const { timeline } = engine.stepAiTurn();
+      engine.dispatch('north', { type: 'end_turn' });
+      southAi.playTurn(engine);
+      const timeline = engine.getIncomingTimeline('north')!;
       const masked = timeline.events.filter(
         (e): e is MaskedProjectileLaunchedEvent =>
           e.type === 'projectile_launched' && e.visibility === 'masked_incoming',

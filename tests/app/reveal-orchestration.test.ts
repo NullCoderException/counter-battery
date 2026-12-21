@@ -49,7 +49,7 @@ describe('Post-match Reveal in Inspect Battlefield (#79)', () => {
 
   it('has no Reveal control while the match is live, and shows the true closest-miss distances after it ends', async () => {
     const { rounds } = playRevealMatch();
-    const engine = replayUntilFinalEndTurn(rounds);
+    const { engine, aiCommander } = replayUntilFinalEndTurn(rounds);
     expect(engine.isMatchOver()).toBeNull();
 
     const dioramaRoot = document.createElement('div');
@@ -57,7 +57,7 @@ describe('Post-match Reveal in Inspect Battlefield (#79)', () => {
     document.body.append(dioramaRoot, hud);
     roots = [dioramaRoot, hud];
     const stub = new StubRenderer();
-    app = bootstrapApp(dioramaRoot, hud, { renderer: stub, engine, search: '' });
+    app = bootstrapApp(dioramaRoot, hud, { renderer: stub, engine, aiCommander, search: '' });
 
     const toggle = () => hud.querySelector<HTMLButtonElement>('[data-hud-action="toggle-reveal"]');
     const panel = () => hud.querySelector<HTMLElement>('[data-reveal-panel="true"]');
@@ -77,7 +77,7 @@ describe('Post-match Reveal in Inspect Battlefield (#79)', () => {
       click('end-turn');
       await settle();
     }
-    expect(stub.last.view.matchOutcome?.result).toBe('defeat');
+    expect(stub.last.view.matchOutcome?.winner).toBe('south');
     const history = engine.getRevealedHistory()!;
     expect(history).not.toBeNull();
 
@@ -98,7 +98,7 @@ describe('Post-match Reveal in Inspect Battlefield (#79)', () => {
 
     // Enemy final positions are the true ones from the history.
     const finalUnits = history.turns[history.turns.length - 1]!.unitsAtEnd;
-    const enemies = finalUnits.filter((u) => u.side === 'ai');
+    const enemies = finalUnits.filter((u) => u.side === 'south');
     expect(model.enemyUnits.map((u) => ({ id: u.unitId, ...u.position, hp: u.hp }))).toEqual(
       enemies.map((u) => ({ id: u.unitId, ...u.position, hp: u.hp })),
     );
@@ -106,12 +106,12 @@ describe('Post-match Reveal in Inspect Battlefield (#79)', () => {
     // Every Scoot and every on-table impact of both sides is in the overlay.
     const actions = history.turns.flatMap((t) => t.actions);
     expect(model.scootTracks).toHaveLength(actions.filter((a) => a.type === 'scoot').length);
-    expect(new Set(model.scootTracks.map((t) => t.side))).toEqual(new Set(['player', 'ai']));
+    expect(new Set(model.scootTracks.map((t) => t.side))).toEqual(new Set(['north', 'south']));
     const landed = actions.flatMap((a) =>
       a.type === 'fire' ? a.projectiles.filter((p) => !p.outOfBounds) : [],
     );
     expect(model.impacts).toHaveLength(landed.length);
-    expect(new Set(model.impacts.map((p) => p.side))).toEqual(new Set(['player', 'ai']));
+    expect(new Set(model.impacts.map((p) => p.side))).toEqual(new Set(['north', 'south']));
 
     // Closest miss per enemy Unit: the distance shown is the one computed from the history.
     expect(enemies.length).toBeGreaterThan(0);

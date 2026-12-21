@@ -162,7 +162,7 @@ describe('First-minute UX fixes (#56)', () => {
     it('does not show a stale "Unreachable" on entering Scoot, nor "Path 0 m" after a move', async () => {
       const { stub, hud } = boot({ search: '?fixture=two-unit-battery' });
       const readout = hud.querySelector<HTMLElement>('[data-hud-scoot-hover="true"]')!;
-      const unit = stub.last.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+      const unit = stub.last.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
 
       // Hover far away in Aim mode (would be unreachable in Scoot), then enter Scoot.
       stub.callbacks!.onTerrainHover({ x: unit.position.x + 90, y: 0, z: unit.position.z });

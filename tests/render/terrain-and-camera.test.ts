@@ -13,7 +13,7 @@ import { createMatch } from '../../src/sim';
 describe('Stylized terrain mesh, Deployment Zone overlay, and camera rig (#33)', () => {
   it('populates flat-shaded terrain with linear-sRGB vertex colors, rocky-slate >32° cues, and aCraterScorch attribute', () => {
     const engine = createMatch({ seed: 101, archetype: 'central_ridge_passes' });
-    const view = engine.getFactionView('player');
+    const view = engine.getFactionView('north');
     const terrain = createTerrainMesh(view.terrain);
 
     const geom = terrain.mesh.geometry;
@@ -41,7 +41,7 @@ describe('Stylized terrain mesh, Deployment Zone overlay, and camera rig (#33)',
 
     // After firing a crater, scorch attribute rises > 0.5 inside the crater bowl
     const unit = view.friendlyUnits[0]!;
-    const res = engine.dispatch({
+    const res = engine.dispatch('north', {
       type: 'fire',
       unitId: unit.id,
       aim: { azimuthDeg: 180, elevationDeg: 55, powerPct: 50 },
@@ -64,7 +64,7 @@ describe('Stylized terrain mesh, Deployment Zone overlay, and camera rig (#33)',
 
   it('drapes Deployment Zone dotted perimeter along terrain height and clips strictly inside playable bounds [-120, +120]', () => {
     const engine = createMatch({ seed: 202, archetype: 'twin_ridges_valley' });
-    const view = engine.getFactionView('player');
+    const view = engine.getFactionView('north');
     const dz = view.intel.deploymentZone!;
     expect(dz).not.toBeNull();
 
@@ -107,7 +107,7 @@ describe('Stylized terrain mesh, Deployment Zone overlay, and camera rig (#33)',
     });
 
     const engine = createMatch({ seed: 303, archetype: 'rolling_highlands' });
-    const view = engine.getFactionView('player');
+    const view = engine.getFactionView('north');
     rig.syncFromView(view);
 
     // Whole-Valley default framing sits on Player -Z side looking South (+Z)

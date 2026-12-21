@@ -77,7 +77,6 @@ describe('Match-Start difficulty selector & deterministic seed restart flow (#40
     // Modal closes and match starts with locked Veteran difficulty & exact deterministic seed
     expect(modal.hidden).toBe(true);
     const latestView = stub.syncCalls[stub.syncCalls.length - 1]!.view;
-    expect(latestView.difficulty).toBe('veteran');
     expect(latestView.seed).toBe(40404);
     expect(latestView.turnNumber).toBe(1);
     expect(latestView.intel.deploymentZone).not.toBeNull();
@@ -97,7 +96,7 @@ describe('Match-Start difficulty selector & deterministic seed restart flow (#40
 
     expect(modal.hidden).toBe(true);
     const restartedView = stub.syncCalls[stub.syncCalls.length - 1]!.view;
-    expect(restartedView.difficulty).toBe('recruit');
+    expect(diffPill.dataset.hudDifficulty).toBe('recruit');
     expect(diffPill.textContent).toBe('AI: Recruit');
 
     // Re-running with the exact same string seed produces identical battlefield heights & spawns

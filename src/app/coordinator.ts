@@ -13,8 +13,10 @@ import {
 } from '../contracts/client';
 import {
   DEFAULT_DIFFICULTY_PRESET,
-  type AiTurnResult,
+  type AiCommander,
   type AimPreviewResult,
+  type DifficultyPreset,
+  type FactionSide,
   type FactionView,
   type MatchConfig,
   type MatchEngine,
@@ -23,7 +25,13 @@ import {
 } from '../contracts/sim';
 import { createAudioEngine } from '../audio';
 import { createDioramaRenderer } from '../render';
-import { computeScootField, createMatch, previewAim, sampleScootPath } from '../sim';
+import {
+  computeScootField,
+  createAiCommander,
+  createMatch,
+  previewAim,
+  sampleScootPath,
+} from '../sim';
 import { mountHud, resolveSmartInteractionMode, type SmartModeTrigger } from '../ui';
 import {
   attachAimKeyboardController,
@@ -52,7 +60,9 @@ export interface BootstrapAppOptions {
   readonly renderer?: DioramaRenderer;
   readonly mountHudFn?: MountHudFn;
   readonly matchConfig?: MatchConfig;
+  readonly difficulty?: DifficultyPreset;
   readonly engine?: MatchEngine;
+  readonly aiCommander?: AiCommander;
   readonly search?: string;
   /** Seed source for Start Match with a blank seed (injectable for tests). */
   readonly randomSeed?: () => number;
@@ -61,6 +71,9 @@ export interface BootstrapAppOptions {
   /** Persisted player preferences. Defaults to a `localStorage`-backed store. */
   readonly settingsStore?: SettingsStore;
 }
+
+const HUMAN_SIDE: FactionSide = 'north';
+const AI_SIDE: FactionSide = 'south';
 
 /** Fresh human-readable 6-digit seed, same range as the Match-Start "Random Seed" button. */
 export function pickRandomSeed(): number {
@@ -97,6 +110,7 @@ export function createAppCoordinator(
       !queryParams.has('seed') &&
       !queryParams.has('archetype'));
 
+  let activeDifficulty: DifficultyPreset = options.difficulty ?? fixture.difficulty;
   let engine: MatchEngine =
     options.engine ??
     (fixture.createEngine ? fixture.createEngine() : createMatch(fixture.matchConfig));
@@ -106,7 +120,14 @@ export function createAppCoordinator(
   const audio: AudioEngine = options.audio ?? createAudioEngine();
   const settingsStore: SettingsStore = options.settingsStore ?? createSettingsStore();
 
-  let currentView: FactionView = engine.getFactionView('player');
+  let currentView: FactionView = engine.getFactionView(HUMAN_SIDE);
+  let aiCommander: AiCommander =
+    options.aiCommander ??
+    createAiCommander({
+      side: AI_SIDE,
+      difficulty: activeDifficulty,
+      seed: currentView.seed,
+    });
   let session: ClientSessionState = createInitialSessionState(
     currentView,
     fixture.initialAim,
@@ -215,7 +236,7 @@ export function createAppCoordinator(
       cachedReveal = {
         engine,
         history,
-        whole: history ? buildRevealOverlayModel(history) : null,
+        whole: history ? buildRevealOverlayModel(history, currentView.viewerSide) : null,
         step: null,
       };
     }
@@ -256,6 +277,7 @@ export function createAppCoordinator(
       currentView,
       session,
       preview,
+      activeDifficulty,
       settingsStore.get(),
       getRevealModel(),
       getRevealScrubber(),
@@ -335,8 +357,8 @@ export function createAppCoordinator(
     if (disposed) return;
     // Audio hears the match only through these cues (ADR-0004), so it cannot leak hidden state.
     audio.handleCue(cue);
-    if (cue.type === 'ai_held_fire') {
-      session = { ...session, playbackPhase: 'ai_held_fire' };
+    if (cue.type === 'turn_held_fire') {
+      session = { ...session, playbackPhase: 'turn_held_fire' };
       updateHudOnly();
       hud.pushToast({
         message: 'Enemy battery held fire — no radar contact',
@@ -344,7 +366,7 @@ export function createAppCoordinator(
         durationMs: 3000,
       });
     } else if (cue.type === 'incoming_visible') {
-      session = { ...session, playbackPhase: 'ai_incoming' };
+      session = { ...session, playbackPhase: 'incoming_fire' };
       updateHudOnly();
       hud.pushToast({
         message: 'Incoming Fire!',
@@ -372,7 +394,7 @@ export function createAppCoordinator(
       });
     } else if (cue.type === 'unit_destroyed') {
       const className = cue.wreck.unitClass === 'howitzer' ? 'Howitzer' : 'MLRS';
-      const isEnemy = cue.wreck.side === 'ai';
+      const isEnemy = cue.wreck.side !== currentView.viewerSide;
       hud.pushToast({
         message: isEnemy ? `Enemy ${className} Destroyed!` : `Friendly ${className} Destroyed!`,
         tone: isEnemy ? 'success' : 'danger',
@@ -419,7 +441,7 @@ export function createAppCoordinator(
     const unitId = session.selectedUnitId;
     const aim = session.draftAim;
     const viewBeforeFire = currentView;
-    const result = engine.dispatch({ type: 'fire', unitId, aim });
+    const result = engine.dispatch(HUMAN_SIDE, { type: 'fire', unitId, aim });
 
     if (!result.ok) {
       hud.pushToast({ message: result.message, tone: 'warning', durationMs: 2500 });
@@ -430,7 +452,7 @@ export function createAppCoordinator(
     const preview = previewAim(currentView, unitId, aim);
     session = {
       ...session,
-      playbackPhase: 'player_flight',
+      playbackPhase: 'outgoing_flight',
       confirmingHoldFire: false,
       lastShotByUnit: {
         ...session.lastShotByUnit,
@@ -468,7 +490,7 @@ export function createAppCoordinator(
       isAnimatingMove ||
       session.matchStartOpen ||
       session.playbackPhase !== 'idle' ||
-      currentView.activeSide !== 'player' ||
+      currentView.activeSide !== currentView.viewerSide ||
       currentView.matchOutcome !== null ||
       !session.selectedUnitId
     ) {
@@ -476,7 +498,7 @@ export function createAppCoordinator(
     }
 
     const unitId = session.selectedUnitId;
-    const result = engine.dispatch({
+    const result = engine.dispatch(HUMAN_SIDE, {
       type: 'move',
       unitId,
       destination: { x: worldPos.x, z: worldPos.z },
@@ -513,7 +535,7 @@ export function createAppCoordinator(
       isAnimatingMove ||
       session.matchStartOpen ||
       session.playbackPhase !== 'idle' ||
-      currentView.activeSide !== 'player' ||
+      currentView.activeSide !== currentView.viewerSide ||
       currentView.matchOutcome !== null
     ) {
       return;
@@ -528,32 +550,35 @@ export function createAppCoordinator(
 
     session = { ...session, confirmingHoldFire: false };
     const viewBeforeEndTurn = currentView;
-    const endRes = engine.dispatch({ type: 'end_turn' });
+    const endRes = engine.dispatch(HUMAN_SIDE, { type: 'end_turn' });
     if (!endRes.ok) {
       hud.pushToast({ message: endRes.message, tone: 'warning', durationMs: 2500 });
       return;
     }
 
     currentView = endRes.view;
-    session = { ...session, playbackPhase: 'ai_turn' };
+    session = { ...session, playbackPhase: 'opposing_turn' };
     updateHudOnly();
 
-    let aiRes: AiTurnResult | null = null;
+    let incomingTimeline: ResolutionTimeline | null = null;
     try {
       if (endRes.timeline.durationSec > 0) {
         await playTimelineSafely(endRes.timeline);
         if (disposed) return;
       }
 
-      aiRes = engine.stepAiTurn();
-      await playTimelineSafely(aiRes.timeline);
+      aiCommander.playTurn(engine);
+      incomingTimeline = engine.getIncomingTimeline(HUMAN_SIDE);
+      if (incomingTimeline) {
+        await playTimelineSafely(incomingTimeline);
+      }
     } catch (error) {
-      // stepAiTurn itself threw: still hand control back rather than locking the game.
+      // External AI commander or playback threw: still hand control back rather than locking the game.
       reportPlaybackFailure(error);
     }
     if (disposed) return;
 
-    currentView = aiRes?.view ?? engine.getFactionView('player');
+    currentView = engine.getFactionView(HUMAN_SIDE);
     const stillAliveSelected = currentView.friendlyUnits.some(
       (u) => u.id === session.selectedUnitId && !u.destroyed,
     );
@@ -572,8 +597,8 @@ export function createAppCoordinator(
     };
     applySmartMode('turn_start');
     syncAll();
-    if (aiRes) emitFriendlyDamageToasts(aiRes.timeline, currentView);
-    showCoachingHint(viewBeforeEndTurn, aiRes?.timeline ?? null);
+    if (incomingTimeline) emitFriendlyDamageToasts(incomingTimeline, currentView);
+    showCoachingHint(viewBeforeEndTurn, incomingTimeline);
     retireHintsAfterCompletedMatch(viewBeforeEndTurn);
   };
 
@@ -582,7 +607,7 @@ export function createAppCoordinator(
       disposed ||
       session.matchStartOpen ||
       session.playbackPhase !== 'idle' ||
-      currentView.activeSide !== 'player' ||
+      currentView.activeSide !== currentView.viewerSide ||
       currentView.matchOutcome !== null ||
       !session.selectedUnitId
     ) {
@@ -721,14 +746,19 @@ export function createAppCoordinator(
         const fresh = randomSeed() >>> 0;
         nextSeed = fresh === currentView.seed ? (fresh + 1) >>> 0 : fresh;
       }
+      activeDifficulty = difficulty;
       engine = createMatch({
         ...fixture.matchConfig,
-        difficulty,
         seed: nextSeed,
       });
       pinnedGroundTarget = null;
       nextMapPinSeq = 1;
-      currentView = engine.getFactionView('player');
+      currentView = engine.getFactionView(HUMAN_SIDE);
+      aiCommander = createAiCommander({
+        side: AI_SIDE,
+        difficulty: activeDifficulty,
+        seed: currentView.seed,
+      });
       session = {
         ...createInitialSessionState(currentView, fixture.initialAim, false),
         // The camera does not move on New Match and the rig only emits yaw on change, so

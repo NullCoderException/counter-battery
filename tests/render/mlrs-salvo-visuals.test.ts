@@ -63,8 +63,8 @@ describe('MLRS rocket ordnance visuals, Salvo dispersion ring, and stowed Reload
 
   it('tracks all 6 simultaneous MLRS rockets in flight with per-ordnance frames and applies all 6 Craters chronologically', async () => {
     const engine = createMatch({ seed: 36, flatTerrain: true });
-    const mlrs = engine.getFactionView('player').friendlyUnits.find((u) => u.unitClass === 'mlrs')!;
-    const res = engine.dispatch({
+    const mlrs = engine.getFactionView('north').friendlyUnits.find((u) => u.unitClass === 'mlrs')!;
+    const res = engine.dispatch('north', {
       type: 'fire',
       unitId: mlrs.id,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 50 },
@@ -148,11 +148,11 @@ describe('MLRS rocket ordnance visuals, Salvo dispersion ring, and stowed Reload
   });
 
   it('stows the MLRS rocket pod horizontal and shows subtle RLD diorama cue while on Reload Cooldown', () => {
-    const mlrsMesh = createUnitMesh('player-mlrs', 'mlrs');
+    const mlrsMesh = createUnitMesh('north-mlrs', 'mlrs');
     const profile = UNIT_PROFILES.mlrs;
     const baseUnit: FriendlyUnitView = {
-      id: 'player-mlrs',
-      side: 'player',
+      id: 'north-mlrs',
+      side: 'north',
       unitClass: 'mlrs',
       position: { x: 20, y: 0, z: -60 },
       hp: profile.maxHp,

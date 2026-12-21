@@ -44,7 +44,7 @@ function makeFriendlyUnit(
   const profile = UNIT_PROFILES[unitClass];
   return {
     id: `player-${unitClass}`,
-    side: 'player',
+    side: 'north',
     unitClass,
     position: { x, y, z },
     hp: profile.maxHp,
@@ -64,8 +64,8 @@ function makeFriendlyUnit(
 
 describe('Unit meshes (Howitzer & MLRS), slope conformance, world-horizontal firing elevation, and wrecks', () => {
   it('builds distinct Howitzer and MLRS low-poly models with hull userData.unitId for 3D raycast clicking', () => {
-    const howitzer = createUnitMesh('player-howitzer', 'howitzer');
-    const mlrs = createUnitMesh('player-mlrs', 'mlrs');
+    const howitzer = createUnitMesh('north-howitzer', 'howitzer');
+    const mlrs = createUnitMesh('north-mlrs', 'mlrs');
 
     expect(howitzer.unitClass).toBe('howitzer');
     expect(mlrs.unitClass).toBe('mlrs');
@@ -74,7 +74,7 @@ describe('Unit meshes (Howitzer & MLRS), slope conformance, world-horizontal fir
     howitzer.group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         howitzerMeshes += 1;
-        expect(obj.userData.unitId).toBe('player-howitzer');
+        expect(obj.userData.unitId).toBe('north-howitzer');
       }
     });
 
@@ -82,13 +82,13 @@ describe('Unit meshes (Howitzer & MLRS), slope conformance, world-horizontal fir
     mlrs.group.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         mlrsMeshes += 1;
-        expect(obj.userData.unitId).toBe('player-mlrs');
+        expect(obj.userData.unitId).toBe('north-mlrs');
       }
     });
 
     expect(howitzerMeshes).toBeGreaterThanOrEqual(5);
     expect(mlrsMeshes).toBeGreaterThanOrEqual(8);
-    expect(mlrs.group.name).toBe('unit-player-mlrs');
+    expect(mlrs.group.name).toBe('unit-north-mlrs');
 
     howitzer.dispose();
     mlrs.dispose();
@@ -131,11 +131,11 @@ describe('Unit meshes (Howitzer & MLRS), slope conformance, world-horizontal fir
 
   it('settles living Units and permanent tilted charred Destroyed wrecks immediately into newly carved Craters and animates subtle smoke wisps', () => {
     const engine = createMatch({ seed: 35, flatTerrain: true });
-    const preView = engine.getFactionView('player');
+    const preView = engine.getFactionView('north');
     const unit = preView.friendlyUnits[0]!;
 
     // Carve a crater right under a test location
-    const res = engine.dispatch({
+    const res = engine.dispatch('north', {
       type: 'fire',
       unitId: unit.id,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 40 },
@@ -155,14 +155,14 @@ describe('Unit meshes (Howitzer & MLRS), slope conformance, world-horizontal fir
     const craterY = craterTerrain.heights[minIdx]!;
     expect(craterY).toBeLessThan(-1.5);
 
-    const howitzerMesh = createUnitMesh('player-howitzer', 'howitzer');
+    const howitzerMesh = createUnitMesh('north-howitzer', 'howitzer');
     howitzerMesh.update(makeFriendlyUnit('howitzer', cx, craterY, cz), null, false, false, craterTerrain);
     expect(howitzerMesh.group.position.y).toBeCloseTo(craterY, 4);
     howitzerMesh.dispose();
 
     const wreckView: DestroyedWreckView = {
-      id: 'ai-mlrs',
-      side: 'ai',
+      id: 'south-mlrs',
+      side: 'south',
       unitClass: 'mlrs',
       position: { x: cx, y: craterY, z: cz },
       destroyedOnTurn: 2,
@@ -202,8 +202,8 @@ describe('Unit meshes (Howitzer & MLRS), slope conformance, world-horizontal fir
     });
 
     const wreck: DestroyedWreckView = {
-      id: 'ai-howitzer',
-      side: 'ai',
+      id: 'south-howitzer',
+      side: 'south',
       unitClass: 'howitzer',
       position: { x: 0, y: -1.8, z: 50 },
       destroyedOnTurn: 1,
@@ -218,7 +218,7 @@ describe('Unit meshes (Howitzer & MLRS), slope conformance, world-horizontal fir
 
     const done = player.play(
       {
-        viewerSide: 'player',
+        viewerSide: 'north',
         durationSec: 0.4,
         events: [destroyedEvt],
       },

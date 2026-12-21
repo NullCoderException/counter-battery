@@ -17,7 +17,7 @@ import {
   sampleHowitzerRecoilOffset,
   type UnitMeshHandle,
 } from '../../src/render/unit-mesh';
-import { createMatch, solveAimForTarget } from '../../src/sim';
+import { createAiCommander, createMatch, solveAimForTarget } from '../../src/sim';
 
 interface Rig {
   readonly spawns: ParticleSpawn[];
@@ -81,7 +81,7 @@ function posedMesh(unit: FriendlyUnitView, aim: { azimuthDeg: number; elevationD
 }
 
 function friendly(engine: MatchEngine, unitClass: UnitClass): FriendlyUnitView {
-  return engine.getFactionView('player').friendlyUnits.find((u) => u.unitClass === unitClass)!;
+  return engine.getFactionView('north').friendlyUnits.find((u) => u.unitClass === unitClass)!;
 }
 
 const AIM = { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 };
@@ -90,18 +90,20 @@ describe('Launch effects (issue #83)', () => {
   it("LEAK RULE: an AI turn's timeline produces no launch effect emissions", () => {
     let checkedTimelines = 0;
     for (const seed of [4001, 4002, 4003]) {
-      const engine = createMatch({ seed, difficulty: 'standard' });
-      const pView = engine.getFactionView('player');
+      const engine = createMatch({ seed });
+      const southAi = createAiCommander({ side: 'south', seed, difficulty: 'standard' });
+      const pView = engine.getFactionView('north');
       const dz = pView.intel.deploymentZone!;
       const howitzer = pView.friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
       const solved = solveAimForTarget(pView, howitzer.id, { x: dz.center.x, y: 12, z: dz.center.z }, 45);
-      engine.dispatch({
+      engine.dispatch('north', {
         type: 'fire',
         unitId: howitzer.id,
         aim: { azimuthDeg: solved.azimuthDeg, elevationDeg: 45, powerPct: solved.powerPct },
       });
-      engine.dispatch({ type: 'end_turn' });
-      const { timeline } = engine.stepAiTurn();
+      engine.dispatch('north', { type: 'end_turn' });
+      southAi.playTurn(engine);
+      const timeline = engine.getIncomingTimeline('north')!;
       if (!timeline.events.some((e) => e.type === 'projectile_launched')) continue;
       checkedTimelines += 1;
 
@@ -122,7 +124,7 @@ describe('Launch effects (issue #83)', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
     const howitzer = friendly(engine, 'howitzer');
     const mesh = posedMesh(howitzer, AIM);
-    const res = engine.dispatch({ type: 'fire', unitId: howitzer.id, aim: AIM });
+    const res = engine.dispatch('north', { type: 'fire', unitId: howitzer.id, aim: AIM });
     expect(res.ok).toBe(true);
     if (!res.ok) return;
 
@@ -211,7 +213,7 @@ describe('Launch effects (issue #83)', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
     const mlrs = friendly(engine, 'mlrs');
     const mesh = posedMesh(mlrs, AIM);
-    const res = engine.dispatch({ type: 'fire', unitId: mlrs.id, aim: AIM });
+    const res = engine.dispatch('north', { type: 'fire', unitId: mlrs.id, aim: AIM });
     expect(res.ok).toBe(true);
     if (!res.ok) return;
     const rockets = res.timeline.events.filter(
@@ -244,7 +246,7 @@ describe('Launch effects (issue #83)', () => {
   it('stays silent for a launch cue whose Unit has no friendly mesh', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
     const howitzer = friendly(engine, 'howitzer');
-    const res = engine.dispatch({ type: 'fire', unitId: howitzer.id, aim: AIM });
+    const res = engine.dispatch('north', { type: 'fire', unitId: howitzer.id, aim: AIM });
     if (!res.ok) throw new Error(res.message);
     const rig = createRig(() => undefined);
     rig.play(res.timeline);

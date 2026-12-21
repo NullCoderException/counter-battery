@@ -69,15 +69,15 @@ describe('Lighting Moods (issue #86, pure, zero WebGL)', () => {
   it('reads the seed without touching the match: outcomes are identical with or without it', () => {
     const play = (peek: boolean) => {
       const engine = createMatch({ seed: 34 });
-      const view = engine.getFactionView('player');
+      const view = engine.getFactionView('north');
       if (peek) lightingMoodForSeed(view.seed);
-      const result = engine.dispatch({
+      const result = engine.dispatch('north', {
         type: 'fire',
         unitId: view.friendlyUnits[0]!.id,
         aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 60 },
       });
       if (peek) lightingMoodForSeed(view.seed);
-      return JSON.stringify([result.ok && result.timeline.events, engine.getFactionView('player').wind]);
+      return JSON.stringify([result.ok && result.timeline.events, engine.getFactionView('north').wind]);
     };
     expect(play(true)).toBe(play(false));
   });

@@ -68,11 +68,11 @@ test('plays one Howitzer shot and one AI turn from the Match-Start modal', async
   await page.locator('[data-match-start-seed]').fill(SMOKE_SEED);
   await modal.locator('[data-hud-action="start-match"]').click();
   await expect(modal).toBeHidden();
-  await expect(statusBanner(page)).toHaveText('Turn 1 · PLAYER');
+  await expect(statusBanner(page)).toHaveText('Turn 1 · NORTH');
 
   // Fire one Howitzer shot with the default aim.
-  await page.locator('[data-unit-card="player-howitzer"]').click();
-  await expect(page.locator('[data-unit-card="player-howitzer"]')).toHaveAttribute(
+  await page.locator('[data-unit-card="north-howitzer"]').click();
+  await expect(page.locator('[data-unit-card="north-howitzer"]')).toHaveAttribute(
     'data-unit-selected',
     'true',
   );
@@ -83,13 +83,13 @@ test('plays one Howitzer shot and one AI turn from the Match-Start modal', async
   // Playback runs, then hands control back with the Howitzer spent for this turn.
   await expect(page.locator('[data-hud-fire-status]')).not.toHaveText('READY');
   await expectPlaybackIdle(page);
-  await expect(statusBanner(page)).toHaveText('Turn 1 · PLAYER');
+  await expect(statusBanner(page)).toHaveText('Turn 1 · NORTH');
 
   // End the turn and wait for the AI turn to resolve back to the player.
   const endTurnButton = page.locator('[data-hud-action="end-turn"]');
   await expect(endTurnButton).toBeEnabled();
   await endTurnButton.click();
-  await expect(statusBanner(page)).toHaveText('Turn 2 · PLAYER', { timeout: 150_000 });
+  await expect(statusBanner(page)).toHaveText('Turn 2 · NORTH', { timeout: 150_000 });
   await expectPlaybackIdle(page);
   await expect(endTurnButton).toBeEnabled();
 
@@ -112,7 +112,7 @@ test.describe('dev ?fixture= routes', () => {
       await page.goto(`/?fixture=${fixture}`);
       await expect(dioramaCanvas(page)).toHaveCount(1);
       await expect(page.locator('[data-hud-root]')).toBeVisible();
-      await expect(statusBanner(page)).toHaveText(/^Turn \d+ · (PLAYER|AI)$/);
+      await expect(statusBanner(page)).toHaveText(/^Turn \d+ · (NORTH|SOUTH)$/);
       if (fixture === 'match-start') {
         await expect(page.locator('[data-match-start-modal]')).toBeVisible();
       }

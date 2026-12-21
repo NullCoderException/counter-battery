@@ -8,6 +8,7 @@ import type {
 } from '../contracts/client';
 import {
   UNIT_PROFILES,
+  type FactionSide,
   type RevealedMatchHistory,
   type RevealedUnitState,
 } from '../contracts/sim';
@@ -24,7 +25,10 @@ import {
  * the AI's turn, so the distance is measured to where the Unit stood when the player's turn
  * began, and Units already destroyed by then are skipped.
  */
-export function buildRevealOverlayModel(history: RevealedMatchHistory): RevealOverlayModel {
+export function buildRevealOverlayModel(
+  history: RevealedMatchHistory,
+  viewerSide: FactionSide = 'north',
+): RevealOverlayModel {
   const scootTracks: RevealScootTrack[] = [];
   const impacts: RevealImpactPoint[] = [];
   const damageLog: RevealDamageEntry[] = [];
@@ -54,9 +58,9 @@ export function buildRevealOverlayModel(history: RevealedMatchHistory): RevealOv
           turnNumber: turn.turnNumber,
           position,
         });
-        if (action.side !== 'player') continue;
+        if (action.side !== viewerSide) continue;
         for (const target of unitsAtStart) {
-          if (target.side !== 'ai' || target.hp <= 0) continue;
+          if (target.side === viewerSide || target.hp <= 0) continue;
           const distanceMeters = Math.hypot(
             position.x - target.position.x,
             position.z - target.position.z,
@@ -96,7 +100,7 @@ export function buildRevealOverlayModel(history: RevealedMatchHistory): RevealOv
   }
 
   const enemyUnits: RevealUnitMarker[] = units
-    .filter((u) => u.side === 'ai')
+    .filter((u) => u.side !== viewerSide)
     .map((u) => ({
       unitId: u.unitId,
       unitClass: u.unitClass,
@@ -112,5 +116,5 @@ export function buildRevealOverlayModel(history: RevealedMatchHistory): RevealOv
     if (miss) closestMisses.push(miss);
   }
 
-  return { enemyUnits, scootTracks, impacts, closestMisses, damageLog };
+  return { viewerSide, enemyUnits, scootTracks, impacts, closestMisses, damageLog };
 }

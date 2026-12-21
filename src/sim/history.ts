@@ -43,7 +43,7 @@ interface MutableTurnRecord {
   side: FactionSide;
   wind: WindVector;
   actions: (RevealedAction | MutableFireAction)[];
-  intelIssued: { player: MutableIntelIssued; ai: MutableIntelIssued };
+  intelIssued: Record<FactionSide, MutableIntelIssued>;
   unitsAtEnd: RevealedUnitState[];
 }
 
@@ -78,8 +78,8 @@ function currentTurn(state: InternalMatchState, history: InternalHistory): Mutab
     wind: { ...state.wind },
     actions: [],
     intelIssued: {
-      player: { originZones: [], impactContacts: [] },
-      ai: { originZones: [], impactContacts: [] },
+      north: { originZones: [], impactContacts: [] },
+      south: { originZones: [], impactContacts: [] },
     },
     unitsAtEnd: [],
   };
@@ -213,7 +213,7 @@ function oneOf<T extends string>(value: JsonValue | undefined, allowed: readonly
   return s as T;
 }
 
-const SIDES = ['player', 'ai'] as const;
+const SIDES = ['north', 'south'] as const;
 const UNIT_CLASSES: readonly UnitClass[] = ['howitzer', 'mlrs'];
 const ORDNANCE_TYPES: readonly OrdnanceType[] = ['howitzer_shell_155mm', 'mlrs_rocket'];
 
@@ -350,7 +350,7 @@ function readTurn(value: JsonValue): MutableTurnRecord {
       headingDeg: num(wind.headingDeg),
     },
     actions: arr(o.actions).map(readAction),
-    intelIssued: { player: readIntelIssued(intel.player), ai: readIntelIssued(intel.ai) },
+    intelIssued: { north: readIntelIssued(intel.north), south: readIntelIssued(intel.south) },
     unitsAtEnd: arr(o.unitsAtEnd).map(readUnitState),
   };
 }

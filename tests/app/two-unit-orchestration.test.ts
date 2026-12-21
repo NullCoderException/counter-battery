@@ -127,11 +127,12 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
             timeSec: evt.timeSec,
             wreck: (evt as UnitDestroyedEvent).wreck,
           });
-        } else if (evt.type === 'ai_held_fire') {
+        } else if (evt.type === 'turn_held_fire') {
           next.onCue({
-            type: 'ai_held_fire',
+            type: 'turn_held_fire',
             timeSec: evt.timeSec,
             durationSec: evt.durationSec,
+            side: evt.side,
           });
         }
       }
@@ -143,24 +144,24 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
   it('switches pre-Activation preview via card click, 3D hull click, and Tab (suppressed in inputs), then locks Activation and dims sibling to inspectable Standby', async () => {
     const { stub, hudRoot: root } = setupApp();
 
-    const howitzerCard = root.querySelector<HTMLButtonElement>('[data-unit-card="player-howitzer"]')!;
-    const mlrsCard = root.querySelector<HTMLButtonElement>('[data-unit-card="player-mlrs"]')!;
+    const howitzerCard = root.querySelector<HTMLButtonElement>('[data-unit-card="north-howitzer"]')!;
+    const mlrsCard = root.querySelector<HTMLButtonElement>('[data-unit-card="north-mlrs"]')!;
     expect(howitzerCard).not.toBeNull();
     expect(mlrsCard).not.toBeNull();
 
-    expect(root.querySelector('[data-unit-hp="player-howitzer"]')?.textContent).toBe('100 / 100 HP');
-    expect(root.querySelector('[data-unit-hp="player-mlrs"]')?.textContent).toBe('70 / 70 HP');
+    expect(root.querySelector('[data-unit-hp="north-howitzer"]')?.textContent).toBe('100 / 100 HP');
+    expect(root.querySelector('[data-unit-hp="north-mlrs"]')?.textContent).toBe('70 / 70 HP');
     expect(howitzerCard.dataset.unitSelected).toBe('true');
 
     // 1. Card click switches preview to MLRS
     mlrsCard.click();
     expect(mlrsCard.dataset.unitSelected).toBe('true');
-    expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.selectedUnitId).toBe('player-mlrs');
+    expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.selectedUnitId).toBe('north-mlrs');
 
     // 2. 3D hull click switches preview back to Howitzer
-    stub.callbacks!.onUnitClick('player-howitzer');
+    stub.callbacks!.onUnitClick('north-howitzer');
     expect(howitzerCard.dataset.unitSelected).toBe('true');
-    expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.selectedUnitId).toBe('player-howitzer');
+    expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.selectedUnitId).toBe('north-howitzer');
 
     // 3. Tab keypress switches preview to MLRS
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
@@ -183,7 +184,7 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
 
     expect(howitzerCard.dataset.unitState).toBe('active');
     expect(mlrsCard.dataset.unitState).toBe('standby');
-    expect(root.querySelector('[data-unit-badge="player-mlrs"]')?.textContent).toBe('Standby');
+    expect(root.querySelector('[data-unit-badge="north-mlrs"]')?.textContent).toBe('Standby');
 
     // 6. Sibling card in Standby remains clickable/inspectable, with Fire disabled and STANDBY status
     mlrsCard.click();
@@ -207,9 +208,9 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
 
     const aimAndFireAtUnit = async (targetUnitId: string): Promise<void> => {
       const latestView = stub.syncCalls[stub.syncCalls.length - 1]!.view;
-      const shooter = latestView.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+      const shooter = latestView.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
       const target = engine
-        .getFactionView('ai')
+        .getFactionView('south')
         .friendlyUnits.find((u) => u.id === targetUnitId)!;
       const solved = solveWindCompensatedFlatAimAt45(
         'howitzer',
@@ -234,9 +235,9 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
       expect(latest.interaction.mode).toBe('scoot');
       const field = latest.interaction.scootField!;
       expect(field).not.toBeNull();
-      const shooter = latest.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
-      const dist = UNIT_PROFILES.howitzer.scootClearanceDistanceMeters + 2;
-      const candidates = [0, 45, 90, 135, 180, 225, 270, 315].map((deg) => ({
+      const shooter = latest.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
+      const dist = UNIT_PROFILES.howitzer.movementBudgetMeters - 1;
+      const candidates = [270, 90, 0, 45, 135, 180, 225, 315].map((deg) => ({
         x: Math.round(shooter.position.x + dist * Math.sin((deg * Math.PI) / 180)),
         z: Math.round(shooter.position.z - dist * Math.cos((deg * Math.PI) / 180)),
       }));
@@ -249,32 +250,32 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
       await drainTimelines(stub);
       expect(
         stub.syncCalls[stub.syncCalls.length - 1]!.view.friendlyUnits.find(
-          (u) => u.id === 'player-howitzer',
+          (u) => u.id === 'north-howitzer',
         )!.lockResetCleared,
       ).toBe(true);
     };
 
-    // Turn 1: hit ai-mlrs (70 -> 10 HP)
-    await aimAndFireAtUnit('ai-mlrs');
+    // Turn 1: hit south-mlrs (70 -> 10 HP)
+    await aimAndFireAtUnit('south-mlrs');
     await scootHowitzer();
     endTurnBtn.click();
     await drainTimelines(stub);
 
-    // Turn 2: destroy ai-mlrs at its current (post-Scoot) position (10 -> 0 HP -> wreck + destroyed toast!)
-    await aimAndFireAtUnit('ai-mlrs');
+    // Turn 2: destroy south-mlrs at its current (post-Scoot) position (10 -> 0 HP -> wreck + destroyed toast!)
+    await aimAndFireAtUnit('south-mlrs');
     expect(root.textContent).toContain('Enemy MLRS Destroyed!');
     await scootHowitzer();
     endTurnBtn.click();
     await drainTimelines(stub);
 
-    // Turn 3: hit ai-howitzer (100 -> 40 HP)
-    await aimAndFireAtUnit('ai-howitzer');
+    // Turn 3: hit south-howitzer (100 -> 40 HP)
+    await aimAndFireAtUnit('south-howitzer');
     await scootHowitzer();
     endTurnBtn.click();
     await drainTimelines(stub);
 
-    // Turn 4: destroy ai-howitzer -> Battery Annihilation Victory!
-    await aimAndFireAtUnit('ai-howitzer');
+    // Turn 4: destroy south-howitzer -> Battery Annihilation Victory!
+    await aimAndFireAtUnit('south-howitzer');
 
     expect(modal.hidden).toBe(false);
     expect(modal.dataset.matchResult).toBe('victory');
@@ -309,7 +310,7 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     newMatchBtn.click();
     expect(modal.hidden).toBe(true);
     expect(showSummaryPill.hidden).toBe(true);
-    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 1 · PLAYER');
+    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 1 · NORTH');
     const latestView = stub.syncCalls[stub.syncCalls.length - 1]!.view;
     expect(latestView.matchOutcome).toBeNull();
     expect(latestView.destroyedWrecks).toEqual([]);

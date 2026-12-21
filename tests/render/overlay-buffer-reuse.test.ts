@@ -54,7 +54,7 @@ describe('Overlay geometry reuse (no leaked GL buffers) and terrain resync gatin
 
   it('trajectory overlay keeps the same arc/ghost attributes across 30 aim nudges', () => {
     const engine = createMatch({ seed: 34 });
-    const view = engine.getFactionView('player');
+    const view = engine.getFactionView('north');
     const overlay = createTrajectoryOverlay();
     const unitId = view.friendlyUnits[0]!.id;
     const seenArc = new Set<THREE.BufferAttribute | THREE.InterleavedBufferAttribute>();
@@ -81,7 +81,7 @@ describe('Overlay geometry reuse (no leaked GL buffers) and terrain resync gatin
 
   it('scoot overlay reuses its hover-path and footprint attributes across 300 hovers', () => {
     const engine = createMatch({ seed: 34 });
-    const view = engine.getFactionView('player');
+    const view = engine.getFactionView('north');
     const unit = view.friendlyUnits[0]!;
     const field = computeScootField(view, unit.id);
     const overlay = createScootOverlay();
@@ -117,7 +117,7 @@ describe('Overlay geometry reuse (no leaked GL buffers) and terrain resync gatin
   });
 
   it('deployment zone overlay does not rewrite its perimeter for an unchanged zone', () => {
-    const view = createMatch({ seed: 34 }).getFactionView('player');
+    const view = createMatch({ seed: 34 }).getFactionView('north');
     expect(view.intel.deploymentZone).not.toBeNull();
     const overlay = createDeploymentZoneOverlay();
     overlay.sync(view.intel.deploymentZone, view.terrain);
@@ -131,7 +131,7 @@ describe('Overlay geometry reuse (no leaked GL buffers) and terrain resync gatin
 
   it('terrain mesh only re-uploads when heights actually change', () => {
     const engine = createMatch({ seed: 34 });
-    const view = engine.getFactionView('player');
+    const view = engine.getFactionView('north');
     const terrain = createTerrainMesh(view.terrain);
     const geo = terrain.mesh.geometry;
     const pos = geo.getAttribute('position') as THREE.BufferAttribute;
@@ -141,7 +141,7 @@ describe('Overlay geometry reuse (no leaked GL buffers) and terrain resync gatin
 
     // Same heights (even a fresh copy, as each FactionView carries) -> no-op.
     expect(terrain.syncFromTerrainView(view.terrain)).toBe(false);
-    expect(terrain.syncFromTerrainView(engine.getFactionView('player').terrain)).toBe(false);
+    expect(terrain.syncFromTerrainView(engine.getFactionView('north').terrain)).toBe(false);
     expect(pos.version).toBe(posVersion);
     expect(color.version).toBe(colorVersion);
 

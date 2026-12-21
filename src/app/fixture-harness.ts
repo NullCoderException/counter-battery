@@ -2,6 +2,7 @@ import {
   DEFAULT_DIFFICULTY_PRESET,
   type AimSolution,
   type BattlefieldArchetype,
+  type DifficultyPreset,
   type MatchConfig,
   type MatchEngine,
   type MatchSnapshot,
@@ -12,6 +13,7 @@ import { DEFAULT_WALKING_SKELETON_AIM } from './session-state';
 export interface ResolvedFixture {
   readonly name: string | null;
   readonly matchConfig: MatchConfig;
+  readonly difficulty: DifficultyPreset;
   readonly initialAim: AimSolution;
   readonly autoFireOnMount: boolean;
   readonly createEngine?: () => MatchEngine;
@@ -72,6 +74,7 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
     return {
       name,
       matchConfig: overrideConfig,
+      difficulty: DEFAULT_DIFFICULTY_PRESET,
       initialAim: DEFAULT_WALKING_SKELETON_AIM,
       autoFireOnMount: false,
     };
@@ -86,15 +89,14 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
         name,
         matchConfig: {
           seed: 39,
-          difficulty: DEFAULT_DIFFICULTY_PRESET,
           archetype: 'central_ridge_passes',
         },
+        difficulty: DEFAULT_DIFFICULTY_PRESET,
         initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
         createEngine: () => {
           const base = createMatch({
             seed: 39,
-            difficulty: DEFAULT_DIFFICULTY_PRESET,
             archetype: 'central_ridge_passes',
           });
           const snap = base.exportSnapshot();
@@ -106,13 +108,13 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
             counterBatteryLockLevel: number;
             lastFiredPosition: { x: number; z: number } | null;
           }>;
-          const playerHow = rawUnits.find((u) => u.id === 'player-howitzer');
-          if (playerHow) {
-            playerHow.counterBatteryLockLevel = 2;
-            playerHow.lastFiredPosition = { x: playerHow.x, z: playerHow.z };
+          const northHow = rawUnits.find((u) => u.id === 'north-howitzer');
+          if (northHow) {
+            northHow.counterBatteryLockLevel = 2;
+            northHow.lastFiredPosition = { x: northHow.x, z: northHow.z };
           }
-          const dz = (snap.state.deploymentZones as { player?: { center?: { x: number; z: number } } })
-            ?.player?.center ?? { x: 0, z: 72 };
+          const dz = (snap.state.deploymentZones as { north?: { center?: { x: number; z: number } } })
+            ?.north?.center ?? { x: 0, z: 72 };
           const nextSnap: MatchSnapshot = {
             ...snap,
             state: {
@@ -120,13 +122,13 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
               turnNumber: 4,
               deploymentZones: {
                 ...(snap.state.deploymentZones as Record<string, unknown>),
-                player: null,
+                north: null,
               },
               originZones: {
-                player: [
+                north: [
                   {
                     id: 'oz-fixture-how',
-                    sourceUnitId: 'ai-howitzer',
+                    sourceUnitId: 'south-howitzer',
                     unitClass: 'howitzer',
                     center: { x: dz.x - 10, z: dz.z - 4 },
                     radiusMeters: 23.4,
@@ -136,7 +138,7 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
                   },
                   {
                     id: 'oz-fixture-mlrs',
-                    sourceUnitId: 'ai-mlrs',
+                    sourceUnitId: 'south-mlrs',
                     unitClass: 'mlrs',
                     center: { x: dz.x + 8, z: dz.z + 2 },
                     radiusMeters: 6,
@@ -145,20 +147,20 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
                     ageTurns: 0,
                   },
                 ],
-                ai: [],
+                south: [],
               },
               impactContacts: {
-                player: [
+                north: [
                   {
                     id: 'ic-fixture-overlap',
                     position: { x: dz.x + 8, y: 12, z: dz.z + 2 },
                     hitBand: 'heavy',
                     createdOnTurn: 4,
                     ageTurns: 0,
-                    affectedUnitIds: ['ai-mlrs'],
+                    affectedUnitIds: ['south-mlrs'],
                   },
                 ],
-                ai: [],
+                south: [],
               },
               nextIntelSeq: 10,
             },
@@ -171,33 +173,32 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
         name,
         matchConfig: {
           seed: 38,
-          difficulty: DEFAULT_DIFFICULTY_PRESET,
           archetype: 'central_ridge_passes',
         },
+        difficulty: DEFAULT_DIFFICULTY_PRESET,
         initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
         createEngine: () => {
           const base = createMatch({
             seed: 38,
-            difficulty: DEFAULT_DIFFICULTY_PRESET,
             archetype: 'central_ridge_passes',
           });
           const snap = base.exportSnapshot();
-          const dz = (snap.state.deploymentZones as { player?: { center?: { x: number; z: number } } })
-            ?.player?.center ?? { x: 0, z: 70 };
+          const dz = (snap.state.deploymentZones as { north?: { center?: { x: number; z: number } } })
+            ?.north?.center ?? { x: 0, z: 70 };
           const nextSnap: MatchSnapshot = {
             ...snap,
             state: {
               ...snap.state,
               impactContacts: {
-                player: [
+                north: [
                   {
                     id: 'ic-fixture-1',
                     position: { x: dz.x - 14, y: 12, z: dz.z - 6 },
                     hitBand: 'light',
                     createdOnTurn: 1,
                     ageTurns: 0,
-                    affectedUnitIds: ['ai-mlrs'],
+                    affectedUnitIds: ['south-mlrs'],
                   },
                   {
                     id: 'ic-fixture-2',
@@ -205,7 +206,7 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
                     hitBand: 'heavy',
                     createdOnTurn: 1,
                     ageTurns: 0,
-                    affectedUnitIds: ['ai-mlrs'],
+                    affectedUnitIds: ['south-mlrs'],
                   },
                   {
                     id: 'ic-fixture-3',
@@ -213,7 +214,7 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
                     hitBand: 'light',
                     createdOnTurn: 1,
                     ageTurns: 0,
-                    affectedUnitIds: ['ai-mlrs'],
+                    affectedUnitIds: ['south-mlrs'],
                   },
                   {
                     id: 'ic-fixture-4',
@@ -221,10 +222,10 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
                     hitBand: 'direct',
                     createdOnTurn: 1,
                     ageTurns: 1,
-                    affectedUnitIds: ['ai-howitzer'],
+                    affectedUnitIds: ['south-howitzer'],
                   },
                 ],
-                ai: [],
+                south: [],
               },
               nextIntelSeq: 5,
             },
@@ -237,9 +238,9 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
         name,
         matchConfig: {
           seed: 38,
-          difficulty: DEFAULT_DIFFICULTY_PRESET,
           archetype: 'central_ridge_passes',
         },
+        difficulty: DEFAULT_DIFFICULTY_PRESET,
         initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };
@@ -248,9 +249,9 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
         name,
         matchConfig: {
           seed: 35,
-          difficulty: DEFAULT_DIFFICULTY_PRESET,
           flatTerrain: true,
         },
+        difficulty: DEFAULT_DIFFICULTY_PRESET,
         initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };
@@ -259,9 +260,9 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
         name,
         matchConfig: {
           seed: 32,
-          difficulty: DEFAULT_DIFFICULTY_PRESET,
           flatTerrain: true,
         },
+        difficulty: DEFAULT_DIFFICULTY_PRESET,
         initialAim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 48 },
         autoFireOnMount: true,
       };
@@ -270,9 +271,9 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
         name,
         matchConfig: {
           seed: 32,
-          difficulty: DEFAULT_DIFFICULTY_PRESET,
           flatTerrain: true,
         },
+        difficulty: DEFAULT_DIFFICULTY_PRESET,
         initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };
@@ -281,9 +282,9 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
         name,
         matchConfig: {
           seed: seedOverride,
-          difficulty: DEFAULT_DIFFICULTY_PRESET,
           archetype: 'central_ridge_passes',
         },
+        difficulty: DEFAULT_DIFFICULTY_PRESET,
         initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };
@@ -292,9 +293,9 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
         name,
         matchConfig: {
           seed: seedOverride,
-          difficulty: DEFAULT_DIFFICULTY_PRESET,
           archetype: 'twin_ridges_valley',
         },
+        difficulty: DEFAULT_DIFFICULTY_PRESET,
         initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };
@@ -303,9 +304,9 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
         name,
         matchConfig: {
           seed: seedOverride,
-          difficulty: DEFAULT_DIFFICULTY_PRESET,
           archetype: 'rolling_highlands',
         },
+        difficulty: DEFAULT_DIFFICULTY_PRESET,
         initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };
@@ -314,9 +315,9 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
         name,
         matchConfig: {
           seed: seedOverride,
-          difficulty: DEFAULT_DIFFICULTY_PRESET,
           ...(archetypeOverride ? { archetype: archetypeOverride } : {}),
         },
+        difficulty: DEFAULT_DIFFICULTY_PRESET,
         initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };

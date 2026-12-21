@@ -8,23 +8,23 @@ import {
   type OriginZonePlottedEvent,
   type UnitDestroyedEvent,
 } from '../../src/contracts/sim';
-import { createMatch, restoreMatch } from '../../src/sim';
+import { createAiCommander, createMatch, restoreMatch } from '../../src/sim';
 
 function createFlatCounterBatteryMatch(options?: {
-  playerHowPos?: { x: number; z: number };
-  playerMlrsPos?: { x: number; z: number };
-  aiHowPos?: { x: number; z: number };
-  aiMlrsPos?: { x: number; z: number };
-  aiHowHp?: number;
-  aiMlrsHp?: number;
+  northHowPos?: { x: number; z: number };
+  northMlrsPos?: { x: number; z: number };
+  southHowPos?: { x: number; z: number };
+  southMlrsPos?: { x: number; z: number };
+  southHowHp?: number;
+  southMlrsHp?: number;
   withDeploymentZones?: boolean;
 }) {
   const base = createMatch({ seed: 3901, flatTerrain: true });
   const snap = base.exportSnapshot();
-  const pHow = options?.playerHowPos ?? { x: -26, z: -80 };
-  const pMlrs = options?.playerMlrsPos ?? { x: 26, z: -68 };
-  const aHow = options?.aiHowPos ?? { x: 26, z: 80 };
-  const aMlrs = options?.aiMlrsPos ?? { x: -26, z: 68 };
+  const nHow = options?.northHowPos ?? { x: -26, z: -80 };
+  const nMlrs = options?.northMlrsPos ?? { x: 26, z: -68 };
+  const sHow = options?.southHowPos ?? { x: 26, z: 80 };
+  const sMlrs = options?.southMlrsPos ?? { x: -26, z: 68 };
 
   const nextSnap: MatchSnapshot = {
     ...snap,
@@ -34,17 +34,17 @@ function createFlatCounterBatteryMatch(options?: {
       previousWind: null,
       deploymentZones: options?.withDeploymentZones
         ? {
-            player: { id: 'dz-player', center: { x: 0, z: 74 }, radiusMeters: 60, createdOnTurn: 1 },
-            ai: { id: 'dz-ai', center: { x: 0, z: -74 }, radiusMeters: 60, createdOnTurn: 1 },
+            north: { id: 'dz-north', center: { x: 0, z: 74 }, radiusMeters: 60, createdOnTurn: 1 },
+            south: { id: 'dz-south', center: { x: 0, z: -74 }, radiusMeters: 60, createdOnTurn: 1 },
           }
-        : { player: null, ai: null },
+        : { north: null, south: null },
       units: [
         {
-          id: 'player-howitzer',
-          side: 'player',
+          id: 'north-howitzer',
+          side: 'north',
           unitClass: 'howitzer',
-          x: pHow.x,
-          z: pHow.z,
+          x: nHow.x,
+          z: nHow.z,
           hp: UNIT_PROFILES.howitzer.maxHp,
           remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters,
           reloadCooldownTurns: 0,
@@ -55,11 +55,11 @@ function createFlatCounterBatteryMatch(options?: {
           destroyedOnTurn: null,
         },
         {
-          id: 'player-mlrs',
-          side: 'player',
+          id: 'north-mlrs',
+          side: 'north',
           unitClass: 'mlrs',
-          x: pMlrs.x,
-          z: pMlrs.z,
+          x: nMlrs.x,
+          z: nMlrs.z,
           hp: UNIT_PROFILES.mlrs.maxHp,
           remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
           reloadCooldownTurns: 0,
@@ -70,12 +70,12 @@ function createFlatCounterBatteryMatch(options?: {
           destroyedOnTurn: null,
         },
         {
-          id: 'ai-howitzer',
-          side: 'ai',
+          id: 'south-howitzer',
+          side: 'south',
           unitClass: 'howitzer',
-          x: aHow.x,
-          z: aHow.z,
-          hp: options?.aiHowHp ?? UNIT_PROFILES.howitzer.maxHp,
+          x: sHow.x,
+          z: sHow.z,
+          hp: options?.southHowHp ?? UNIT_PROFILES.howitzer.maxHp,
           remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters,
           reloadCooldownTurns: 0,
           isPinned: false,
@@ -85,12 +85,12 @@ function createFlatCounterBatteryMatch(options?: {
           destroyedOnTurn: null,
         },
         {
-          id: 'ai-mlrs',
-          side: 'ai',
+          id: 'south-mlrs',
+          side: 'south',
           unitClass: 'mlrs',
-          x: aMlrs.x,
-          z: aMlrs.z,
-          hp: options?.aiMlrsHp ?? UNIT_PROFILES.mlrs.maxHp,
+          x: sMlrs.x,
+          z: sMlrs.z,
+          hp: options?.southMlrsHp ?? UNIT_PROFILES.mlrs.maxHp,
           remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
           reloadCooldownTurns: 0,
           isPinned: false,
@@ -127,19 +127,19 @@ function solveZeroWindFlatAim(
 
 describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim seam, #39)', () => {
   it('plots a playable-clamped circular Origin Zone strictly containing true firing coordinate even on out-of-bounds fire, replaces prior zone, and clears opposing Deployment Zone on first contact', () => {
-    // Place player Howitzer near NW corner (-108, -108) to exercise playable-bound clamping too
+    // Place North Howitzer near NW corner (-108, -108) to exercise playable-bound clamping too
     const engine = createFlatCounterBatteryMatch({
-      playerHowPos: { x: -108, z: -108 },
+      northHowPos: { x: -108, z: -108 },
       withDeploymentZones: true,
     });
 
-    expect(engine.getFactionView('ai').intel.deploymentZone).not.toBeNull();
-    expect(engine.getFactionView('ai').intel.originZones).toHaveLength(0);
+    expect(engine.getFactionView('south').intel.deploymentZone).not.toBeNull();
+    expect(engine.getFactionView('south').intel.originZones).toHaveLength(0);
 
     // Fire deliberately OUT OF BOUNDS (North-West at 100% power)
-    const oobShot = engine.dispatch({
+    const oobShot = engine.dispatch('north', {
       type: 'fire',
-      unitId: 'player-howitzer',
+      unitId: 'north-howitzer',
       aim: { azimuthDeg: 315, elevationDeg: 45, powerPct: 100 },
     });
     expect(oobShot.ok).toBe(true);
@@ -151,7 +151,7 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
     expect(oobShot.timeline.events.some((e) => e.type === 'deployment_zone_cleared')).toBe(false);
 
     // Shooter sees ONLY their own true firing coordinate and scoot-clearance radius
-    const shooterView = oobShot.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+    const shooterView = oobShot.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
     expect(shooterView.lastFiredPosition).toEqual({ x: -108, z: -108 });
     expect(shooterView.scootClearanceRadiusMeters).toBe(
       UNIT_PROFILES.howitzer.scootClearanceDistanceMeters,
@@ -159,13 +159,13 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
     expect(shooterView.lockResetCleared).toBe(false);
     expect(shooterView.counterBatteryLockLevel).toBe(1);
 
-    // Opposing FactionView('ai') receives playable-clamped Origin Zone strictly containing (-108, -108)
+    // Opposing FactionView('south') receives playable-clamped Origin Zone strictly containing (-108, -108)
     // and immediately clears Turn 1 Deployment Zone!
-    const aiView1 = engine.getFactionView('ai');
-    expect(aiView1.intel.deploymentZone).toBeNull();
-    expect(aiView1.intel.originZones).toHaveLength(1);
-    const oz1 = aiView1.intel.originZones[0]!;
-    expect(oz1.sourceUnitId).toBe('player-howitzer');
+    const southView1 = engine.getFactionView('south');
+    expect(southView1.intel.deploymentZone).toBeNull();
+    expect(southView1.intel.originZones).toHaveLength(1);
+    const oz1 = southView1.intel.originZones[0]!;
+    expect(oz1.sourceUnitId).toBe('north-howitzer');
     expect(oz1.unitClass).toBe('howitzer');
     expect(oz1.lockLevel).toBe(1);
     expect(oz1.radiusMeters).toBeCloseTo(36, 5);
@@ -177,289 +177,275 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
     expect(oz1.center.z).toBeLessThanOrEqual(BATTLEFIELD_CONFIG.playableMaxCoord);
     expect(Math.hypot(oz1.center.x - -108, oz1.center.z - -108)).toBeLessThan(oz1.radiusMeters);
 
-    // Step AI turn on procedural map -> player receives OriginZonePlotted + DeploymentZoneCleared on masked timeline
+    // Run South AI turn on procedural map -> North receives OriginZonePlotted + DeploymentZoneCleared on incoming timeline
     const procEngine = createMatch({ seed: 39, archetype: 'central_ridge_passes' });
-    expect(procEngine.getFactionView('player').intel.deploymentZone).not.toBeNull();
-    procEngine.dispatch({ type: 'end_turn' });
-    const aiTurn = procEngine.stepAiTurn();
+    const southAi = createAiCommander({ side: 'south', seed: 39 });
+    expect(procEngine.getFactionView('north').intel.deploymentZone).not.toBeNull();
+    procEngine.dispatch('north', { type: 'end_turn' });
+    southAi.playTurn(procEngine);
 
-    const ozEvent = aiTurn.timeline.events.find(
+    const incoming = procEngine.getIncomingTimeline('north')!;
+    expect(incoming).not.toBeNull();
+    const ozEvent = incoming.events.find(
       (e): e is OriginZonePlottedEvent => e.type === 'origin_zone_plotted',
     );
-    const dzClearedEvent = aiTurn.timeline.events.find(
+    const dzClearedEvent = incoming.events.find(
       (e): e is DeploymentZoneClearedEvent => e.type === 'deployment_zone_cleared',
     );
     expect(ozEvent).toBeDefined();
     expect(dzClearedEvent).toBeDefined();
-    expect(aiTurn.view.intel.deploymentZone).toBeNull();
-    expect(aiTurn.view.intel.originZones).toHaveLength(1);
-    expect(aiTurn.view.intel.originZones[0]!.id).toBe(ozEvent!.intel.id);
-    expect(aiTurn.view.intel.originZones[0]!.ageTurns).toBe(0);
-    expect(aiTurn.view.intel.originZones[0]!.freshness).toBe('fresh');
+    const northPostView = procEngine.getFactionView('north');
+    expect(northPostView.intel.deploymentZone).toBeNull();
+    expect(northPostView.intel.originZones).toHaveLength(1);
+    expect(northPostView.intel.originZones[0]!.id).toBe(ozEvent!.intel.id);
+    expect(northPostView.intel.originZones[0]!.ageTurns).toBe(0);
+    expect(northPostView.intel.originZones[0]!.freshness).toBe('fresh');
 
-    // Verify AI's true launch coordinate is strictly inside the plotted Origin Zone
-    const aiUnit = procEngine
-      .getFactionView('ai')
+    // Verify South's true launch coordinate is strictly inside the plotted Origin Zone
+    const southUnit = procEngine
+      .getFactionView('south')
       .friendlyUnits.find((u) => u.id === ozEvent!.intel.sourceUnitId)!;
     const dist = Math.hypot(
-      ozEvent!.intel.center.x - aiUnit.lastFiredPosition!.x,
-      ozEvent!.intel.center.z - aiUnit.lastFiredPosition!.z,
+      ozEvent!.intel.center.x - southUnit.lastFiredPosition!.x,
+      ozEvent!.intel.center.z - southUnit.lastFiredPosition!.z,
     );
     expect(dist).toBeLessThan(ozEvent!.intel.radiusMeters);
   });
 
   it('tightens 3-level Counter-Battery Lock (100% -> 65% -> 40% with 6m floor) for Howitzer and MLRS, never resets while idle, and resets spatially only at >= 50% Movement Budget', () => {
-    // Keep AI battery out of firing range in the SE corner so player's stationary lock-progression test
-    // isn't interrupted by incoming counter-battery Craters or destruction while testing L1 -> L2 -> L3 -> L1
-    let engine = createFlatCounterBatteryMatch({
-      playerHowPos: { x: 0, z: -80 },
-      playerMlrsPos: { x: 50, z: -70 },
-      aiHowPos: { x: -108, z: 108 },
-      aiMlrsPos: { x: 108, z: 108 },
+    const engine = createFlatCounterBatteryMatch({
+      northHowPos: { x: 0, z: -80 },
+      northMlrsPos: { x: 50, z: -70 },
+      southHowPos: { x: -108, z: 108 },
+      southMlrsPos: { x: 108, z: 108 },
     });
 
-    const advanceToNextPlayerTurn = () => {
-      engine.dispatch({ type: 'end_turn' });
-      // Keep AI quiet during this pure lock-level progression test
-      const snap = JSON.parse(JSON.stringify(engine.exportSnapshot())) as MatchSnapshot;
-      const stateRecord = snap.state as Record<string, unknown>;
-      const ozRecord = stateRecord.originZones as Record<string, unknown>;
-      const savedAiOz = JSON.parse(JSON.stringify(ozRecord.ai));
-      ozRecord.ai = [];
-      const quiet = restoreMatch(snap);
-      quiet.stepAiTurn();
-      const postSnap = JSON.parse(JSON.stringify(quiet.exportSnapshot())) as MatchSnapshot;
-      ((postSnap.state as Record<string, unknown>).originZones as Record<string, unknown>).ai =
-        savedAiOz;
-      engine = restoreMatch(postSnap);
+    const advanceToNextNorthTurn = () => {
+      expect(engine.dispatch('north', { type: 'end_turn' }).ok).toBe(true);
+      expect(engine.dispatch('south', { type: 'end_turn' }).ok).toBe(true);
     };
 
     const howRing = UNIT_PROFILES.howitzer.scootClearanceDistanceMeters;
     const mlrsRing = UNIT_PROFILES.mlrs.scootClearanceDistanceMeters;
 
     // --- HOWITZER LOCK PROGRESSION (36m -> 23.4m -> 14.4m) ---
-    // Turn 1: Shot 1 from (0, -80) -> L1 (36m)
     expect(
-      engine.dispatch({
+      engine.dispatch('north', {
         type: 'fire',
-        unitId: 'player-howitzer',
+        unitId: 'north-howitzer',
         aim: { azimuthDeg: 270, elevationDeg: 45, powerPct: 100 },
       }).ok,
     ).toBe(true);
-    let oz = engine.getFactionView('ai').intel.originZones.find((z) => z.sourceUnitId === 'player-howitzer')!;
+    let oz = engine.getFactionView('south').intel.originZones.find((z) => z.sourceUnitId === 'north-howitzer')!;
     expect(oz.lockLevel).toBe(1);
     expect(oz.radiusMeters).toBeCloseTo(36, 5);
     const oz1Id = oz.id;
 
     // Sit idle for 2 full turns -> lock MUST NOT reset while idle!
-    advanceToNextPlayerTurn();
-    advanceToNextPlayerTurn();
-    advanceToNextPlayerTurn();
+    advanceToNextNorthTurn();
+    advanceToNextNorthTurn();
+    advanceToNextNorthTurn();
 
     // Move only 3m short of the Howitzer clearance ring -> still Exposed, next shot escalates to L2 (23.4m)
     const howShortX = howRing - 3;
-    const shortMove = engine.dispatch({
+    const shortMove = engine.dispatch('north', {
       type: 'move',
-      unitId: 'player-howitzer',
+      unitId: 'north-howitzer',
       destination: { x: howShortX, z: -80 },
     });
     expect(shortMove.ok).toBe(true);
     if (!shortMove.ok) return;
-    const howAfterShort = shortMove.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+    const howAfterShort = shortMove.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
     expect(howAfterShort.lockResetCleared).toBe(false);
 
     expect(
-      engine.dispatch({
+      engine.dispatch('north', {
         type: 'fire',
-        unitId: 'player-howitzer',
+        unitId: 'north-howitzer',
         aim: { azimuthDeg: 270, elevationDeg: 45, powerPct: 100 },
       }).ok,
     ).toBe(true);
-    oz = engine.getFactionView('ai').intel.originZones.find((z) => z.sourceUnitId === 'player-howitzer')!;
-    expect(oz.id).not.toBe(oz1Id); // Replaced previous Origin Zone
-    expect(engine.getFactionView('ai').intel.originZones.filter((z) => z.sourceUnitId === 'player-howitzer')).toHaveLength(1);
+    oz = engine.getFactionView('south').intel.originZones.find((z) => z.sourceUnitId === 'north-howitzer')!;
+    expect(oz.id).not.toBe(oz1Id);
+    expect(engine.getFactionView('south').intel.originZones.filter((z) => z.sourceUnitId === 'north-howitzer')).toHaveLength(1);
     expect(oz.lockLevel).toBe(2);
     expect(oz.radiusMeters).toBeCloseTo(36 * 0.65, 5);
 
     // Next turn: stationary shot -> escalates to L3 (14.4m)
-    advanceToNextPlayerTurn();
+    advanceToNextNorthTurn();
     expect(
-      engine.dispatch({
+      engine.dispatch('north', {
         type: 'fire',
-        unitId: 'player-howitzer',
+        unitId: 'north-howitzer',
         aim: { azimuthDeg: 270, elevationDeg: 45, powerPct: 100 },
       }).ok,
     ).toBe(true);
-    oz = engine.getFactionView('ai').intel.originZones.find((z) => z.sourceUnitId === 'player-howitzer')!;
+    oz = engine.getFactionView('south').intel.originZones.find((z) => z.sourceUnitId === 'north-howitzer')!;
     expect(oz.lockLevel).toBe(3);
     expect(oz.radiusMeters).toBeCloseTo(36 * 0.4, 5);
-    expect(engine.getFactionView('player').friendlyUnits.find((u) => u.id === 'player-howitzer')!.counterBatteryLockLevel).toBe(3);
+    expect(engine.getFactionView('north').friendlyUnits.find((u) => u.id === 'north-howitzer')!.counterBatteryLockLevel).toBe(3);
 
     // Next turn: Scoot past the clearance ring (ring + 1 m East) -> lockResetCleared flips true -> firing resets spatially to L1!
-    advanceToNextPlayerTurn();
-    const clearMove = engine.dispatch({
+    advanceToNextNorthTurn();
+    const clearMove = engine.dispatch('north', {
       type: 'move',
-      unitId: 'player-howitzer',
+      unitId: 'north-howitzer',
       destination: { x: howShortX + howRing + 1, z: -80 },
     });
     expect(clearMove.ok).toBe(true);
     if (!clearMove.ok) return;
-    expect(clearMove.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!.lockResetCleared).toBe(true);
+    expect(clearMove.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!.lockResetCleared).toBe(true);
 
     expect(
-      engine.dispatch({
+      engine.dispatch('north', {
         type: 'fire',
-        unitId: 'player-howitzer',
+        unitId: 'north-howitzer',
         aim: { azimuthDeg: 270, elevationDeg: 45, powerPct: 100 },
       }).ok,
     ).toBe(true);
-    oz = engine.getFactionView('ai').intel.originZones.find((z) => z.sourceUnitId === 'player-howitzer')!;
+    oz = engine.getFactionView('south').intel.originZones.find((z) => z.sourceUnitId === 'north-howitzer')!;
     expect(oz.lockLevel).toBe(1);
     expect(oz.radiusMeters).toBeCloseTo(36, 5);
 
     // --- MLRS LOCK PROGRESSION (15m -> 9.75m -> 6m floor) & CLEARANCE-RING SPATIAL RESET ---
-    advanceToNextPlayerTurn();
+    advanceToNextNorthTurn();
     expect(
-      engine.dispatch({
+      engine.dispatch('north', {
         type: 'fire',
-        unitId: 'player-mlrs',
+        unitId: 'north-mlrs',
         aim: { azimuthDeg: 90, elevationDeg: 45, powerPct: 100 },
       }).ok,
     ).toBe(true);
-    let mlrsOz = engine.getFactionView('ai').intel.originZones.find((z) => z.sourceUnitId === 'player-mlrs')!;
+    let mlrsOz = engine.getFactionView('south').intel.originZones.find((z) => z.sourceUnitId === 'north-mlrs')!;
     expect(mlrsOz.lockLevel).toBe(1);
     expect(mlrsOz.radiusMeters).toBeCloseTo(15, 5);
 
     // Pass 1 turn for MLRS Reload Cooldown, stay put -> Shot 2 escalates to L2 (9.75m)
-    advanceToNextPlayerTurn();
-    advanceToNextPlayerTurn();
+    advanceToNextNorthTurn();
+    advanceToNextNorthTurn();
     expect(
-      engine.dispatch({
+      engine.dispatch('north', {
         type: 'fire',
-        unitId: 'player-mlrs',
+        unitId: 'north-mlrs',
         aim: { azimuthDeg: 90, elevationDeg: 45, powerPct: 100 },
       }).ok,
     ).toBe(true);
-    mlrsOz = engine.getFactionView('ai').intel.originZones.find((z) => z.sourceUnitId === 'player-mlrs')!;
+    mlrsOz = engine.getFactionView('south').intel.originZones.find((z) => z.sourceUnitId === 'north-mlrs')!;
     expect(mlrsOz.lockLevel).toBe(2);
     expect(mlrsOz.radiusMeters).toBeCloseTo(15 * 0.65, 5);
 
     // Pass cooldown turn, move 4m short of the MLRS clearance ring -> still fails reset -> L3 hits 6m minimum floor!
-    advanceToNextPlayerTurn();
-    advanceToNextPlayerTurn();
+    advanceToNextNorthTurn();
+    advanceToNextNorthTurn();
     const mlrsShortX = 50 + mlrsRing - 4;
     expect(
-      engine.dispatch({
+      engine.dispatch('north', {
         type: 'move',
-        unitId: 'player-mlrs',
+        unitId: 'north-mlrs',
         destination: { x: mlrsShortX, z: -70 },
       }).ok,
     ).toBe(true);
     expect(
-      engine.dispatch({
+      engine.dispatch('north', {
         type: 'fire',
-        unitId: 'player-mlrs',
+        unitId: 'north-mlrs',
         aim: { azimuthDeg: 90, elevationDeg: 45, powerPct: 100 },
       }).ok,
     ).toBe(true);
-    mlrsOz = engine.getFactionView('ai').intel.originZones.find((z) => z.sourceUnitId === 'player-mlrs')!;
+    mlrsOz = engine.getFactionView('south').intel.originZones.find((z) => z.sourceUnitId === 'north-mlrs')!;
     expect(mlrsOz.lockLevel).toBe(3);
     expect(mlrsOz.radiusMeters).toBeCloseTo(COUNTER_BATTERY_CONFIG.originZoneMinRadiusMeters, 5);
 
     // Pass cooldown turn, scoot past the clearance ring West (ring + 1 m) -> resets to L1 (15m)
-    advanceToNextPlayerTurn();
-    advanceToNextPlayerTurn();
-    const mlrsClearMove = engine.dispatch({
+    advanceToNextNorthTurn();
+    advanceToNextNorthTurn();
+    const mlrsClearMove = engine.dispatch('north', {
       type: 'move',
-      unitId: 'player-mlrs',
+      unitId: 'north-mlrs',
       destination: { x: mlrsShortX - (mlrsRing + 1), z: -70 },
     });
     expect(mlrsClearMove.ok).toBe(true);
     if (!mlrsClearMove.ok) return;
-    expect(mlrsClearMove.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!.lockResetCleared).toBe(true);
+    expect(mlrsClearMove.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!.lockResetCleared).toBe(true);
     expect(
-      engine.dispatch({
+      engine.dispatch('north', {
         type: 'fire',
-        unitId: 'player-mlrs',
+        unitId: 'north-mlrs',
         aim: { azimuthDeg: 90, elevationDeg: 45, powerPct: 100 },
       }).ok,
     ).toBe(true);
-    mlrsOz = engine.getFactionView('ai').intel.originZones.find((z) => z.sourceUnitId === 'player-mlrs')!;
+    mlrsOz = engine.getFactionView('south').intel.originZones.find((z) => z.sourceUnitId === 'north-mlrs')!;
     expect(mlrsOz.lockLevel).toBe(1);
     expect(mlrsOz.radiusMeters).toBeCloseTo(15, 5);
   });
 
   it('ages Origin Zones across opposing turns (Fresh 0 -> Aging 1-2 -> Stale 3+ persisting), survives snapshot round-trip, and clears immediately when source Unit is Destroyed', () => {
     const engine = createFlatCounterBatteryMatch({
-      playerHowPos: { x: 0, z: -60 },
-      aiHowPos: { x: 0, z: 60 },
-      aiHowHp: 50, // One direct Howitzer hit destroys ai-howitzer
+      northHowPos: { x: 0, z: -60 },
+      southHowPos: { x: 0, z: 60 },
+      southHowHp: 50, // One direct Howitzer hit destroys south-howitzer
       withDeploymentZones: true,
     });
 
-    // End Turn 1 so AI fires its Howitzer from (0, 60) -> plots Fresh Origin Zone on player view
-    engine.dispatch({ type: 'end_turn' });
-    const aiTurn1 = engine.stepAiTurn();
-    expect(aiTurn1.view.intel.originZones).toHaveLength(1);
-    const aiOz = aiTurn1.view.intel.originZones[0]!;
-    expect(aiOz.sourceUnitId).toBe('ai-howitzer');
-    expect(aiOz.ageTurns).toBe(0);
-    expect(aiOz.freshness).toBe('fresh');
-
-    // Make AI hold fire on subsequent turns by clearing AI intel via snapshot so we can observe clean turn-age decay
-    const makeQuietAiSnapshot = (e: ReturnType<typeof createMatch>) => {
-      const snap = JSON.parse(JSON.stringify(e.exportSnapshot())) as MatchSnapshot;
-      const stateRecord = snap.state as Record<string, unknown>;
-      const dz = stateRecord.deploymentZones as Record<string, unknown>;
-      const oz = stateRecord.originZones as Record<string, unknown>;
-      const ic = stateRecord.impactContacts as Record<string, unknown>;
-      dz.ai = null;
-      oz.ai = [];
-      ic.ai = [];
-      stateRecord.wind = { x: 0, z: 0, speed: 0, headingDeg: 0 };
-      return restoreMatch(snap);
-    };
-
-    let current = makeQuietAiSnapshot(engine);
-    // Snapshot round-trip preserves exact Origin Zone state
-    expect(current.getFactionView('player').intel.originZones).toEqual(aiTurn1.view.intel.originZones);
-
-    // Turn 2 -> AI Turn 2 (no shot) -> age 1 (aging)
-    current.dispatch({ type: 'end_turn' });
-    current.stepAiTurn();
-    expect(current.getFactionView('player').intel.originZones[0]!.ageTurns).toBe(1);
-    expect(current.getFactionView('player').intel.originZones[0]!.freshness).toBe('aging');
-
-    // Turn 3 -> AI Turn 3 (no shot) -> age 2 (aging)
-    current.dispatch({ type: 'end_turn' });
-    current.stepAiTurn();
-    expect(current.getFactionView('player').intel.originZones[0]!.ageTurns).toBe(2);
-    expect(current.getFactionView('player').intel.originZones[0]!.freshness).toBe('aging');
-
-    // Turn 4 -> AI Turn 4 (no shot) -> age 3 (stale, persists indefinitely!)
-    current.dispatch({ type: 'end_turn' });
-    current.stepAiTurn();
-    expect(current.getFactionView('player').intel.originZones).toHaveLength(1);
-    expect(current.getFactionView('player').intel.originZones[0]!.ageTurns).toBe(3);
-    expect(current.getFactionView('player').intel.originZones[0]!.freshness).toBe('stale');
-
-    // Turn 5 -> AI Turn 5 -> age 4 (still persists at stale!)
-    current.dispatch({ type: 'end_turn' });
-    current.stepAiTurn();
-    expect(current.getFactionView('player').intel.originZones).toHaveLength(1);
-    expect(current.getFactionView('player').intel.originZones[0]!.ageTurns).toBe(4);
-    expect(current.getFactionView('player').intel.originZones[0]!.freshness).toBe('stale');
-
-    // Now destroy ai-howitzer at its current position (Fair AI may have scooted after firing on Turn 1)
-    // -> its Origin Zone MUST clear immediately and report clearedOriginZoneId
-    current = makeQuietAiSnapshot(current);
-    const aiHowCurrent = current
-      .getFactionView('ai')
-      .friendlyUnits.find((u) => u.id === 'ai-howitzer')!;
-    const killAim = solveZeroWindFlatAim('howitzer', 0, -60, aiHowCurrent.position.x, aiHowCurrent.position.z);
-    const killRes = current.dispatch({
+    // End Turn 1 so South fires its Howitzer from (0, 60) -> plots Fresh Origin Zone on North view
+    engine.dispatch('north', { type: 'end_turn' });
+    const southFire = engine.dispatch('south', {
       type: 'fire',
-      unitId: 'player-howitzer',
+      unitId: 'south-howitzer',
+      aim: { azimuthDeg: 0, elevationDeg: 45, powerPct: 50 },
+    });
+    expect(southFire.ok).toBe(true);
+    engine.dispatch('south', { type: 'end_turn' });
+
+    const northTurn2View = engine.getFactionView('north');
+    expect(northTurn2View.intel.originZones).toHaveLength(1);
+    const southOz = northTurn2View.intel.originZones[0]!;
+    expect(southOz.sourceUnitId).toBe('south-howitzer');
+    expect(southOz.ageTurns).toBe(0);
+    expect(southOz.freshness).toBe('fresh');
+
+    // Snapshot round-trip preserves exact Origin Zone state
+    const current = restoreMatch(JSON.parse(JSON.stringify(engine.exportSnapshot())) as MatchSnapshot);
+    expect(current.getFactionView('north').intel.originZones).toEqual(northTurn2View.intel.originZones);
+
+    // Turn 2 -> South Turn 2 (no shot) -> age 1 (aging)
+    current.dispatch('north', { type: 'end_turn' });
+    current.dispatch('south', { type: 'end_turn' });
+    expect(current.getFactionView('north').intel.originZones[0]!.ageTurns).toBe(1);
+    expect(current.getFactionView('north').intel.originZones[0]!.freshness).toBe('aging');
+
+    // Turn 3 -> South Turn 3 (no shot) -> age 2 (aging)
+    current.dispatch('north', { type: 'end_turn' });
+    current.dispatch('south', { type: 'end_turn' });
+    expect(current.getFactionView('north').intel.originZones[0]!.ageTurns).toBe(2);
+    expect(current.getFactionView('north').intel.originZones[0]!.freshness).toBe('aging');
+
+    // Turn 4 -> South Turn 4 (no shot) -> age 3 (stale, persists indefinitely!)
+    current.dispatch('north', { type: 'end_turn' });
+    current.dispatch('south', { type: 'end_turn' });
+    expect(current.getFactionView('north').intel.originZones).toHaveLength(1);
+    expect(current.getFactionView('north').intel.originZones[0]!.ageTurns).toBe(3);
+    expect(current.getFactionView('north').intel.originZones[0]!.freshness).toBe('stale');
+
+    // Turn 5 -> South Turn 5 -> age 4 (still persists at stale!)
+    current.dispatch('north', { type: 'end_turn' });
+    current.dispatch('south', { type: 'end_turn' });
+    expect(current.getFactionView('north').intel.originZones).toHaveLength(1);
+    expect(current.getFactionView('north').intel.originZones[0]!.ageTurns).toBe(4);
+    expect(current.getFactionView('north').intel.originZones[0]!.freshness).toBe('stale');
+
+    // Zero wind via snapshot so zero-wind kill aim lands cleanly on south-howitzer
+    const snap = JSON.parse(JSON.stringify(current.exportSnapshot())) as MatchSnapshot;
+    (snap.state as Record<string, unknown>).wind = { x: 0, z: 0, speed: 0, headingDeg: 0 };
+    const zeroWindEngine = restoreMatch(snap);
+
+    const southHowCurrent = zeroWindEngine
+      .getFactionView('south')
+      .friendlyUnits.find((u) => u.id === 'south-howitzer')!;
+    const killAim = solveZeroWindFlatAim('howitzer', 0, -60, southHowCurrent.position.x, southHowCurrent.position.z);
+    const killRes = zeroWindEngine.dispatch('north', {
+      type: 'fire',
+      unitId: 'north-howitzer',
       aim: killAim,
     });
     expect(killRes.ok).toBe(true);
@@ -469,8 +455,8 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
       (e): e is UnitDestroyedEvent => e.type === 'unit_destroyed',
     );
     expect(destroyedEvt).toBeDefined();
-    expect(destroyedEvt!.wreck.id).toBe('ai-howitzer');
-    expect(destroyedEvt!.clearedOriginZoneId).toBe(aiOz.id);
+    expect(destroyedEvt!.wreck.id).toBe('south-howitzer');
+    expect(destroyedEvt!.clearedOriginZoneId).toBe(southOz.id);
     expect(killRes.view.intel.originZones).toHaveLength(0);
   });
 });

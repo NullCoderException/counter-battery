@@ -85,8 +85,8 @@ describe('MLRS Salvo, Reload Cooldown HUD card, bottom-dock collapse, and cinema
   it('collapses bottom docks to the Drag or [Esc] to free camera pill during MLRS Salvo flight, routes Esc/Space override, shows Reloading · 1 turn on card, and clears passively after next turn', async () => {
     const { stub, hudRoot: root } = setupApp();
 
-    const mlrsCard = root.querySelector<HTMLButtonElement>('[data-unit-card="player-mlrs"]')!;
-    const howitzerCard = root.querySelector<HTMLButtonElement>('[data-unit-card="player-howitzer"]')!;
+    const mlrsCard = root.querySelector<HTMLButtonElement>('[data-unit-card="north-mlrs"]')!;
+    const howitzerCard = root.querySelector<HTMLButtonElement>('[data-unit-card="north-howitzer"]')!;
     const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
     const endTurnBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="end-turn"]')!;
     const bottomRow = root.querySelector<HTMLElement>('[data-hud-bottom="true"]')!;
@@ -95,7 +95,7 @@ describe('MLRS Salvo, Reload Cooldown HUD card, bottom-dock collapse, and cinema
     // Select MLRS -> aim preview includes predicted Salvo dispersion radius
     mlrsCard.click();
     const mlrsSync = stub.syncCalls[stub.syncCalls.length - 1]!;
-    expect(mlrsSync.interaction.selectedUnitId).toBe('player-mlrs');
+    expect(mlrsSync.interaction.selectedUnitId).toBe('north-mlrs');
     expect(mlrsSync.interaction.aimPreview?.salvoDispersionRadiusMeters).toBeGreaterThan(2);
     expect(bottomRow.dataset.playbackActive).toBe('false');
     expect(playbackPill.hidden).toBe(true);
@@ -117,7 +117,7 @@ describe('MLRS Salvo, Reload Cooldown HUD card, bottom-dock collapse, and cinema
     expect(playbackPill.hidden).toBe(false);
     expect(playbackPill.textContent).toBe('Drag or [Esc] to free camera');
 
-    // Esc and Space both invoke renderer.cancelCinematic() during player_flight
+    // Esc and Space both invoke renderer.cancelCinematic() during outgoing_flight
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
     expect(stub.cancelCinematicCalls).toBe(1);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
@@ -136,7 +136,7 @@ describe('MLRS Salvo, Reload Cooldown HUD card, bottom-dock collapse, and cinema
     // (it stays the selected Unit)
     const scootSync = stub.syncCalls[stub.syncCalls.length - 1]!;
     expect(scootSync.interaction.mode).toBe('scoot');
-    const mlrsUnit = scootSync.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!;
+    const mlrsUnit = scootSync.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!;
     stub.callbacks!.onTerrainClick(
       {
         x: mlrsUnit.position.x,
@@ -150,7 +150,7 @@ describe('MLRS Salvo, Reload Cooldown HUD card, bottom-dock collapse, and cinema
     stub.pendingTimelines.shift()!.resolve();
     await flushMicrotasks();
     expect(
-      stub.syncCalls[stub.syncCalls.length - 1]!.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!
+      stub.syncCalls[stub.syncCalls.length - 1]!.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!
         .lockResetCleared,
     ).toBe(true);
     expect(mlrsCard.textContent).toContain('Reloading · 1 turn');
@@ -163,7 +163,7 @@ describe('MLRS Salvo, Reload Cooldown HUD card, bottom-dock collapse, and cinema
       await flushMicrotasks();
     }
 
-    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 2 · PLAYER');
+    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 2 · NORTH');
     expect(mlrsCard.textContent).toContain('Reloading · 1 turn');
     expect(fireBtn.disabled).toBe(true);
     expect(root.querySelector('[data-hud-fire-status="true"]')?.textContent).toBe('RELOADING');
@@ -185,7 +185,7 @@ describe('MLRS Salvo, Reload Cooldown HUD card, bottom-dock collapse, and cinema
       await flushMicrotasks();
     }
 
-    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 3 · PLAYER');
+    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 3 · NORTH');
     expect(mlrsCard.textContent).not.toContain('Reloading');
     mlrsCard.click();
     expect(fireBtn.disabled).toBe(false);

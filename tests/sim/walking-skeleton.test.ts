@@ -6,16 +6,16 @@ import {
   type MatchSnapshot,
   type VisibleProjectileLaunchedEvent,
 } from '../../src/contracts/sim';
-import { createMatch, previewAim, restoreMatch } from '../../src/sim';
+import { createAiCommander, createMatch, previewAim, restoreMatch } from '../../src/sim';
 
 describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
   it('initializes a flat 256m x 256m (129x129) battlefield with a friendly Howitzer and MLRS on Turn 1', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
-    const view = engine.getFactionView('player');
+    const view = engine.getFactionView('north');
 
-    expect(view.viewerSide).toBe('player');
+    expect(view.viewerSide).toBe('north');
     expect(view.turnNumber).toBe(1);
-    expect(view.activeSide).toBe('player');
+    expect(view.activeSide).toBe('north');
     expect(view.archetype).toBe('flat');
     expect(view.terrain.worldSizeMeters).toBe(BATTLEFIELD_CONFIG.worldSizeMeters);
     expect(view.terrain.gridCells).toBe(BATTLEFIELD_CONFIG.gridCells);
@@ -29,7 +29,7 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
 
     expect(view.friendlyUnits).toHaveLength(2);
     const howitzer = view.friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
-    expect(howitzer.side).toBe('player');
+    expect(howitzer.side).toBe('north');
     expect(howitzer.unitClass).toBe('howitzer');
     expect(howitzer.hp).toBe(UNIT_PROFILES.howitzer.maxHp);
     expect(howitzer.maxHp).toBe(UNIT_PROFILES.howitzer.maxHp);
@@ -54,12 +54,12 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
 
     for (const c of cases) {
       const engine = createMatch({ seed: 32, flatTerrain: true });
-      const initialView = engine.getFactionView('player');
+      const initialView = engine.getFactionView('north');
       const unit = initialView.friendlyUnits[0]!;
       const elevationDeg = 45;
       const elRad = (elevationDeg * Math.PI) / 180;
 
-      const result = engine.dispatch({
+      const result = engine.dispatch('north', {
         type: 'fire',
         unitId: unit.id,
         aim: { azimuthDeg: c.azimuthDeg, elevationDeg, powerPct: c.powerPct },
@@ -125,7 +125,7 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
       },
     };
     const engine = restoreMatch(zeroWindSnapshot);
-    const view = engine.getFactionView('player');
+    const view = engine.getFactionView('north');
     const unit = view.friendlyUnits[0]!;
 
     const aim = { azimuthDeg: 180, elevationDeg: 45, powerPct: 50 };
@@ -136,7 +136,7 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     expect(preview.salvoDispersionRadiusMeters).toBeNull();
 
     // Invalid aims must return typed rejection without throwing or spending fire
-    const badElevation = engine.dispatch({
+    const badElevation = engine.dispatch('north', {
       type: 'fire',
       unitId: unit.id,
       aim: { azimuthDeg: 180, elevationDeg: 10, powerPct: 50 },
@@ -144,7 +144,7 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     expect(badElevation.ok).toBe(false);
     if (!badElevation.ok) expect(badElevation.code).toBe('invalid_aim');
 
-    const badPower = engine.dispatch({
+    const badPower = engine.dispatch('north', {
       type: 'fire',
       unitId: unit.id,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 105 },
@@ -153,7 +153,7 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     if (!badPower.ok) expect(badPower.code).toBe('invalid_aim');
 
     // Valid fire matches previewAim landing coordinate
-    const fired = engine.dispatch({ type: 'fire', unitId: unit.id, aim });
+    const fired = engine.dispatch('north', { type: 'fire', unitId: unit.id, aim });
     expect(fired.ok).toBe(true);
     if (fired.ok) {
       const impact = fired.timeline.events.find((e) => e.type === 'projectile_impacted');
@@ -167,51 +167,61 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     }
 
     // Second fire in same turn is rejected with fire_spent
-    const secondFire = engine.dispatch({ type: 'fire', unitId: unit.id, aim });
+    const secondFire = engine.dispatch('north', { type: 'fire', unitId: unit.id, aim });
     expect(secondFire.ok).toBe(false);
     if (!secondFire.ok) expect(secondFire.code).toBe('fire_spent');
   });
 
-  it('manually ends the player turn, steps the AI turn (holding fire with no intel or countering Origin Zone), and resets Fire Action for Turn 2', () => {
+  it('manually ends north turn, runs external south AI commander (holding fire with no intel or countering Origin Zone), and resets Fire Action for Turn 2', () => {
     // 1. Ending Turn 1 with zero opposing intel causes the Fair AI to hold fire
     const holdEngine = createMatch({ seed: 32, flatTerrain: true });
-    holdEngine.dispatch({ type: 'end_turn' });
-    const holdAiRes = holdEngine.stepAiTurn();
-    expect(holdAiRes.timeline.events.some((e) => e.type === 'ai_held_fire')).toBe(true);
-    expect(holdAiRes.timeline.events.some((e) => e.type === 'turn_ended')).toBe(true);
-    expect(holdAiRes.view.activeSide).toBe('player');
-    expect(holdAiRes.view.turnNumber).toBe(2);
+    const holdAi = createAiCommander({ side: 'south', seed: 32 });
+    holdEngine.dispatch('north', { type: 'end_turn' });
+    const holdSummary = holdAi.playTurn(holdEngine);
+    expect(holdSummary).toEqual({ acted: true, fired: false, scooted: false });
+    const holdIncoming = holdEngine.getIncomingTimeline('north');
+    expect(holdIncoming).not.toBeNull();
+    expect(holdIncoming!.events.some((e) => e.type === 'turn_held_fire')).toBe(true);
+    expect(holdIncoming!.events.some((e) => e.type === 'turn_ended')).toBe(true);
+    const holdView = holdEngine.getFactionView('north');
+    expect(holdView.activeSide).toBe('north');
+    expect(holdView.turnNumber).toBe(2);
 
-    // 2. Firing on Turn 1 emits an Origin Zone to the AI, then manual end_turn steps AI and resets Fire Action for Turn 2
+    // 2. Firing on Turn 1 emits an Origin Zone to south, then manual end_turn steps AI and resets Fire Action for Turn 2
     const engine = createMatch({ seed: 32, flatTerrain: true });
-    const unit = engine.getFactionView('player').friendlyUnits[0]!;
+    const ai = createAiCommander({ side: 'south', seed: 32 });
+    const unit = engine.getFactionView('north').friendlyUnits[0]!;
 
-    const shot1 = engine.dispatch({
+    const shot1 = engine.dispatch('north', {
       type: 'fire',
       unitId: unit.id,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
     });
     expect(shot1.ok).toBe(true);
 
-    const endRes = engine.dispatch({ type: 'end_turn' });
+    const endRes = engine.dispatch('north', { type: 'end_turn' });
     expect(endRes.ok).toBe(true);
     if (!endRes.ok) return;
-    expect(endRes.view.activeSide).toBe('ai');
+    expect(endRes.view.activeSide).toBe('south');
     expect(endRes.timeline.events.some((e) => e.type === 'turn_ended')).toBe(true);
 
-    // Player commands are rejected during the AI turn
-    const blocked = engine.dispatch({ type: 'end_turn' });
+    // North commands are rejected during south turn with not_active_side
+    const blocked = engine.dispatch('north', { type: 'end_turn' });
     expect(blocked.ok).toBe(false);
-    if (!blocked.ok) expect(blocked.code).toBe('not_player_turn');
+    if (!blocked.ok) expect(blocked.code).toBe('not_active_side');
 
-    const aiRes = engine.stepAiTurn();
-    expect(aiRes.timeline.events.some((e) => e.type === 'turn_ended')).toBe(true);
-    expect(aiRes.view.activeSide).toBe('player');
-    expect(aiRes.view.turnNumber).toBe(2);
-    expect(aiRes.view.friendlyUnits[0]!.fireActionSpent).toBe(false);
+    const aiSummary = ai.playTurn(engine);
+    expect(aiSummary.acted).toBe(true);
+    const incoming = engine.getIncomingTimeline('north');
+    expect(incoming).not.toBeNull();
+    expect(incoming!.events.some((e) => e.type === 'turn_ended')).toBe(true);
+    const turn2View = engine.getFactionView('north');
+    expect(turn2View.activeSide).toBe('north');
+    expect(turn2View.turnNumber).toBe(2);
+    expect(turn2View.friendlyUnits[0]!.fireActionSpent).toBe(false);
 
-    // Player can fire again on Turn 2
-    const shot2 = engine.dispatch({
+    // North can fire again on Turn 2
+    const shot2 = engine.dispatch('north', {
       type: 'fire',
       unitId: unit.id,
       aim: { azimuthDeg: 165, elevationDeg: 45, powerPct: 50 },
@@ -219,21 +229,25 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     expect(shot2.ok).toBe(true);
   });
 
-  it('round-trips MatchSnapshot through JSON serialization deterministically', () => {
+  it('round-trips MatchSnapshot v2 through JSON serialization deterministically', () => {
     const engine = createMatch({ seed: 'walking-skeleton', flatTerrain: true });
-    const unit = engine.getFactionView('player').friendlyUnits[0]!;
-    engine.dispatch({
+    const ai = createAiCommander({ side: 'south', seed: 'walking-skeleton' });
+    const unit = engine.getFactionView('north').friendlyUnits[0]!;
+    engine.dispatch('north', {
       type: 'fire',
       unitId: unit.id,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
     });
-    engine.dispatch({ type: 'end_turn' });
-    engine.stepAiTurn();
+    engine.dispatch('north', { type: 'end_turn' });
+    ai.playTurn(engine);
 
-    const json = JSON.stringify(engine.exportSnapshot());
+    const snap = engine.exportSnapshot();
+    expect(snap.version).toBe(2);
+    const json = JSON.stringify(snap);
     const parsed = JSON.parse(json) as MatchSnapshot;
     const restored = restoreMatch(parsed);
 
-    expect(restored.getFactionView('player')).toEqual(engine.getFactionView('player'));
+    expect(restored.getFactionView('north')).toEqual(engine.getFactionView('north'));
+    expect(restored.getIncomingTimeline('north')).toEqual(engine.getIncomingTimeline('north'));
   });
 });

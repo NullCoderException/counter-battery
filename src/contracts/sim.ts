@@ -1,10 +1,10 @@
 /**
- * Simulation Contracts (ADR-0001, ADR-0002, ADR-0003)
+ * Simulation Contracts (ADR-0001, ADR-0002, ADR-0003, ADR-0005)
  *
  * ZERO-DEPENDENCY MODULE: This file must import nothing.
  *
  * Coordinate & angle conventions (frozen for sim, render, and ui):
- * - Right-handed world axes: +X East, +Y Up, -Z North (Player side), +Z South (AI side).
+ * - Right-handed world axes: +X East, +Y Up, -Z North, +Z South.
  * - Compass azimuth (`azimuthDeg` in [0, 360)): clockwise from North (-Z) when viewed
  *   from +Y: 0° = -Z, 90° = +X, 180° = +Z, 270° = -X.
  *   Velocity basis:
@@ -46,7 +46,7 @@ export type PrngState = readonly [number, number, number, number];
 // Canonical Domain Identifiers & Enumerations (GLOSSARY.md)
 // ---------------------------------------------------------------------------
 
-export type FactionSide = 'player' | 'ai';
+export type FactionSide = 'north' | 'south';
 
 export type UnitClass = 'howitzer' | 'mlrs';
 
@@ -87,9 +87,6 @@ export type QualitativeHitBand = 'direct' | 'heavy' | 'light';
 
 export const QUALITATIVE_HIT_BANDS = ['direct', 'heavy', 'light'] as const satisfies readonly QualitativeHitBand[];
 
-/** Battery Annihilation outcome from the human player's perspective. */
-export type MatchResultKind = 'victory' | 'defeat' | 'draw';
-
 /** Full set of typed rule-rejection codes returned by `MatchEngine.dispatch`. */
 export const COMMAND_REJECTION_CODES = [
   'reloading',
@@ -101,7 +98,7 @@ export const COMMAND_REJECTION_CODES = [
   'out_of_bounds',
   'unit_destroyed',
   'invalid_aim',
-  'not_player_turn',
+  'not_active_side',
   'match_over',
 ] as const;
 
@@ -384,20 +381,27 @@ export interface AiDifficultyConfig {
    * Howitzer has no Reload Cooldown, so destroying it first halves incoming fire. Unused without `scootPrediction`.
    */
   readonly howitzerFocus: boolean;
-  /** Pre-fire commander beat duration in seconds before masked incoming descent (~0.6-1.0 s). */
-  readonly preFireBeatSec: number;
-  /** Held-fire status beat duration in seconds on AI Scoot-Only turns (~1.0-1.5 s). */
-  readonly heldFireBeatSec: number;
 }
 
+/** Side-neutral opposing-turn playback beat timings (ADR-0005). */
+export const TIMELINE_CONFIG = {
+  /** Pre-fire beat duration in seconds before masked incoming descent (~0.6-1.0 s). */
+  preFireBeatSec: 0.8,
+  /** Held-fire status beat duration in seconds on opposing Scoot-Only / held-fire turns (~1.0-1.5 s). */
+  heldFireBeatSec: 1.25,
+} as const;
+
 /**
- * Why the AI ended a turn without firing. Diagnostic only (balance harness, issue #74): it is
- * derived from `FactionView('ai')` and must never be attached to anything the player client reads.
+ * Why an AI commander ended a turn without firing. Diagnostic only (balance harness, issue #74):
+ * derived strictly from the AI's own `FactionView` and `difficulty`.
  */
 export type AiHoldFireReason = 'reloading' | 'no_intel' | 'out_of_reach' | 'guardrail';
 
-/** Classifies a held-fire AI turn from the AI's own view (see `AiHoldFireReason`). */
-export type DiagnoseAiHoldFireFn = (aiView: FactionView) => AiHoldFireReason;
+/** Classifies a held-fire AI turn from its own `FactionView` and `difficulty` (see `AiHoldFireReason`). */
+export type DiagnoseAiHoldFireFn = (
+  view: FactionView,
+  difficulty: DifficultyPreset,
+) => AiHoldFireReason;
 
 export const DEFAULT_DIFFICULTY_PRESET: DifficultyPreset = 'standard';
 
@@ -423,8 +427,6 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPrediction: false,
     scootPredictionFarBias: 0,
     howitzerFocus: false,
-    preFireBeatSec: 0.8,
-    heldFireBeatSec: 1.25,
   },
   standard: {
     preset: 'standard',
@@ -443,8 +445,6 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPrediction: false,
     scootPredictionFarBias: 0,
     howitzerFocus: false,
-    preFireBeatSec: 0.8,
-    heldFireBeatSec: 1.25,
   },
   veteran: {
     preset: 'veteran',
@@ -463,8 +463,6 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPrediction: true,
     scootPredictionFarBias: 0.5,
     howitzerFocus: true,
-    preFireBeatSec: 0.8,
-    heldFireBeatSec: 1.25,
   },
 } as const;
 
@@ -588,32 +586,34 @@ export interface SurvivingUnitSummary {
   readonly maxHp: number;
 }
 
+export interface SideSummaryStats {
+  readonly shotsFired: number;
+  readonly hits: number;
+  readonly survivingUnits: readonly SurvivingUnitSummary[];
+}
+
 export interface MatchSummaryStats {
   readonly turnsElapsed: number;
-  readonly playerShotsFired: number;
-  readonly playerHits: number;
-  readonly aiShotsFired: number;
-  readonly aiHits: number;
   readonly cratersCarved: number;
-  readonly survivingPlayerUnits: readonly SurvivingUnitSummary[];
   readonly seed: number;
+  readonly bySide: Readonly<Record<FactionSide, SideSummaryStats>>;
 }
 
 export interface MatchOutcome {
-  readonly result: MatchResultKind;
+  /** Winning side under Battery Annihilation, or `null` for a Draw. */
+  readonly winner: FactionSide | null;
   readonly stats: MatchSummaryStats;
 }
 
 /**
- * Symmetric, filtered battlefield snapshot consumed identically by the human player
- * and the Fair AI commander (ADR-0001).
+ * Symmetric, filtered battlefield snapshot consumed identically by every side
+ * and by external AI commanders (ADR-0001, ADR-0005).
  */
 export interface FactionView {
   readonly viewerSide: FactionSide;
   readonly turnNumber: number;
   readonly activeSide: FactionSide;
   readonly activatedUnitId: UnitId | null;
-  readonly difficulty: DifficultyPreset;
   readonly archetype: TerrainArchetype;
   readonly seed: number;
   readonly wind: WindVector;
@@ -631,7 +631,7 @@ export interface FactionView {
 // ---------------------------------------------------------------------------
 
 /** Authoritative 3-variant command union accepted by `MatchEngine.dispatch`. */
-export type PlayerCommand =
+export type TurnCommand =
   | {
       readonly type: 'move';
       readonly unitId: UnitId;
@@ -789,10 +789,11 @@ export interface DeploymentZoneClearedEvent {
   readonly deploymentZoneId: IntelId;
 }
 
-export interface AiHeldFireEvent {
-  readonly type: 'ai_held_fire';
+export interface TurnHeldFireEvent {
+  readonly type: 'turn_held_fire';
   readonly timeSec: number;
   readonly durationSec: number;
+  readonly side: FactionSide;
 }
 
 export interface TurnEndedEvent {
@@ -819,7 +820,7 @@ export type TimelineEvent =
   | UnitDestroyedEvent
   | OriginZonePlottedEvent
   | DeploymentZoneClearedEvent
-  | AiHeldFireEvent
+  | TurnHeldFireEvent
   | TurnEndedEvent
   | MatchEndedEvent;
 
@@ -835,7 +836,8 @@ export interface ResolutionTimeline {
 
 export interface MatchConfig {
   readonly seed: number | string;
-  readonly difficulty?: DifficultyPreset;
+  /** Which side acts first on Turn 1 (default `'north'`). `turnNumber` increments when `oppositeSide(startingSide)` ends its turn. */
+  readonly startingSide?: FactionSide;
   readonly archetype?: BattlefieldArchetype;
   /** Optional flat terrain override used by the Phase 0.5 walking skeleton and deterministic test fixtures. */
   readonly flatTerrain?: boolean;
@@ -848,17 +850,43 @@ export interface MatchConfig {
 }
 
 export interface MatchSnapshot {
-  readonly version: 1;
+  readonly version: 2;
   readonly seed: number;
-  readonly difficulty: DifficultyPreset;
   readonly archetype: TerrainArchetype;
   readonly prngState: PrngState;
   readonly state: JsonObject;
 }
 
-export interface AiTurnResult {
-  readonly timeline: ResolutionTimeline;
-  readonly view: FactionView;
+export interface AiCommanderConfig {
+  readonly side: FactionSide;
+  readonly difficulty?: DifficultyPreset;
+  readonly seed: number | string;
+}
+
+export interface AiTurnSummary {
+  readonly acted: boolean;
+  readonly fired: boolean;
+  readonly scooted: boolean;
+}
+
+export interface AiCommanderSnapshot {
+  readonly version: 1;
+  readonly side: FactionSide;
+  readonly difficulty: DifficultyPreset;
+  readonly seed: number;
+  readonly prngState: PrngState;
+  readonly memory: JsonObject;
+}
+
+/**
+ * External Fair AI Commander (ADR-0001, ADR-0005).
+ * Observes ONLY `engine.getFactionView(side)` and acts strictly through `engine.dispatch(side, ...)`.
+ */
+export interface AiCommander {
+  readonly side: FactionSide;
+  readonly difficulty: DifficultyPreset;
+  playTurn(engine: MatchEngine): AiTurnSummary;
+  exportSnapshot(): AiCommanderSnapshot;
 }
 
 /**
@@ -919,17 +947,14 @@ export interface RevealedIntelIssued {
   readonly impactContacts: readonly ImpactContactIntel[];
 }
 
-/** One side's turn. A full round is the player's record followed by the AI's, same `turnNumber`. */
+/** One side's turn. A full round is `startingSide`'s record followed by its opponent's, same `turnNumber`. */
 export interface RevealedTurnRecord {
   readonly turnNumber: number;
   readonly side: FactionSide;
   readonly wind: WindVector;
   /** Scoots and Fire Actions in the order they resolved. */
   readonly actions: readonly RevealedAction[];
-  readonly intelIssued: {
-    readonly player: RevealedIntelIssued;
-    readonly ai: RevealedIntelIssued;
-  };
+  readonly intelIssued: Readonly<Record<FactionSide, RevealedIntelIssued>>;
   /** Every Unit's true position and HP when this turn ended (or when the match was decided). */
   readonly unitsAtEnd: readonly RevealedUnitState[];
 }
@@ -944,16 +969,18 @@ export interface RevealedMatchHistory {
   readonly outcome: MatchOutcome;
 }
 
-/** Single encapsulated simulation engine port exposed by `src/sim/index.ts`. */
+/** Single encapsulated side-neutral simulation engine port exposed by `src/sim/index.ts` (ADR-0003, ADR-0005). */
 export interface MatchEngine {
   getFactionView(side: FactionSide): FactionView;
-  dispatch(command: PlayerCommand): DispatchResult;
+  dispatch(side: FactionSide, command: TurnCommand): DispatchResult;
   /**
-   * Resolves the AI's turn. Only acts while `activeSide === 'ai'` (after the player's
-   * `end_turn`); called during the player's turn or after the match is decided it is a
-   * no-op that returns an empty timeline and the unchanged player Faction View.
+   * Pure (non-destructive) read returning the most recently concluded opposing turn's ADR-0001
+   * terminal-masked recap (`turn_beat` + masked descent + impacts + `origin_zone_plotted` +
+   * `turn_ended` / `match_ended`, or `turn_held_fire` when no Fire Action occurred; never
+   * opposing `unit_moved`). Returns non-null strictly when `viewerSide` opposes the turn that
+   * most recently concluded (via `end_turn` or a match-ending `fire`), and `null` otherwise.
    */
-  stepAiTurn(): AiTurnResult;
+  getIncomingTimeline(viewerSide: FactionSide): ResolutionTimeline | null;
   exportSnapshot(): MatchSnapshot;
   isMatchOver(): MatchOutcome | null;
   /**
@@ -1018,6 +1045,8 @@ export interface ScootPathSample {
 
 export type CreateMatchFn = (config: MatchConfig) => MatchEngine;
 export type RestoreMatchFn = (snapshot: MatchSnapshot) => MatchEngine;
+export type CreateAiCommanderFn = (config: AiCommanderConfig) => AiCommander;
+export type RestoreAiCommanderFn = (snapshot: AiCommanderSnapshot) => AiCommander;
 export type PreviewAimFn = (view: FactionView, unitId: UnitId, aim: AimSolution) => AimPreviewResult;
 export type SolveAimForTargetFn = (
   view: FactionView,

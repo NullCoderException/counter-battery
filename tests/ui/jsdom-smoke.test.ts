@@ -7,7 +7,8 @@ import { mountHud } from '../../src/ui';
 function createFixtureHudState(): HudState {
   return {
     turnNumber: 1,
-    activeSide: 'player',
+    viewerSide: 'north',
+    activeSide: 'north',
     playbackPhase: 'idle',
     difficulty: DEFAULT_DIFFICULTY_PRESET,
     wind: { x: 0.8, z: -0.6, speed: 1.0, headingDeg: 53.13 },
@@ -69,7 +70,7 @@ describe('Vitest jsdom HUD smoke test', () => {
 
     hud.update(createFixtureHudState());
     expect(container.querySelector('[data-hud-status="true"]')?.textContent).toBe(
-      'Turn 1 · PLAYER',
+      'Turn 1 · NORTH',
     );
 
     hud.pushToast({ message: 'Enemy battery held fire — no radar contact', tone: 'info' });

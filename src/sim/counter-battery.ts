@@ -26,7 +26,7 @@ const CLEARANCE_EPS = 1e-5;
 const ORIGIN_ZONE_MAX_OFFSET_FRACTION = 0.85;
 
 function oppositeSide(side: FactionSide): FactionSide {
-  return side === 'player' ? 'ai' : 'player';
+  return side === 'north' ? 'south' : 'north';
 }
 
 function computeOriginZoneFreshness(ageTurns: number): OriginZoneIntel['freshness'] {
@@ -126,7 +126,7 @@ export function projectOriginZone(internal: InternalOriginZone): OriginZoneIntel
 
 export interface RecordedOriginZoneOutcome {
   readonly observerSide: FactionSide;
-  readonly plottedEvent: OriginZonePlottedEvent | null;
+  readonly plottedEvent: OriginZonePlottedEvent;
   readonly deploymentClearedEvent: DeploymentZoneClearedEvent | null;
 }
 
@@ -135,13 +135,12 @@ export interface RecordedOriginZoneOutcome {
  * randomly offset Origin Zone on `oppositeSide(unit.side)`, replaces that Unit's prior
  * Origin Zone, and immediately clears the opposing Turn 1 Deployment Zone on first contact.
  *
- * Strictly emits timeline events ONLY when `observerSide === viewerSide` so the active
- * shooter never sees the opponent's randomly offset Origin Zone (ADR-0002).
+ * Callers emit `plottedEvent` and `deploymentClearedEvent` strictly to `observerSide`
+ * so the active shooter never sees the opponent's randomly offset Origin Zone (ADR-0002).
  */
 export function recordFireOriginZone(
   state: InternalMatchState,
   unit: InternalUnit,
-  viewerSide: FactionSide,
   eventTimeSec: number,
 ): RecordedOriginZoneOutcome {
   const nextLock = resolveNextCounterBatteryLockLevel(unit);
@@ -174,30 +173,26 @@ export function recordFireOriginZone(
     ageTurns: 0,
   };
   existingZones.push(internal);
-  recordIssuedOriginZone(state, observerSide, projectOriginZone(internal));
+  const projected = projectOriginZone(internal);
+  recordIssuedOriginZone(state, observerSide, projected);
 
   let deploymentClearedEvent: DeploymentZoneClearedEvent | null = null;
   const existingDeploy = state.deploymentZones[observerSide];
   if (existingDeploy !== null) {
     state.deploymentZones[observerSide] = null;
-    if (observerSide === viewerSide) {
-      deploymentClearedEvent = {
-        type: 'deployment_zone_cleared',
-        timeSec: eventTimeSec,
-        deploymentZoneId: existingDeploy.id,
-      };
-    }
+    deploymentClearedEvent = {
+      type: 'deployment_zone_cleared',
+      timeSec: eventTimeSec,
+      deploymentZoneId: existingDeploy.id,
+    };
   }
 
-  const plottedEvent: OriginZonePlottedEvent | null =
-    observerSide === viewerSide
-      ? {
-          type: 'origin_zone_plotted',
-          timeSec: eventTimeSec,
-          intel: projectOriginZone(internal),
-          replacedOriginZoneId,
-        }
-      : null;
+  const plottedEvent: OriginZonePlottedEvent = {
+    type: 'origin_zone_plotted',
+    timeSec: eventTimeSec,
+    intel: projected,
+    replacedOriginZoneId,
+  };
 
   return {
     observerSide,
@@ -206,22 +201,26 @@ export function recordFireOriginZone(
   };
 }
 
+export interface ClearedOriginZoneResult {
+  readonly observerSide: FactionSide;
+  readonly clearedOriginZoneId: IntelId;
+}
+
 /**
  * Clears any active Origin Zone plotted for `destroyedUnit` on the opposing side immediately
- * upon destruction. Returns the cleared Origin Zone ID strictly when `observerSide === viewerSide`.
+ * upon destruction. Callers attach `clearedOriginZoneId` only to timelines viewed by `observerSide`.
  */
 export function clearOriginZoneForDestroyedUnit(
   state: InternalMatchState,
   destroyedUnit: InternalUnit,
-  viewerSide: FactionSide,
-): IntelId | null {
+): ClearedOriginZoneResult | null {
   const observerSide = oppositeSide(destroyedUnit.side);
   const zones = state.originZones[observerSide];
   const idx = zones.findIndex((z) => z.sourceUnitId === destroyedUnit.id);
   if (idx === -1) return null;
 
   const removed = zones.splice(idx, 1)[0]!;
-  return observerSide === viewerSide ? removed.id : null;
+  return { observerSide, clearedOriginZoneId: removed.id };
 }
 
 /**

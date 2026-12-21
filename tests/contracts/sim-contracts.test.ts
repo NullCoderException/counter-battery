@@ -10,13 +10,14 @@ import {
   ORDNANCE_SPECS,
   QUALITATIVE_HIT_BANDS,
   SPAWN_FAIRNESS_CONFIG,
+  TIMELINE_CONFIG,
   UNIT_PROFILES,
   WIND_CONFIG,
   type CommandRejectionCode,
   type MaskedProjectileLaunchedEvent,
   type OpposingUnitSummary,
-  type PlayerCommand,
   type QualitativeHitBand,
+  type TurnCommand,
 } from '../../src/contracts/sim';
 
 describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
@@ -151,6 +152,8 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     expect(veteran.howitzerFocus).toBe(true);
     expect(veteran.scootPredictionFarBias).toBeGreaterThanOrEqual(0);
     expect(veteran.scootPredictionFarBias).toBeLessThanOrEqual(1);
+    expect(TIMELINE_CONFIG.preFireBeatSec).toBe(0.8);
+    expect(TIMELINE_CONFIG.heldFireBeatSec).toBe(1.25);
   });
 
   it('exposes all 11 typed command rejection codes and 3 qualitative enemy hit bands', () => {
@@ -164,7 +167,7 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
       'out_of_bounds',
       'unit_destroyed',
       'invalid_aim',
-      'not_player_turn',
+      'not_active_side',
       'match_over',
     ]);
     expect(QUALITATIVE_HIT_BANDS).toEqual(['direct', 'heavy', 'light']);
@@ -175,7 +178,7 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
 
   it('enforces ADR-0001 launch masking and authoritative move payloads at the type level', () => {
     // Move command carries authoritative `destination` (never client-supplied waypoints).
-    type MoveCommand = Extract<PlayerCommand, { type: 'move' }>;
+    type MoveCommand = Extract<TurnCommand, { type: 'move' }>;
     expectTypeOf<MoveCommand>().toHaveProperty('destination');
 
     // Masked incoming projectiles never expose launch `origin` or shooter `unitId`.

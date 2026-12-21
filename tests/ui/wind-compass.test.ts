@@ -7,7 +7,8 @@ import { mountHud } from '../../src/ui';
 function createBaseHudState(overrides: Partial<HudState> = {}): HudState {
   return {
     turnNumber: 2,
-    activeSide: 'player',
+    viewerSide: 'north',
+    activeSide: 'north',
     playbackPhase: 'idle',
     difficulty: DEFAULT_DIFFICULTY_PRESET,
     wind: { x: 1.5, z: 0, speed: 1.5, headingDeg: 90 },
@@ -16,8 +17,8 @@ function createBaseHudState(overrides: Partial<HudState> = {}): HudState {
     activeBookmark: 'valley',
     friendlyUnits: [
       {
-        id: 'player-howitzer',
-        side: 'player',
+        id: 'north-howitzer',
+        side: 'north',
         unitClass: 'howitzer',
         position: { x: 0, y: 0, z: -80 },
         hp: 100,
@@ -34,8 +35,8 @@ function createBaseHudState(overrides: Partial<HudState> = {}): HudState {
         lockResetCleared: true,
       },
       {
-        id: 'player-mlrs',
-        side: 'player',
+        id: 'north-mlrs',
+        side: 'north',
         unitClass: 'mlrs',
         position: { x: 50, y: 0, z: -80 },
         hp: 70,
@@ -54,7 +55,7 @@ function createBaseHudState(overrides: Partial<HudState> = {}): HudState {
     ],
     opposingUnits: [],
     intel: { deploymentZone: null, originZones: [], impactContacts: [] },
-    selectedUnitId: 'player-howitzer',
+    selectedUnitId: 'north-howitzer',
     activatedUnitId: null,
     mode: 'aim',
     draftAim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 50 },
@@ -100,7 +101,7 @@ describe('Wind compass HUD widget (public src/ui seam)', () => {
     const hud = mountHud(container, createNoopHandlers());
 
     // Looking North (yaw = 0) with East wind (90°): arrow points right (90°)
-    hud.update(createBaseHudState({ cameraYawRad: 0, selectedUnitId: 'player-howitzer' }));
+    hud.update(createBaseHudState({ cameraYawRad: 0, selectedUnitId: 'north-howitzer' }));
     const compass = container.querySelector<HTMLElement>('[data-wind-compass="true"]')!;
     const arrow = compass.querySelector<HTMLElement>('[data-wind-arrow="true"]')!;
     const north = compass.querySelector<HTMLElement>('[data-wind-north="true"]')!;
@@ -117,7 +118,7 @@ describe('Wind compass HUD widget (public src/ui seam)', () => {
     expect(badgeEl.dataset.highlighted).toBe('false');
 
     // Orbit camera 180° to look South (yaw = π) with East wind (90°): East is now LEFT (270°), North is BOTTOM (180°)
-    hud.update(createBaseHudState({ cameraYawRad: Math.PI, selectedUnitId: 'player-mlrs' }));
+    hud.update(createBaseHudState({ cameraYawRad: Math.PI, selectedUnitId: 'north-mlrs' }));
     expect(Number(arrow.dataset.windRelativeDeg)).toBeCloseTo(270, 2);
     expect(Number(north.dataset.northRelativeDeg)).toBeCloseTo(180, 2);
     expect(badgeEl.textContent).toContain('1.5×');

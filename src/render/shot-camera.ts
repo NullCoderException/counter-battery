@@ -166,7 +166,7 @@ export function createShotCameraController(): ShotCameraController {
         (e): e is VisibleProjectileLaunchedEvent =>
           e.type === 'projectile_launched' &&
           e.visibility === 'visible' &&
-          e.shooterSide === 'player',
+          e.shooterSide === timeline.viewerSide,
       );
       if (launches.length === 0) {
         plan = null;

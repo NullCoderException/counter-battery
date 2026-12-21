@@ -1,9 +1,6 @@
 import {
-  AI_DIFFICULTY_PRESETS,
-  DEFAULT_DIFFICULTY_PRESET,
+  TIMELINE_CONFIG,
   UNIT_PROFILES,
-  type AiHeldFireEvent,
-  type AiTurnResult,
   type DispatchResult,
   type FactionSide,
   type FactionView,
@@ -11,19 +8,13 @@ import {
   type MatchEngine,
   type MatchOutcome,
   type MatchSnapshot,
-  type PlayerCommand,
+  type ResolutionTimeline,
   type RevealedMatchHistory,
   type TerrainArchetype,
-  type TimelineEvent,
+  type TurnCommand,
   type TurnEndedEvent,
+  type TurnHeldFireEvent,
 } from '../contracts/sim';
-import {
-  chooseAiScootDestination,
-  createEmptyAiMemory,
-  planAiTurnFromView,
-  recordAiEmptyProbe,
-  recordAiScootDirection,
-} from './ai-commander';
 import { isValidAim } from './ballistics';
 import {
   createDefaultBatteryUnits,
@@ -31,6 +22,7 @@ import {
 } from './combat';
 import {
   ageObserverIntelOnOpposingTurnEnd,
+  oppositeSide,
   projectFactionView,
 } from './fog-of-war';
 import { createHistory, recordTurnUnits, revealHistory } from './history';
@@ -38,6 +30,7 @@ import { createPrng, normalizeSeed } from './prng';
 import { advanceSideReloadCooldownsOnTurnEnd, resolveFireSalvo } from './salvo';
 import { refreshPinnedStates, resolveScootMove } from './scoot';
 import {
+  cloneResolutionTimeline,
   deserializeMatchState,
   serializeMatchState,
   type InternalMatchState,
@@ -62,7 +55,7 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
       return projectFactionView(state, side);
     },
 
-    dispatch(command: PlayerCommand): DispatchResult {
+    dispatch(side: FactionSide, command: TurnCommand): DispatchResult {
       if (evaluateMatchOutcome(state) !== null) {
         return {
           ok: false,
@@ -71,46 +64,90 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
         };
       }
 
-      if (state.activeSide !== 'player') {
+      if (side !== state.activeSide) {
         return {
           ok: false,
-          code: 'not_player_turn',
-          message: 'Cannot dispatch player commands during the AI turn.',
+          code: 'not_active_side',
+          message: `Cannot dispatch commands for '${side}' during '${state.activeSide}' turn.`,
         };
       }
 
       if (command.type === 'end_turn') {
+        const nextSide = oppositeSide(side);
         recordTurnUnits(state);
-        advanceSideReloadCooldownsOnTurnEnd(state, 'player');
-        ageObserverIntelOnOpposingTurnEnd(state, 'player');
-        resetSideTurnResources(state, 'ai');
-        state.activeSide = 'ai';
+        advanceSideReloadCooldownsOnTurnEnd(state, side);
+        ageObserverIntelOnOpposingTurnEnd(state, side);
+        if (side === oppositeSide(state.startingSide)) {
+          state.turnNumber += 1;
+        }
+        resetSideTurnResources(state, nextSide);
+        state.activeSide = nextSide;
         state.activatedUnitId = null;
         state.previousWind = { ...state.wind };
         state.wind = shiftWind(state.wind, state.prng);
 
-        const turnEndedEvent: TurnEndedEvent = {
+        const actorTurnEnded: TurnEndedEvent = {
           type: 'turn_ended',
           timeSec: 0,
-          endedSide: 'player',
-          nextSide: 'ai',
+          endedSide: side,
+          nextSide,
           nextTurnNumber: state.turnNumber,
           nextWind: { ...state.wind },
         };
 
+        // Finalize the opposing side's ADR-0001 incoming turn recap (ADR-0005).
+        if (state.pendingIncomingFireTimeline !== null) {
+          const pending = state.pendingIncomingFireTimeline;
+          const opposingTurnEnded: TurnEndedEvent = {
+            type: 'turn_ended',
+            timeSec: pending.durationSec,
+            endedSide: side,
+            nextSide,
+            nextTurnNumber: state.turnNumber,
+            nextWind: { ...state.wind },
+          };
+          state.lastIncomingTimeline = {
+            viewerSide: nextSide,
+            durationSec: pending.durationSec,
+            events: [...pending.events, opposingTurnEnded],
+          };
+          state.pendingIncomingFireTimeline = null;
+        } else {
+          const heldFireSec = TIMELINE_CONFIG.heldFireBeatSec;
+          const heldFireEvent: TurnHeldFireEvent = {
+            type: 'turn_held_fire',
+            timeSec: 0,
+            durationSec: heldFireSec,
+            side,
+          };
+          const opposingTurnEnded: TurnEndedEvent = {
+            type: 'turn_ended',
+            timeSec: heldFireSec,
+            endedSide: side,
+            nextSide,
+            nextTurnNumber: state.turnNumber,
+            nextWind: { ...state.wind },
+          };
+          state.lastIncomingTimeline = {
+            viewerSide: nextSide,
+            durationSec: heldFireSec,
+            events: [heldFireEvent, opposingTurnEnded],
+          };
+        }
+
         return {
           ok: true,
           timeline: {
-            viewerSide: 'player',
+            viewerSide: side,
             durationSec: 0,
-            events: [turnEndedEvent],
+            events: [actorTurnEnded],
           },
-          view: projectFactionView(state, 'player'),
+          view: projectFactionView(state, side),
         };
       }
 
       if (command.type === 'fire') {
-        const unit = state.units.find((u) => u.id === command.unitId && u.side === 'player');
+        const unit = state.units.find((u) => u.id === command.unitId && u.side === side);
         if (!unit || unit.hp <= 0) {
           return {
             ok: false,
@@ -147,17 +184,25 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
           };
         }
 
-        const timeline = resolveFireSalvo(state, unit, command.aim, 'player');
+        const { actorTimeline, opposingTimeline } = resolveFireSalvo(state, unit, command.aim);
         refreshPinnedStates(state);
+
+        if (evaluateMatchOutcome(state) !== null) {
+          // A match-ending Fire Action concludes the turn immediately (no `end_turn` follows).
+          state.lastIncomingTimeline = opposingTimeline;
+          state.pendingIncomingFireTimeline = null;
+        } else {
+          state.pendingIncomingFireTimeline = opposingTimeline;
+        }
 
         return {
           ok: true,
-          timeline,
-          view: projectFactionView(state, 'player'),
+          timeline: actorTimeline,
+          view: projectFactionView(state, side),
         };
       }
 
-      const moveUnit = state.units.find((u) => u.id === command.unitId && u.side === 'player');
+      const moveUnit = state.units.find((u) => u.id === command.unitId && u.side === side);
       if (!moveUnit || moveUnit.hp <= 0) {
         return {
           ok: false,
@@ -172,7 +217,7 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
           message: 'Another unit is already activated this turn.',
         };
       }
-      const moveRes = resolveScootMove(state, moveUnit, command.destination, 'player');
+      const moveRes = resolveScootMove(state, moveUnit, command.destination, side);
       if (!moveRes.ok) {
         return moveRes;
       }
@@ -180,177 +225,18 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
       return {
         ok: true,
         timeline: moveRes.timeline,
-        view: projectFactionView(state, 'player'),
+        view: projectFactionView(state, side),
       };
     },
 
-    stepAiTurn(): AiTurnResult {
-      // Turn guard: the AI only acts on its own turn. Outside it (or once the match is
-      // decided) this is a no-op returning an empty timeline and the unchanged player view.
-      if (state.activeSide !== 'ai' || evaluateMatchOutcome(state) !== null) {
-        return {
-          timeline: {
-            viewerSide: 'player',
-            durationSec: 0,
-            events: [],
-          },
-          view: projectFactionView(state, 'player'),
-        };
+    getIncomingTimeline(viewerSide: FactionSide): ResolutionTimeline | null {
+      if (
+        state.lastIncomingTimeline === null ||
+        state.lastIncomingTimeline.viewerSide !== viewerSide
+      ) {
+        return null;
       }
-
-      const preset = AI_DIFFICULTY_PRESETS[state.difficulty];
-      const aiView = projectFactionView(state, 'ai');
-      const plan = planAiTurnFromView(aiView, state.aiMemory, state.prng);
-
-      // Execute silent pre-fire Scoot (or Scoot-Only repositioning) inside sim — NEVER emit UnitMovedEvent to player (ADR-0001)
-      if (plan.unitId !== null && plan.preFireMoveDestination !== null) {
-        const moveUnit = state.units.find((u) => u.id === plan.unitId && u.side === 'ai');
-        if (moveUnit && moveUnit.hp > 0) {
-          const fromPos = { x: moveUnit.x, z: moveUnit.z };
-          const moveRes = resolveScootMove(state, moveUnit, plan.preFireMoveDestination, 'ai');
-          if (moveRes.ok) {
-            recordAiScootDirection(state.aiMemory, moveUnit.id, fromPos, {
-              x: moveUnit.x,
-              z: moveUnit.z,
-            });
-          }
-        }
-      }
-
-      if (plan.kind === 'fire' && plan.unitId !== null && plan.aim !== null) {
-        const aiUnit = state.units.find((u) => u.id === plan.unitId && u.side === 'ai');
-        if (aiUnit && aiUnit.hp > 0 && aiUnit.reloadCooldownTurns === 0 && !aiUnit.fireActionSpent) {
-          const preFireAiView = projectFactionView(state, 'ai');
-          const preContactIds = new Set(preFireAiView.intel.impactContacts.map((c) => c.id));
-          const preWreckIds = new Set(preFireAiView.destroyedWrecks.map((w) => w.id));
-
-          const maskedTimeline = resolveFireSalvo(state, aiUnit, plan.aim, 'player', {
-            preFireBeatSec: preset.preFireBeatSec,
-          });
-          refreshPinnedStates(state);
-
-          // Update AI epistemic memory strictly from AI's own observed FactionView outcomes (ADR-0001)
-          const postFireAiView = projectFactionView(state, 'ai');
-          const confirmedHit =
-            postFireAiView.intel.impactContacts.some((c) => !preContactIds.has(c.id)) ||
-            postFireAiView.destroyedWrecks.some((w) => !preWreckIds.has(w.id));
-
-          if (!confirmedHit) {
-            // Compute centroid of non-OOB landing points from this shot and remember as empty probe
-            let sumX = 0;
-            let sumZ = 0;
-            let count = 0;
-            for (const evt of maskedTimeline.events) {
-              if (evt.type === 'projectile_impacted' && !evt.outOfBounds) {
-                sumX += evt.position.x;
-                sumZ += evt.position.z;
-                count += 1;
-              }
-            }
-            if (count > 0) {
-              recordAiEmptyProbe(
-                state.aiMemory,
-                { x: sumX / count, z: sumZ / count },
-                preset.maxRememberedEmptyProbes,
-                {
-                  turnNumber: state.turnNumber,
-                  clearRadiusMeters: UNIT_PROFILES[aiUnit.unitClass].splashRadiusMeters,
-                },
-              );
-            }
-          }
-
-          // Disciplined own-history post-fire Scoot (silent in simulation, ADR-0001 / ADR-0002)
-          if (evaluateMatchOutcome(state) === null && aiUnit.hp > 0 && !aiUnit.isPinned) {
-            const postFireUnitView = postFireAiView.friendlyUnits.find((u) => u.id === aiUnit.id);
-            if (postFireUnitView) {
-              const postDest = chooseAiScootDestination(
-                postFireAiView,
-                postFireUnitView,
-                state.aiMemory,
-                state.prng,
-                'post_fire',
-              );
-              if (postDest) {
-                const fromPos = { x: aiUnit.x, z: aiUnit.z };
-                const scootRes = resolveScootMove(state, aiUnit, postDest, 'ai');
-                if (scootRes.ok) {
-                  recordAiScootDirection(state.aiMemory, aiUnit.id, fromPos, {
-                    x: aiUnit.x,
-                    z: aiUnit.z,
-                  });
-                }
-              }
-            }
-          }
-
-          recordTurnUnits(state);
-          advanceSideReloadCooldownsOnTurnEnd(state, 'ai');
-          ageObserverIntelOnOpposingTurnEnd(state, 'ai');
-
-          const events: TimelineEvent[] = [...maskedTimeline.events];
-          if (evaluateMatchOutcome(state) === null) {
-            state.turnNumber += 1;
-            state.activeSide = 'player';
-            state.activatedUnitId = null;
-            state.previousWind = { ...state.wind };
-            state.wind = shiftWind(state.wind, state.prng);
-            resetSideTurnResources(state, 'player');
-            events.push({
-              type: 'turn_ended',
-              timeSec: maskedTimeline.durationSec,
-              endedSide: 'ai',
-              nextSide: 'player',
-              nextTurnNumber: state.turnNumber,
-              nextWind: { ...state.wind },
-            });
-          }
-
-          return {
-            timeline: {
-              viewerSide: 'player',
-              durationSec: maskedTimeline.durationSec,
-              events,
-            },
-            view: projectFactionView(state, 'player'),
-          };
-        }
-      }
-
-      const heldFireSec = preset.heldFireBeatSec;
-      recordTurnUnits(state);
-      advanceSideReloadCooldownsOnTurnEnd(state, 'ai');
-      ageObserverIntelOnOpposingTurnEnd(state, 'ai');
-      state.turnNumber += 1;
-      state.activeSide = 'player';
-      state.activatedUnitId = null;
-      state.previousWind = { ...state.wind };
-      state.wind = shiftWind(state.wind, state.prng);
-      resetSideTurnResources(state, 'player');
-
-      const heldFireEvent: AiHeldFireEvent = {
-        type: 'ai_held_fire',
-        timeSec: 0,
-        durationSec: heldFireSec,
-      };
-
-      const turnEndedEvent: TurnEndedEvent = {
-        type: 'turn_ended',
-        timeSec: heldFireSec,
-        endedSide: 'ai',
-        nextSide: 'player',
-        nextTurnNumber: state.turnNumber,
-        nextWind: { ...state.wind },
-      };
-
-      return {
-        timeline: {
-          viewerSide: 'player',
-          durationSec: heldFireSec,
-          events: [heldFireEvent, turnEndedEvent],
-        },
-        view: projectFactionView(state, 'player'),
-      };
+      return cloneResolutionTimeline(state.lastIncomingTimeline);
     },
 
     exportSnapshot(): MatchSnapshot {
@@ -398,7 +284,7 @@ function makeUnit(
 
 export function createMatchEngine(config: MatchConfig): MatchEngine {
   const seed = normalizeSeed(config.seed);
-  const difficulty = config.difficulty ?? DEFAULT_DIFFICULTY_PRESET;
+  const startingSide: FactionSide = config.startingSide ?? 'north';
   const prng = createPrng(seed);
 
   let archetype: TerrainArchetype;
@@ -410,55 +296,55 @@ export function createMatchEngine(config: MatchConfig): MatchEngine {
     archetype = 'flat';
     initialHeights = createFlatHeightmap();
     units = createDefaultBatteryUnits();
-    deploymentZones = { player: null, ai: null };
+    deploymentZones = { north: null, south: null };
   } else {
     const battlefield = generateFairBattlefield(seed, config.archetype);
     archetype = battlefield.archetype;
     initialHeights = battlefield.heights;
     units = [
       makeUnit(
-        'player-howitzer',
-        'player',
+        'north-howitzer',
+        'north',
         'howitzer',
-        battlefield.playerSpawns.howitzer.x,
-        battlefield.playerSpawns.howitzer.z,
+        battlefield.northSpawns.howitzer.x,
+        battlefield.northSpawns.howitzer.z,
       ),
       makeUnit(
-        'player-mlrs',
-        'player',
+        'north-mlrs',
+        'north',
         'mlrs',
-        battlefield.playerSpawns.mlrs.x,
-        battlefield.playerSpawns.mlrs.z,
+        battlefield.northSpawns.mlrs.x,
+        battlefield.northSpawns.mlrs.z,
       ),
       makeUnit(
-        'ai-howitzer',
-        'ai',
+        'south-howitzer',
+        'south',
         'howitzer',
-        battlefield.aiSpawns.howitzer.x,
-        battlefield.aiSpawns.howitzer.z,
+        battlefield.southSpawns.howitzer.x,
+        battlefield.southSpawns.howitzer.z,
       ),
       makeUnit(
-        'ai-mlrs',
-        'ai',
+        'south-mlrs',
+        'south',
         'mlrs',
-        battlefield.aiSpawns.mlrs.x,
-        battlefield.aiSpawns.mlrs.z,
+        battlefield.southSpawns.mlrs.x,
+        battlefield.southSpawns.mlrs.z,
       ),
     ];
     deploymentZones = {
-      player: battlefield.playerDeploymentZone,
-      ai: battlefield.aiDeploymentZone,
+      north: battlefield.northDeploymentZone,
+      south: battlefield.southDeploymentZone,
     };
   }
 
   const heights = new Float32Array(initialHeights);
   const state: InternalMatchState = {
     seed,
-    difficulty,
+    startingSide,
     archetype,
     prng,
     turnNumber: 1,
-    activeSide: 'player',
+    activeSide: startingSide,
     activatedUnitId: null,
     wind: createInitialWind(prng),
     previousWind: null,
@@ -467,21 +353,26 @@ export function createMatchEngine(config: MatchConfig): MatchEngine {
     units,
     deploymentZones,
     originZones: {
-      player: [],
-      ai: [],
+      north: [],
+      south: [],
     },
     impactContacts: {
-      player: [],
-      ai: [],
+      north: [],
+      south: [],
     },
-    aiMemory: createEmptyAiMemory(),
-    playerShotsFired: 0,
-    playerHits: 0,
-    aiShotsFired: 0,
-    aiHits: 0,
+    shotsFired: {
+      north: 0,
+      south: 0,
+    },
+    hits: {
+      north: 0,
+      south: 0,
+    },
     cratersCarved: 0,
     nextProjectileSeq: 1,
     nextIntelSeq: 1,
+    pendingIncomingFireTimeline: null,
+    lastIncomingTimeline: null,
     history: config.recordHistory === false ? null : createHistory(units),
   };
 

@@ -34,7 +34,7 @@ function createRidgeView(baseView: FactionView, ridgeZ: number, ridgeHeight: num
 
 describe('solveAimForTarget and previewAim ClipRisk (public src/sim seam)', () => {
   it('solves compass azimuth and linear powerPct accurately across quadrants and elevation differences', () => {
-    const view = createMatch({ seed: 34, flatTerrain: true }).getFactionView('player');
+    const view = createMatch({ seed: 34, flatTerrain: true }).getFactionView('north');
     const unit = view.friendlyUnits[0]!;
     const ux = unit.position.x;
     const uz = unit.position.z;
@@ -71,7 +71,7 @@ describe('solveAimForTarget and previewAim ClipRisk (public src/sim seam)', () =
   });
 
   it('reports reachable: false and clamps powerPct when target is too far, too close, or above launch ray', () => {
-    const view = createMatch({ seed: 34, flatTerrain: true }).getFactionView('player');
+    const view = createMatch({ seed: 34, flatTerrain: true }).getFactionView('north');
     const unit = view.friendlyUnits[0]!;
     const ux = unit.position.x;
     const uz = unit.position.z;
@@ -94,7 +94,7 @@ describe('solveAimForTarget and previewAim ClipRisk (public src/sim seam)', () =
   });
 
   it('flags ClipRisk terrain_clip when a low arc clips an intervening ridge, and clears when bent to a high arc', () => {
-    const flatView = createMatch({ seed: 34, flatTerrain: true }).getFactionView('player');
+    const flatView = createMatch({ seed: 34, flatTerrain: true }).getFactionView('north');
     const unit = flatView.friendlyUnits[0]!; // at (0, 0, -80)
 
     // 26 m tall ridge centered at z = -30 (50 m south of unit)
@@ -132,7 +132,7 @@ describe('solveAimForTarget and previewAim ClipRisk (public src/sim seam)', () =
   });
 
   it('flags friendly_splash on self/friendly Splash danger and combined both when clipping a ridge near self, with zero false positives on clean flat-ground shots', () => {
-    const flatView = createMatch({ seed: 34, flatTerrain: true }).getFactionView('player');
+    const flatView = createMatch({ seed: 34, flatTerrain: true }).getFactionView('north');
     const unit = flatView.friendlyUnits[0]!; // Howitzer at (0, 0, -80), splash radius 14 m
 
     // Clean flat-ground shot at low elevation & min power (20 m/s, 15° -> range ~10 m? Wait: 400*sin(30)/20 = 10 m -> inside 14m splash!)

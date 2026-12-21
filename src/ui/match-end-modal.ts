@@ -1,5 +1,5 @@
 import type { HudHandlers, HudState } from '../contracts/client';
-import type { DifficultyPreset, MatchOutcome } from '../contracts/sim';
+import type { DifficultyPreset, FactionSide, MatchOutcome } from '../contracts/sim';
 
 export interface MatchEndModalView {
   readonly modalEl: HTMLElement;
@@ -8,8 +8,15 @@ export interface MatchEndModalView {
   dispose(): void;
 }
 
-function outcomeCopy(outcome: MatchOutcome): { title: string; subtitle: string } {
-  switch (outcome.result) {
+type ViewerMatchResult = 'victory' | 'defeat' | 'draw';
+
+function resolveViewerResult(outcome: MatchOutcome, viewerSide: FactionSide): ViewerMatchResult {
+  if (outcome.winner === null) return 'draw';
+  return outcome.winner === viewerSide ? 'victory' : 'defeat';
+}
+
+function outcomeCopy(result: ViewerMatchResult): { title: string; subtitle: string } {
+  switch (result) {
     case 'victory':
       return { title: 'Victory', subtitle: 'Enemy Battery Annihilated' };
     case 'defeat':
@@ -125,20 +132,22 @@ export function createMatchEndModal(handlers: HudHandlers): MatchEndModalView {
         return;
       }
 
-      const copy = outcomeCopy(outcome);
-      modalEl.dataset.matchResult = outcome.result;
+      const resultKind = resolveViewerResult(outcome, hudState.viewerSide);
+      const copy = outcomeCopy(resultKind);
+      modalEl.dataset.matchResult = resultKind;
       titleEl.textContent = copy.title;
       subtitleEl.textContent = copy.subtitle;
 
       const { stats } = outcome;
+      const viewerStats = stats.bySide[hudState.viewerSide];
       turnsCell.valueEl.textContent = String(stats.turnsElapsed);
-      shotsCell.valueEl.textContent = String(stats.playerShotsFired);
-      hitsCell.valueEl.textContent = String(stats.playerHits);
+      shotsCell.valueEl.textContent = String(viewerStats.shotsFired);
+      hitsCell.valueEl.textContent = String(viewerStats.hits);
       cratersCell.valueEl.textContent = String(stats.cratersCarved);
       seedCell.valueEl.textContent = String(stats.seed);
       survivorsCell.valueEl.textContent =
-        stats.survivingPlayerUnits.length > 0
-          ? stats.survivingPlayerUnits
+        viewerStats.survivingUnits.length > 0
+          ? viewerStats.survivingUnits
               .map(
                 (u) =>
                   `${u.unitClass === 'howitzer' ? 'Howitzer' : 'MLRS'} (${u.hp}/${u.maxHp} HP)`,

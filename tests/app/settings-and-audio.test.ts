@@ -172,7 +172,7 @@ describe('Settings control, settings store and audio seam wiring (issue #77)', (
       type: 'projectile_impacted',
       timeSec: 1,
       projectileId: 'p-1',
-      shooterSide: 'player',
+      shooterSide: 'north',
       ordnanceType: 'howitzer_shell_155mm',
       position: { x: 0, y: 0, z: 0 },
     };

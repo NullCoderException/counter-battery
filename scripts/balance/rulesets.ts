@@ -32,10 +32,7 @@ type NumericLeaves<T> = {
 
 /** Every Fair AI knob of a difficulty preset (numbers, switches and the nullable probe memory). */
 type AiDifficultyOverride = {
-  -readonly [K in Exclude<
-    keyof AiDifficultyConfig,
-    'preset' | 'label' | 'preFireBeatSec' | 'heldFireBeatSec'
-  >]?: AiDifficultyConfig[K];
+  -readonly [K in Exclude<keyof AiDifficultyConfig, 'preset' | 'label'>]?: AiDifficultyConfig[K];
 };
 
 type UnitProfileOverride = Pick<
