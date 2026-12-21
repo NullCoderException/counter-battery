@@ -12,7 +12,7 @@ import { createMatch, previewAim, restoreMatch } from '../../src/sim';
 function createZeroWindFixture(
   unitOverrides: Array<{
     id: string;
-    side: 'player' | 'ai';
+    side: 'north' | 'south';
     unitClass: 'howitzer' | 'mlrs';
     x: number;
     z: number;
@@ -64,10 +64,10 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
   it('ripple-launches 6 MLRS rockets at 0.20 s intervals with sfc32-seeded dispersion (±2.5° az, ±1.5° el, ±3% speed) and carves 6 smooth 4.5 m / 1.1 m / +0.20 m Craters', () => {
     const engineA = createZeroWindFixture(
       [
-        { id: 'player-howitzer', side: 'player', unitClass: 'howitzer', x: -60, z: -50, hp: 100 },
-        { id: 'player-mlrs', side: 'player', unitClass: 'mlrs', x: 0, z: -50, hp: 70 },
-        { id: 'ai-howitzer', side: 'ai', unitClass: 'howitzer', x: 80, z: 80, hp: 100 },
-        { id: 'ai-mlrs', side: 'ai', unitClass: 'mlrs', x: -80, z: 80, hp: 70 },
+        { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: -60, z: -50, hp: 100 },
+        { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 0, z: -50, hp: 70 },
+        { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 80, z: 80, hp: 100 },
+        { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: -80, z: 80, hp: 70 },
       ],
       3601,
     );
@@ -76,8 +76,8 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
     );
 
     const aim = { azimuthDeg: 180, elevationDeg: 45, powerPct: powerForFlatRangeAt45('mlrs', 100) };
-    const resA = engineA.dispatch({ type: 'fire', unitId: 'player-mlrs', aim });
-    const resB = engineB.dispatch({ type: 'fire', unitId: 'player-mlrs', aim });
+    const resA = engineA.dispatch('north', { type: 'fire', unitId: 'north-mlrs', aim });
+    const resB = engineB.dispatch('north', { type: 'fire', unitId: 'north-mlrs', aim });
 
     expect(resA.ok).toBe(true);
     expect(resB.ok).toBe(true);
@@ -157,16 +157,16 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
     // and keep a friendly Howitzer close enough to observe exact friendlyDamage per rocket against the MLRS curve.
     const engine = createZeroWindFixture(
       [
-        { id: 'player-howitzer', side: 'player', unitClass: 'howitzer', x: 7, z: 50, hp: 100 },
-        { id: 'player-mlrs', side: 'player', unitClass: 'mlrs', x: 0, z: -50, hp: 70 },
-        { id: 'ai-mlrs', side: 'ai', unitClass: 'mlrs', x: 0, z: 50, hp: 10 },
-        { id: 'ai-howitzer', side: 'ai', unitClass: 'howitzer', x: 80, z: 80, hp: 0 },
+        { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: 7, z: 50, hp: 100 },
+        { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 0, z: -50, hp: 70 },
+        { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: 0, z: 50, hp: 10 },
+        { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 80, z: 80, hp: 0 },
       ],
       3602,
     );
 
     const aim = { azimuthDeg: 180, elevationDeg: 45, powerPct: powerForFlatRangeAt45('mlrs', 100) };
-    const res = engine.dispatch({ type: 'fire', unitId: 'player-mlrs', aim });
+    const res = engine.dispatch('north', { type: 'fire', unitId: 'north-mlrs', aim });
     expect(res.ok).toBe(true);
     if (!res.ok) return;
 
@@ -181,7 +181,7 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
     expect(impacts).toHaveLength(6);
     expect(destroyedEvents).toHaveLength(1);
     const killEvt = destroyedEvents[0]!;
-    expect(killEvt.wreck.id).toBe('ai-mlrs');
+    expect(killEvt.wreck.id).toBe('south-mlrs');
 
     // Kill happened mid-Salvo (strictly before the final rocket landed!)
     const lastImpact = impacts[impacts.length - 1]!;
@@ -199,7 +199,7 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
     // match_ended is emitted at the end of the Salvo after all remaining rockets finish
     expect(matchEnded).toBeDefined();
     expect(matchEnded!.timeSec).toBeCloseTo(lastImpact.timeSec, 6);
-    expect(res.view.matchOutcome?.result).toBe('victory');
+    expect(res.view.matchOutcome?.winner).toBe('north');
     expect(res.view.matchOutcome?.stats.cratersCarved).toBe(6);
 
     // Verify exact MLRS direct / Splash (max -> min over direct-hit radius .. Splash radius) curve on friendly Howitzer across all 6 impacts
@@ -207,7 +207,7 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
     let runningHp = 100;
     const howitzerStart = { x: 7, z: 50 };
     for (const imp of impacts) {
-      const report = imp.friendlyDamage.find((d) => d.unitId === 'player-howitzer');
+      const report = imp.friendlyDamage.find((d) => d.unitId === 'north-howitzer');
       const horizDist = Math.hypot(imp.position.x - howitzerStart.x, imp.position.z - howitzerStart.z);
       if (report) {
         if (report.directHit) {
@@ -223,7 +223,7 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
         expect(horizDist).toBeGreaterThan(mlrsProfile.splashRadiusMeters - 0.5);
       }
     }
-    expect(res.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!.hp).toBe(runningHp);
+    expect(res.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!.hp).toBe(runningHp);
   });
 
   it('applies the exact MLRS damage curve per rocket: 28 direct, round(24 -> 6) linear Splash across 2.5..13 m', () => {
@@ -239,19 +239,19 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
     const observer = { x: 2, z: 50 };
     const engine = createZeroWindFixture(
       [
-        { id: 'player-howitzer', side: 'player', unitClass: 'howitzer', x: observer.x, z: observer.z, hp: 100 },
-        { id: 'player-mlrs', side: 'player', unitClass: 'mlrs', x: 0, z: -50, hp: 70 },
-        { id: 'ai-howitzer', side: 'ai', unitClass: 'howitzer', x: -80, z: 80, hp: 100 },
-        { id: 'ai-mlrs', side: 'ai', unitClass: 'mlrs', x: 80, z: 80, hp: 70 },
+        { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: observer.x, z: observer.z, hp: 100 },
+        { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 0, z: -50, hp: 70 },
+        { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: -80, z: 80, hp: 100 },
+        { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: 80, z: 80, hp: 70 },
       ],
       12,
     );
     const observerGroundY = engine
-      .getFactionView('player')
-      .friendlyUnits.find((u) => u.id === 'player-howitzer')!.position.y;
+      .getFactionView('north')
+      .friendlyUnits.find((u) => u.id === 'north-howitzer')!.position.y;
 
     const aim = { azimuthDeg: 180, elevationDeg: 45, powerPct: powerForFlatRangeAt45('mlrs', 100) };
-    const res = engine.dispatch({ type: 'fire', unitId: 'player-mlrs', aim });
+    const res = engine.dispatch('north', { type: 'fire', unitId: 'north-mlrs', aim });
     expect(res.ok).toBe(true);
     if (!res.ok) return;
 
@@ -265,7 +265,7 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
     let exactSplashChecks = 0;
     for (let i = 0; i < impacts.length; i += 1) {
       const impact = impacts[i]!;
-      const report = impact.friendlyDamage.find((d) => d.unitId === 'player-howitzer');
+      const report = impact.friendlyDamage.find((d) => d.unitId === 'north-howitzer');
       if (report?.directHit) {
         expect(report.damage).toBe(mlrs.directHitDamage);
         directHits += 1;
@@ -303,17 +303,17 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
     // Fragile friendly Howitzer (5 HP) right at the target point (0, 50)
     const engine = createZeroWindFixture(
       [
-        { id: 'player-howitzer', side: 'player', unitClass: 'howitzer', x: 0, z: 50, hp: 5 },
-        { id: 'player-mlrs', side: 'player', unitClass: 'mlrs', x: 0, z: -50, hp: 70 },
-        { id: 'ai-howitzer', side: 'ai', unitClass: 'howitzer', x: 90, z: 90, hp: 100 },
-        { id: 'ai-mlrs', side: 'ai', unitClass: 'mlrs', x: -90, z: 90, hp: 70 },
+        { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: 0, z: 50, hp: 5 },
+        { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 0, z: -50, hp: 70 },
+        { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 90, z: 90, hp: 100 },
+        { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: -90, z: 90, hp: 70 },
       ],
       3605,
     );
 
-    const res = engine.dispatch({
+    const res = engine.dispatch('north', {
       type: 'fire',
-      unitId: 'player-mlrs',
+      unitId: 'north-mlrs',
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: powerForFlatRangeAt45('mlrs', 100) },
     });
     expect(res.ok).toBe(true);
@@ -329,10 +329,10 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
     expect(destroyed).toHaveLength(1);
     const killTime = destroyed[0]!.timeSec;
 
-    // Zero friendlyDamage events for player-howitzer strictly after it was destroyed mid-Salvo
+    // Zero friendlyDamage events for north-howitzer strictly after it was destroyed mid-Salvo
     for (const imp of impacts) {
       if (imp.timeSec > killTime) {
-        expect(imp.friendlyDamage.some((d) => d.unitId === 'player-howitzer')).toBe(false);
+        expect(imp.friendlyDamage.some((d) => d.unitId === 'north-howitzer')).toBe(false);
         expect(imp.craterPatch).not.toBeNull();
       }
     }
@@ -344,59 +344,60 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
     for (const scenario of scenarios) {
       const engine = createZeroWindFixture(
         [
-          { id: 'player-howitzer', side: 'player', unitClass: 'howitzer', x: -50, z: -60, hp: 100 },
-          { id: 'player-mlrs', side: 'player', unitClass: 'mlrs', x: 25, z: -60, hp: 70 },
-          { id: 'ai-howitzer', side: 'ai', unitClass: 'howitzer', x: 70, z: 75, hp: 100 },
-          { id: 'ai-mlrs', side: 'ai', unitClass: 'mlrs', x: -70, z: 75, hp: 70 },
+          { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: -50, z: -60, hp: 100 },
+          { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 25, z: -60, hp: 70 },
+          { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 70, z: 75, hp: 100 },
+          { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: -70, z: 75, hp: 70 },
         ],
         3603,
       );
 
       // Turn 1: Fire MLRS -> enters Reload Cooldown (1 turn), then Scoot away from Origin Zone
-      const t1Fire = engine.dispatch({
+      const t1Fire = engine.dispatch('north', {
         type: 'fire',
-        unitId: 'player-mlrs',
+        unitId: 'north-mlrs',
         aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
       });
       expect(t1Fire.ok).toBe(true);
       if (!t1Fire.ok) return;
-      expect(t1Fire.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!.reloadCooldownTurns).toBe(1);
-      expect(t1Fire.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!.reloadCooldownTurns).toBe(0);
+      expect(t1Fire.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!.reloadCooldownTurns).toBe(1);
+      expect(t1Fire.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!.reloadCooldownTurns).toBe(0);
 
       // Post-fire Scoot East past the lock-reset ring (within the Movement Budget) while on Reload Cooldown
       const scootDist = UNIT_PROFILES.mlrs.scootClearanceDistanceMeters + 4;
       expect(scootDist).toBeLessThan(UNIT_PROFILES.mlrs.movementBudgetMeters);
-      const mlrsBeforeScoot = t1Fire.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!;
-      const t1Scoot = engine.dispatch({
+      const mlrsBeforeScoot = t1Fire.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!;
+      const t1Scoot = engine.dispatch('north', {
         type: 'move',
-        unitId: 'player-mlrs',
+        unitId: 'north-mlrs',
         destination: { x: mlrsBeforeScoot.position.x + scootDist, z: mlrsBeforeScoot.position.z },
       });
       expect(t1Scoot.ok).toBe(true);
 
-      // End Turn 1 + AI Turn 1 -> Turn 2 begins with MLRS still on 1-turn Reload Cooldown
-      const t1End = engine.dispatch({ type: 'end_turn' });
+      // End Turn 1 (north & south) -> Turn 2 begins with MLRS still on 1-turn Reload Cooldown
+      const t1End = engine.dispatch('north', { type: 'end_turn' });
       expect(t1End.ok).toBe(true);
       if (t1End.ok) {
-        expect(t1End.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!.reloadCooldownTurns).toBe(1);
+        expect(t1End.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!.reloadCooldownTurns).toBe(1);
       }
-      const ai1 = engine.stepAiTurn();
-      expect(ai1.view.turnNumber).toBe(2);
-      expect(ai1.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!.reloadCooldownTurns).toBe(1);
+      expect(engine.dispatch('south', { type: 'end_turn' }).ok).toBe(true);
+      const turn2View = engine.getFactionView('north');
+      expect(turn2View.turnNumber).toBe(2);
+      expect(turn2View.friendlyUnits.find((u) => u.id === 'north-mlrs')!.reloadCooldownTurns).toBe(1);
 
       // Snapshot round-trip preserves reloadCooldownTurns across Turn 2
       const restored = restoreMatch(
         JSON.parse(JSON.stringify(engine.exportSnapshot())) as MatchSnapshot,
       );
       expect(
-        restored.getFactionView('player').friendlyUnits.find((u) => u.id === 'player-mlrs')!
+        restored.getFactionView('north').friendlyUnits.find((u) => u.id === 'north-mlrs')!
           .reloadCooldownTurns,
       ).toBe(1);
 
       // Turn 2: attempting to fire MLRS rejects with 'reloading'
-      const blockedFire = restored.dispatch({
+      const blockedFire = restored.dispatch('north', {
         type: 'fire',
-        unitId: 'player-mlrs',
+        unitId: 'north-mlrs',
         aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
       });
       expect(blockedFire.ok).toBe(false);
@@ -406,38 +407,39 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
 
       if (scenario === 'activate-howitzer') {
         // Activate Howitzer on Turn 2 (Howitzer never gets Reload Cooldown)
-        const howFire = restored.dispatch({
+        const howFire = restored.dispatch('north', {
           type: 'fire',
-          unitId: 'player-howitzer',
+          unitId: 'north-howitzer',
           aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
         });
         expect(howFire.ok).toBe(true);
         if (howFire.ok) {
           expect(
-            howFire.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!.reloadCooldownTurns,
+            howFire.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!.reloadCooldownTurns,
           ).toBe(0);
           // MLRS still reloading until end of Turn 2
           expect(
-            howFire.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!.reloadCooldownTurns,
+            howFire.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!.reloadCooldownTurns,
           ).toBe(1);
         }
       }
 
       // End Turn 2 -> Reload Cooldown clears passively at end of Turn 2!
-      const t2End = restored.dispatch({ type: 'end_turn' });
+      const t2End = restored.dispatch('north', { type: 'end_turn' });
       expect(t2End.ok).toBe(true);
       if (t2End.ok) {
-        expect(t2End.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!.reloadCooldownTurns).toBe(0);
+        expect(t2End.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!.reloadCooldownTurns).toBe(0);
       }
 
-      // AI Turn 2 -> Turn 3: MLRS can fire cleanly again
-      const ai2 = restored.stepAiTurn();
-      expect(ai2.view.turnNumber).toBe(3);
-      expect(ai2.view.friendlyUnits.find((u) => u.id === 'player-mlrs')!.reloadCooldownTurns).toBe(0);
+      // South Turn 2 -> Turn 3: MLRS can fire cleanly again
+      expect(restored.dispatch('south', { type: 'end_turn' }).ok).toBe(true);
+      const turn3View = restored.getFactionView('north');
+      expect(turn3View.turnNumber).toBe(3);
+      expect(turn3View.friendlyUnits.find((u) => u.id === 'north-mlrs')!.reloadCooldownTurns).toBe(0);
 
-      const t3Fire = restored.dispatch({
+      const t3Fire = restored.dispatch('north', {
         type: 'fire',
-        unitId: 'player-mlrs',
+        unitId: 'north-mlrs',
         aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
       });
       expect(t3Fire.ok).toBe(true);
@@ -447,17 +449,17 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
   it('computes predicted MLRS salvoDispersionRadiusMeters matching actual zero-wind spread footprint across ranges and null for Howitzer', () => {
     const engine = createZeroWindFixture(
       [
-        { id: 'player-howitzer', side: 'player', unitClass: 'howitzer', x: -50, z: -70, hp: 100 },
-        { id: 'player-mlrs', side: 'player', unitClass: 'mlrs', x: 0, z: -70, hp: 70 },
-        { id: 'ai-howitzer', side: 'ai', unitClass: 'howitzer', x: 90, z: 90, hp: 100 },
-        { id: 'ai-mlrs', side: 'ai', unitClass: 'mlrs', x: -90, z: 90, hp: 70 },
+        { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: -50, z: -70, hp: 100 },
+        { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 0, z: -70, hp: 70 },
+        { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 90, z: 90, hp: 100 },
+        { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: -90, z: 90, hp: 70 },
       ],
       3604,
     );
-    const view = engine.getFactionView('player');
+    const view = engine.getFactionView('north');
 
     // Howitzer returns null
-    const howPreview = previewAim(view, 'player-howitzer', {
+    const howPreview = previewAim(view, 'north-howitzer', {
       azimuthDeg: 180,
       elevationDeg: 45,
       powerPct: 50,
@@ -469,9 +471,9 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
     const longAim = { azimuthDeg: 180, elevationDeg: 45, powerPct: powerForFlatRangeAt45('mlrs', 140) };
     const highLongAim = { azimuthDeg: 180, elevationDeg: 68, powerPct: 80 };
 
-    const shortPreview = previewAim(view, 'player-mlrs', shortAim);
-    const longPreview = previewAim(view, 'player-mlrs', longAim);
-    const highPreview = previewAim(view, 'player-mlrs', highLongAim);
+    const shortPreview = previewAim(view, 'north-mlrs', shortAim);
+    const longPreview = previewAim(view, 'north-mlrs', longAim);
+    const highPreview = previewAim(view, 'north-mlrs', highLongAim);
 
     expect(shortPreview.salvoDispersionRadiusMeters).not.toBeNull();
     expect(longPreview.salvoDispersionRadiusMeters).not.toBeNull();
@@ -481,7 +483,7 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
     );
 
     // Every rocket in an actual zero-wind flat-ground Salvo lands inside the predicted dispersion radius
-    const fired = engine.dispatch({ type: 'fire', unitId: 'player-mlrs', aim: longAim });
+    const fired = engine.dispatch('north', { type: 'fire', unitId: 'north-mlrs', aim: longAim });
     expect(fired.ok).toBe(true);
     if (!fired.ok) return;
     const impacts = fired.timeline.events.filter(

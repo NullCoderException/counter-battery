@@ -6,7 +6,7 @@ import type {
   ResolutionTimeline,
 } from '../../src/contracts/sim';
 import { createTimelinePlayer } from '../../src/render/timeline-player';
-import { createMatch, solveAimForTarget } from '../../src/sim';
+import { createAiCommander, createMatch, solveAimForTarget } from '../../src/sim';
 
 interface TimedCue {
   readonly atSec: number;
@@ -38,7 +38,7 @@ function firePlayer(
   unitId: string,
   aim = { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
 ): ResolutionTimeline {
-  const res = engine.dispatch({ type: 'fire', unitId, aim });
+  const res = engine.dispatch('north', { type: 'fire', unitId, aim });
   expect(res.ok).toBe(true);
   if (!res.ok) throw new Error(res.message);
   return res.timeline;
@@ -48,7 +48,7 @@ describe('Playback cues for audio and effects (issue #77, ADR-0004)', () => {
   it('emits launch then impact for a friendly Howitzer shot, in playback order', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
     const howitzer = engine
-      .getFactionView('player')
+      .getFactionView('north')
       .friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
     const timeline = firePlayer(engine, howitzer.id);
     const cues = recordCues(timeline);
@@ -68,7 +68,7 @@ describe('Playback cues for audio and effects (issue #77, ADR-0004)', () => {
     expect(launch.position.z).toBeCloseTo(howitzer.position.z, 3);
     expect(impact.projectileId).toBe(launch.projectileId);
     expect(impact.ordnanceType).toBe('howitzer_shell_155mm');
-    expect(impact.shooterSide).toBe('player');
+    expect(impact.shooterSide).toBe('north');
     expect(impact.timeSec).toBeGreaterThan(launch.timeSec);
     // No cue may claim anything about an incoming projectile on the player's own shot.
     expect(cues.some((c) => c.cue.type === 'projectile_visible')).toBe(false);
@@ -77,7 +77,7 @@ describe('Playback cues for audio and effects (issue #77, ADR-0004)', () => {
 
   it('emits one launch cue and one impact cue per rocket for a friendly MLRS Salvo', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
-    const mlrs = engine.getFactionView('player').friendlyUnits.find((u) => u.unitClass === 'mlrs')!;
+    const mlrs = engine.getFactionView('north').friendlyUnits.find((u) => u.unitClass === 'mlrs')!;
     const timeline = firePlayer(engine, mlrs.id);
     const rockets = timeline.events.filter(
       (e) => e.type === 'projectile_launched' && e.visibility === 'visible',
@@ -112,7 +112,7 @@ describe('Playback cues for audio and effects (issue #77, ADR-0004)', () => {
   it('stamps impact cues with the camera distance when the renderer supplies a camera (issue #60)', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
     const howitzer = engine
-      .getFactionView('player')
+      .getFactionView('north')
       .friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
     const timeline = firePlayer(engine, howitzer.id);
 
@@ -146,19 +146,21 @@ describe('Playback cues for audio and effects (issue #77, ADR-0004)', () => {
   it('LEAK RULE: a masked incoming timeline emits no launch cue and no cue before visibleFromTimeSec', () => {
     let checkedTimelines = 0;
     for (const seed of [4001, 4002, 4003]) {
-      const engine = createMatch({ seed, difficulty: 'standard' });
+      const engine = createMatch({ seed });
+      const southAi = createAiCommander({ side: 'south', seed, difficulty: 'standard' });
       // Hand the AI a turn: fire once (so it has an Origin Zone to answer), then end the turn.
-      const pView = engine.getFactionView('player');
+      const pView = engine.getFactionView('north');
       const dz = pView.intel.deploymentZone!;
       const howitzer = pView.friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
       const solved = solveAimForTarget(pView, howitzer.id, { x: dz.center.x, y: 12, z: dz.center.z }, 45);
-      engine.dispatch({
+      engine.dispatch('north', {
         type: 'fire',
         unitId: howitzer.id,
         aim: { azimuthDeg: solved.azimuthDeg, elevationDeg: 45, powerPct: solved.powerPct },
       });
-      engine.dispatch({ type: 'end_turn' });
-      const { timeline } = engine.stepAiTurn();
+      engine.dispatch('north', { type: 'end_turn' });
+      southAi.playTurn(engine);
+      const timeline = engine.getIncomingTimeline('north')!;
 
       const masked = timeline.events.filter(
         (e): e is MaskedProjectileLaunchedEvent =>
@@ -208,8 +210,8 @@ describe('Playback cues for audio and effects (issue #77, ADR-0004)', () => {
 
   it('emits Scoot start and end cues for a friendly move', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
-    const unit = engine.getFactionView('player').friendlyUnits[0]!;
-    const res = engine.dispatch({
+    const unit = engine.getFactionView('north').friendlyUnits[0]!;
+    const res = engine.dispatch('north', {
       type: 'move',
       unitId: unit.id,
       destination: { x: unit.position.x + 8, z: unit.position.z },

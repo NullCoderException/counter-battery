@@ -10,13 +10,13 @@ import {
   isDamageSmoking,
 } from '../../src/render/unit-life-effects';
 import { TURRET_SLEW_SEC, createUnitMesh } from '../../src/render/unit-mesh';
-import { createMatch, previewAim } from '../../src/sim';
+import { createAiCommander, createMatch, previewAim } from '../../src/sim';
 
 const DEG = Math.PI / 180;
 const FRAME = 1 / 60;
 
 function playerUnit(): FriendlyUnitView {
-  return createMatch({ seed: 32, flatTerrain: true }).getFactionView('player').friendlyUnits[0]!;
+  return createMatch({ seed: 32, flatTerrain: true }).getFactionView('north').friendlyUnits[0]!;
 }
 
 /** Plays a timeline at 60 fps with scoot dust wired the way the renderer wires it. */
@@ -50,8 +50,8 @@ function playWithScootDust(timeline: ResolutionTimeline): {
 
 function friendlyScootTimeline(): ResolutionTimeline {
   const engine = createMatch({ seed: 32, flatTerrain: true });
-  const unit = engine.getFactionView('player').friendlyUnits[0]!;
-  const res = engine.dispatch({
+  const unit = engine.getFactionView('north').friendlyUnits[0]!;
+  const res = engine.dispatch('north', {
     type: 'move',
     unitId: unit.id,
     destination: { x: unit.position.x + 12, z: unit.position.z },
@@ -136,7 +136,7 @@ describe('Turret slew (issue #84)', () => {
 
   it('never delays the preview arc: the arc shows the new aim while the turret is still turning', () => {
     const engine = createMatch({ seed: 34 });
-    const view = engine.getFactionView('player');
+    const view = engine.getFactionView('north');
     const unit = view.friendlyUnits[0]!;
     const mesh = createUnitMesh(unit.id, unit.unitClass);
     mesh.setTurretSlewSec(TURRET_SLEW_SEC);
@@ -183,33 +183,35 @@ describe('Scoot dust (issue #84, ADR-0001)', () => {
     const forged: ResolutionTimeline = {
       ...friendly,
       events: friendly.events.map((event) =>
-        event.type === 'unit_moved' ? { ...event, side: 'ai', unitId: 'ai-howitzer' } : event,
+        event.type === 'unit_moved' ? { ...event, side: 'south', unitId: 'south-howitzer' } : event,
       ),
     };
-    expect(forged.events.some((e) => e.type === 'unit_moved' && e.side === 'ai')).toBe(true);
+    expect(forged.events.some((e) => e.type === 'unit_moved' && e.side === 'south')).toBe(true);
 
     const { peakActive, posedUnitIds } = playWithScootDust(forged);
-    expect(posedUnitIds.has('ai-howitzer')).toBe(true);
+    expect(posedUnitIds.has('south-howitzer')).toBe(true);
     expect(peakActive).toBe(0);
   });
 
   it('emits no dust for real AI turns, where enemy Scoots stay hidden', () => {
     const engine = createMatch({ seed: 32 });
+    const southAi = createAiCommander({ side: 'south', seed: 32 });
     let aiTurns = 0;
     for (let turn = 0; turn < 8 && engine.isMatchOver() === null; turn += 1) {
-      const end = engine.dispatch({ type: 'end_turn' });
+      const end = engine.dispatch('north', { type: 'end_turn' });
       expect(end.ok).toBe(true);
-      const ai = engine.stepAiTurn();
+      southAi.playTurn(engine);
+      const timeline = engine.getIncomingTimeline('north')!;
       // The player-projected AI timeline carries no enemy move at all (ADR-0001).
-      expect(ai.timeline.events.some((e) => e.type === 'unit_moved')).toBe(false);
-      expect(playWithScootDust(ai.timeline).peakActive).toBe(0);
+      expect(timeline.events.some((e) => e.type === 'unit_moved')).toBe(false);
+      expect(playWithScootDust(timeline).peakActive).toBe(0);
       aiTurns += 1;
     }
     expect(aiTurns).toBeGreaterThan(0);
     // The AI did scoot during those turns; the player's client just never hears of it.
-    const start = createMatch({ seed: 32 }).getFactionView('ai').friendlyUnits;
+    const start = createMatch({ seed: 32 }).getFactionView('south').friendlyUnits;
     const moved = engine
-      .getFactionView('ai')
+      .getFactionView('south')
       .friendlyUnits.some((u, i) => u.position.x !== start[i]!.position.x || u.position.z !== start[i]!.position.z);
     expect(moved).toBe(true);
   });

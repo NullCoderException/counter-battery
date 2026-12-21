@@ -15,7 +15,7 @@ import {
   type VoiceTraceEvent,
 } from '../../src/audio';
 import { createTimelinePlayer } from '../../src/render/timeline-player';
-import { createMatch, solveAimForTarget } from '../../src/sim';
+import { createAiCommander, createMatch, solveAimForTarget } from '../../src/sim';
 import { FakeAudioContext, asAudioContext } from './fake-audio-context';
 
 interface Rig {
@@ -66,7 +66,7 @@ function launch(ordnanceType: OrdnanceType): PlaybackCue {
     type: 'projectile_launched',
     timeSec: 0,
     projectileId: `p-${cueSeq}`,
-    unitId: 'player-unit',
+    unitId: 'north-unit',
     unitClass: ordnanceType === 'mlrs_rocket' ? 'mlrs' : 'howitzer',
     ordnanceType,
     position: { x: 0, y: 0, z: 0 },
@@ -75,7 +75,7 @@ function launch(ordnanceType: OrdnanceType): PlaybackCue {
 function impact(
   ordnanceType: OrdnanceType,
   cameraDistanceMeters?: number,
-  shooterSide: 'player' | 'ai' = 'player',
+  shooterSide: 'north' | 'south' = 'north',
 ): PlaybackCue {
   cueSeq += 1;
   return {
@@ -164,7 +164,7 @@ describe('Procedural audio engine (issue #60)', () => {
     rig.engine.handleCue(impact('howitzer_shell_155mm', 100));
     // (The per-projectile `projectile_visible` cue is the incoming whistle: issue #82 tests.)
     rig.engine.handleCue({ type: 'incoming_visible', timeSec: 0, unitClass: 'howitzer' });
-    rig.engine.handleCue({ type: 'ai_held_fire', timeSec: 0, durationSec: 1 });
+    rig.engine.handleCue({ type: 'turn_held_fire', timeSec: 0, durationSec: 1, side: 'south' });
     expect(rig.voices.map((v) => v.kind)).toEqual(['howitzer_discharge', 'mlrs_ignition', 'impact']);
   });
 
@@ -174,7 +174,7 @@ describe('Procedural audio engine (issue #60)', () => {
     rig.engine.handleCue(impact('howitzer_shell_155mm', 60));
     rig.engine.handleCue(impact('howitzer_shell_155mm', 450));
     rig.engine.handleCue(impact('mlrs_rocket', 60));
-    rig.engine.handleCue(impact('howitzer_shell_155mm', 60, 'ai'));
+    rig.engine.handleCue(impact('howitzer_shell_155mm', 60, 'south'));
     rig.engine.handleCue(impact('howitzer_shell_155mm'));
     const [shellNear, shellFar, rocketNear, enemyShellNear, noDistance] = rig.voices.map((v) => v.level);
     expect(shellNear!).toBeGreaterThan(shellFar!);
@@ -285,8 +285,8 @@ describe('Audio driven by real playback timelines (issue #60 acceptance)', () =>
     const rig = createRig();
     gesture();
     const engine = createMatch({ seed: 35, flatTerrain: true });
-    const mlrs = engine.getFactionView('player').friendlyUnits.find((u) => u.unitClass === 'mlrs')!;
-    const res = engine.dispatch({
+    const mlrs = engine.getFactionView('north').friendlyUnits.find((u) => u.unitClass === 'mlrs')!;
+    const res = engine.dispatch('north', {
       type: 'fire',
       unitId: mlrs.id,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
@@ -309,19 +309,21 @@ describe('Audio driven by real playback timelines (issue #60 acceptance)', () =>
   it('a masked incoming timeline produces no sound before the visible window and never a launch sound', () => {
     let checkedTimelines = 0;
     for (const seed of [4001, 4002, 4003]) {
-      const engine = createMatch({ seed, difficulty: 'standard' });
+      const engine = createMatch({ seed });
+      const southAi = createAiCommander({ side: 'south', seed, difficulty: 'standard' });
       // Hand the AI a turn: fire once (so it has an Origin Zone to answer), then end the turn.
-      const pView = engine.getFactionView('player');
+      const pView = engine.getFactionView('north');
       const dz = pView.intel.deploymentZone!;
       const howitzer = pView.friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
       const solved = solveAimForTarget(pView, howitzer.id, { x: dz.center.x, y: 12, z: dz.center.z }, 45);
-      engine.dispatch({
+      engine.dispatch('north', {
         type: 'fire',
         unitId: howitzer.id,
         aim: { azimuthDeg: solved.azimuthDeg, elevationDeg: 45, powerPct: solved.powerPct },
       });
-      engine.dispatch({ type: 'end_turn' });
-      const { timeline } = engine.stepAiTurn();
+      engine.dispatch('north', { type: 'end_turn' });
+      southAi.playTurn(engine);
+      const timeline = engine.getIncomingTimeline('north')!;
       const masked = timeline.events.filter(
         (e): e is MaskedProjectileLaunchedEvent =>
           e.type === 'projectile_launched' && e.visibility === 'masked_incoming',

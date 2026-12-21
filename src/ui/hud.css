@@ -310,7 +310,7 @@
   display: none;
 }
 
-.cb-hud-playback-pill[data-playback-phase='ai_incoming'] {
+.cb-hud-playback-pill[data-playback-phase='incoming_fire'] {
   border-color: rgba(244, 63, 94, 0.8);
   color: #fecdd3;
   box-shadow: 0 0 18px rgba(244, 63, 94, 0.28);
@@ -1641,7 +1641,7 @@
   background: #c084fc;
 }
 
-.cb-reveal__swatch[data-reveal-swatch='player'] {
+.cb-reveal__swatch[data-reveal-swatch='friendly'] {
   background: #67e8f9;
 }
 
@@ -1660,7 +1660,7 @@
   color: #cbd5e1;
 }
 
-.cb-reveal__row[data-unit-side='ai'] .cb-reveal__row-label {
+.cb-reveal__row[data-unit-relation='enemy'] .cb-reveal__row-label {
   color: #e9d5ff;
 }
 

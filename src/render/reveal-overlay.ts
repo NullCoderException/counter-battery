@@ -57,8 +57,8 @@ const BEACON_HEIGHT_METERS = 16;
 const MISS_LINK_SAMPLES = 24;
 const ZONE_OUTLINE_SAMPLES = 48;
 
-const sideColor = (side: FactionSide): string =>
-  side === 'ai' ? REVEAL_COLORS.enemy : REVEAL_COLORS.player;
+const sideColor = (side: FactionSide, viewerSide: FactionSide): string =>
+  side === viewerSide ? REVEAL_COLORS.player : REVEAL_COLORS.enemy;
 
 export function formatRevealUnitLabel(unit: RevealUnitMarker): string {
   const name = unit.unitClass === 'howitzer' ? 'HOWITZER' : 'MLRS';
@@ -257,14 +257,15 @@ export function createRevealOverlay(): RevealOverlayHandle {
   };
 
   const build = (model: RevealOverlayModel, terrain: TerrainView): void => {
+    const viewerSide: FactionSide = model.viewerSide ?? 'north';
     // Scoot tracks for both sides, with a disc where each Scoot ended.
-    for (const side of ['player', 'ai'] as const) {
+    for (const side of ['north', 'south'] as const) {
       const tracks = model.scootTracks.filter((t) => t.side === side && t.waypoints.length >= 2);
       tracks.forEach((track, i) => {
         addThickLine(
           `reveal-scoot-track-${side}-${i}`,
           track.waypoints,
-          sideColor(side),
+          sideColor(side, viewerSide),
           2.5,
           terrain,
           RENDER_ORDER.track,
@@ -275,7 +276,7 @@ export function createRevealOverlay(): RevealOverlayHandle {
       addGroundInstances(
         `reveal-scoot-ends-${side}`,
         endGeo,
-        sideColor(side),
+        sideColor(side, viewerSide),
         0.95,
         tracks.map((t) => t.waypoints[t.waypoints.length - 1]!),
         terrain,
@@ -288,7 +289,7 @@ export function createRevealOverlay(): RevealOverlayHandle {
       addGroundInstances(
         `reveal-impacts-${side}`,
         impactGeo,
-        sideColor(side),
+        sideColor(side, viewerSide),
         0.9,
         model.impacts.filter((p) => p.side === side).map((p) => p.position),
         terrain,
@@ -369,9 +370,19 @@ export function createRevealOverlay(): RevealOverlayHandle {
   };
 
   /** Reveal Step extras (issue #85): that turn's shot arcs and the intel issued during it. */
-  const buildStepLayers = (step: RevealStep, terrain: TerrainView): void => {
+  const buildStepLayers = (
+    step: RevealStep,
+    terrain: TerrainView,
+    viewerSide: FactionSide,
+  ): void => {
     step.shotArcs.forEach((arc, i) => {
-      addThickLine3d(`reveal-shot-arc-${arc.side}-${i}`, arc.points, sideColor(arc.side), 2, RENDER_ORDER.track);
+      addThickLine3d(
+        `reveal-shot-arc-${arc.side}-${i}`,
+        arc.points,
+        sideColor(arc.side, viewerSide),
+        2,
+        RENDER_ORDER.track,
+      );
     });
 
     // Issued Origin Zones: a bare outline in the observer's Reveal colour, unlike the filled
@@ -388,20 +399,20 @@ export function createRevealOverlay(): RevealOverlayHandle {
       addThickLine(
         `reveal-issued-origin-zone-${zone.observerSide}-${i}`,
         outline,
-        sideColor(zone.observerSide),
+        sideColor(zone.observerSide, viewerSide),
         2,
         terrain,
         RENDER_ORDER.intel,
       );
     });
 
-    for (const side of ['player', 'ai'] as const) {
+    for (const side of ['north', 'south'] as const) {
       const contactGeo = new THREE.RingGeometry(3.4, 3.9, 6);
       contactGeo.rotateX(-Math.PI / 2);
       addGroundInstances(
         `reveal-issued-impact-contacts-${side}`,
         contactGeo,
-        sideColor(side),
+        sideColor(side, viewerSide),
         0.85,
         step.issuedImpactContacts.filter((c) => c.observerSide === side).map((c) => c.position),
         terrain,
@@ -420,7 +431,7 @@ export function createRevealOverlay(): RevealOverlayHandle {
       group.visible = model !== null;
       if (model) {
         build(model, terrain);
-        if (model.step) buildStepLayers(model.step, terrain);
+        if (model.step) buildStepLayers(model.step, terrain, model.viewerSide ?? 'north');
       }
     },
 

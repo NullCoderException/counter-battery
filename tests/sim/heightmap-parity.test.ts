@@ -64,7 +64,7 @@ function sampleBilinear(heights: Float32Array, x: number, z: number): number {
 describe('Heightmap u + v <= 1 triangulation parity with Three.js PlaneGeometry', () => {
   it('matches rotated 128x128 PlaneGeometry triangles on both sides of the u + v = 1 diagonal (never bilinear)', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
-    const baseView = engine.getFactionView('player');
+    const baseView = engine.getFactionView('north');
     const unit = baseView.friendlyUnits[0]!;
 
     // Checkerboard 4 m saddle: steep enough to diverge strongly from bilinear interpolation

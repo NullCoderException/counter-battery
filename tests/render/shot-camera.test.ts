@@ -28,7 +28,7 @@ function applySphericalPoseToCamera(camera: THREE.PerspectiveCamera, pose: Camer
 describe('3-stage cinematic shot camera controller & manual override (#36)', () => {
   it('transitions through launch beat (~0.5 s) -> high 3/4 mid-flight sweep -> impact hold (~1.5 s) -> return to pre-fire pose for both Howitzer and MLRS', () => {
     const engine = createMatch({ seed: 36, flatTerrain: true });
-    const view = engine.getFactionView('player');
+    const view = engine.getFactionView('north');
     const preFirePose: CameraSphericalPose = {
       target: { x: 0, y: 5, z: 0 },
       radius: 260,
@@ -38,7 +38,7 @@ describe('3-stage cinematic shot camera controller & manual override (#36)', () 
 
     // 1. Howitzer player shot
     const howitzer = view.friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
-    const howRes = engine.dispatch({
+    const howRes = engine.dispatch('north', {
       type: 'fire',
       unitId: howitzer.id,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 55 },
@@ -84,8 +84,8 @@ describe('3-stage cinematic shot camera controller & manual override (#36)', () 
 
   it('keeps all 6 MLRS rocket heads and exhaust trails cleanly inside the camera frustum during the mid-flight sweep', () => {
     const engine = createMatch({ seed: 36, flatTerrain: true });
-    const mlrs = engine.getFactionView('player').friendlyUnits.find((u) => u.unitClass === 'mlrs')!;
-    const res = engine.dispatch({
+    const mlrs = engine.getFactionView('north').friendlyUnits.find((u) => u.unitClass === 'mlrs')!;
+    const res = engine.dispatch('north', {
       type: 'fire',
       unitId: mlrs.id,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 65 },
@@ -139,8 +139,8 @@ describe('3-stage cinematic shot camera controller & manual override (#36)', () 
 
   it('yields immediately to manual orbit drag or Esc override without snapping back to pre-fire view', () => {
     const engine = createMatch({ seed: 36, flatTerrain: true });
-    const howitzer = engine.getFactionView('player').friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
-    const res = engine.dispatch({
+    const howitzer = engine.getFactionView('north').friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
+    const res = engine.dispatch('north', {
       type: 'fire',
       unitId: howitzer.id,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 50 },

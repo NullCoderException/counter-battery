@@ -5,7 +5,6 @@ import {
   type FactionSide,
   type FriendlyDamageReport,
   type MatchOutcome,
-  type MatchResultKind,
   type UnitDestroyedEvent,
   type UnitId,
   type UnitProfile,
@@ -37,7 +36,8 @@ export interface OpposingHitInternal {
 }
 
 export interface CombatResolutionResult {
-  readonly friendlyDamage: readonly FriendlyDamageReport[];
+  /** Exact HP deltas bucketed strictly by damaged Unit's owning side (ADR-0001). */
+  readonly friendlyDamageBySide: Readonly<Record<FactionSide, readonly FriendlyDamageReport[]>>;
   readonly destroyedUnits: readonly InternalUnit[];
   readonly damagedOpposingUnit: boolean;
   /** Internal-only opposing hit breakdown for ADR-0001 qualitative Impact Contact derivation. */
@@ -56,8 +56,8 @@ export function createDefaultBatteryUnits(): InternalUnit[] {
 
   return [
     {
-      id: 'player-howitzer',
-      side: 'player',
+      id: 'north-howitzer',
+      side: 'north',
       unitClass: 'howitzer',
       x: -26,
       z: -80,
@@ -71,8 +71,8 @@ export function createDefaultBatteryUnits(): InternalUnit[] {
       destroyedOnTurn: null,
     },
     {
-      id: 'player-mlrs',
-      side: 'player',
+      id: 'north-mlrs',
+      side: 'north',
       unitClass: 'mlrs',
       x: 26,
       z: -68,
@@ -86,8 +86,8 @@ export function createDefaultBatteryUnits(): InternalUnit[] {
       destroyedOnTurn: null,
     },
     {
-      id: 'ai-howitzer',
-      side: 'ai',
+      id: 'south-howitzer',
+      side: 'south',
       unitClass: 'howitzer',
       x: 26,
       z: 80,
@@ -101,8 +101,8 @@ export function createDefaultBatteryUnits(): InternalUnit[] {
       destroyedOnTurn: null,
     },
     {
-      id: 'ai-mlrs',
-      side: 'ai',
+      id: 'south-mlrs',
+      side: 'south',
       unitClass: 'mlrs',
       x: -26,
       z: 68,
@@ -246,17 +246,19 @@ export function computeImpactDamage(
 /**
  * Resolves impact damage against ALL living Units (self-damage and friendly fire enabled)
  * using pre-crater Unit ground-base coordinates.
- * Emits exact HP deltas strictly for `viewerSide` (ADR-0001).
+ * Buckets exact HP deltas strictly by each damaged Unit's owning side (ADR-0001).
  */
 export function resolveImpactDamage(
   state: InternalMatchState,
   impactPos: Vec3,
   directHitUnitId: UnitId | null,
   shooterSide: FactionSide,
-  viewerSide: FactionSide,
   profile: UnitProfile,
 ): CombatResolutionResult {
-  const friendlyDamage: FriendlyDamageReport[] = [];
+  const friendlyDamageBySide: Record<FactionSide, FriendlyDamageReport[]> = {
+    north: [],
+    south: [],
+  };
   const destroyedUnits: InternalUnit[] = [];
   const opposingHits: OpposingHitInternal[] = [];
   let damagedOpposingUnit = false;
@@ -289,14 +291,12 @@ export function resolveImpactDamage(
       });
     }
 
-    if (unit.side === viewerSide) {
-      friendlyDamage.push({
-        unitId: unit.id,
-        damage: outcome.damage,
-        remainingHp: unit.hp,
-        directHit: outcome.directHit,
-      });
-    }
+    friendlyDamageBySide[unit.side].push({
+      unitId: unit.id,
+      damage: outcome.damage,
+      remainingHp: unit.hp,
+      directHit: outcome.directHit,
+    });
 
     if (unit.hp === 0) {
       unit.destroyedOnTurn = state.turnNumber;
@@ -305,15 +305,11 @@ export function resolveImpactDamage(
   }
 
   if (damagedOpposingUnit) {
-    if (shooterSide === 'player') {
-      state.playerHits += 1;
-    } else {
-      state.aiHits += 1;
-    }
+    state.hits[shooterSide] += 1;
   }
 
   return {
-    friendlyDamage,
+    friendlyDamageBySide,
     destroyedUnits,
     damagedOpposingUnit,
     opposingHits,
@@ -370,51 +366,64 @@ export function buildDestroyedWrecks(
 }
 
 /**
- * Battery Annihilation win condition:
- * - Both batteries at 0 surviving Units -> 'draw'
- * - AI battery at 0 surviving Units -> 'victory'
- * - Player battery at 0 surviving Units -> 'defeat'
- * - Otherwise null (match continues)
+ * Side-neutral Battery Annihilation win condition (ADR-0005):
+ * - Both batteries at 0 surviving Units -> Draw (`winner: null`)
+ * - South battery at 0 surviving Units -> `'north'` wins
+ * - North battery at 0 surviving Units -> `'south'` wins
+ * - Otherwise `null` (match continues)
  */
 export function evaluateMatchOutcome(state: InternalMatchState): MatchOutcome | null {
-  const playerUnits = state.units.filter((u) => u.side === 'player');
-  const aiUnits = state.units.filter((u) => u.side === 'ai');
+  const northUnits = state.units.filter((u) => u.side === 'north');
+  const southUnits = state.units.filter((u) => u.side === 'south');
 
-  // Preserve walking-skeleton fixtures that may only have player units when restored from legacy snapshots
-  if (playerUnits.length === 0 || aiUnits.length === 0) {
+  if (northUnits.length === 0 || southUnits.length === 0) {
     return null;
   }
 
-  const playerAlive = playerUnits.filter((u) => u.hp > 0);
-  const aiAlive = aiUnits.filter((u) => u.hp > 0);
+  const northAlive = northUnits.filter((u) => u.hp > 0);
+  const southAlive = southUnits.filter((u) => u.hp > 0);
 
-  let result: MatchResultKind | null = null;
-  if (playerAlive.length === 0 && aiAlive.length === 0) {
-    result = 'draw';
-  } else if (aiAlive.length === 0) {
-    result = 'victory';
-  } else if (playerAlive.length === 0) {
-    result = 'defeat';
+  let ended = false;
+  let winner: FactionSide | null = null;
+  if (northAlive.length === 0 && southAlive.length === 0) {
+    ended = true;
+    winner = null;
+  } else if (southAlive.length === 0) {
+    ended = true;
+    winner = 'north';
+  } else if (northAlive.length === 0) {
+    ended = true;
+    winner = 'south';
   }
 
-  if (result === null) return null;
+  if (!ended) return null;
+
+  const summarizeSurvivors = (alive: readonly InternalUnit[]) =>
+    alive.map((u) => ({
+      id: u.id,
+      unitClass: u.unitClass,
+      hp: u.hp,
+      maxHp: UNIT_PROFILES[u.unitClass].maxHp,
+    }));
 
   return {
-    result,
+    winner,
     stats: {
       turnsElapsed: state.turnNumber,
-      playerShotsFired: state.playerShotsFired,
-      playerHits: state.playerHits,
-      aiShotsFired: state.aiShotsFired,
-      aiHits: state.aiHits,
       cratersCarved: state.cratersCarved,
-      survivingPlayerUnits: playerAlive.map((u) => ({
-        id: u.id,
-        unitClass: u.unitClass,
-        hp: u.hp,
-        maxHp: UNIT_PROFILES[u.unitClass].maxHp,
-      })),
       seed: state.seed,
+      bySide: {
+        north: {
+          shotsFired: state.shotsFired.north,
+          hits: state.hits.north,
+          survivingUnits: summarizeSurvivors(northAlive),
+        },
+        south: {
+          shotsFired: state.shotsFired.south,
+          hits: state.hits.south,
+          survivingUnits: summarizeSurvivors(southAlive),
+        },
+      },
     },
   };
 }

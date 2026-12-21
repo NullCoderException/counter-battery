@@ -282,4 +282,34 @@ describe('ADR-0003 module-seam guardrail (intentional violation detection)', () 
     });
     expect(testViolations).toEqual([]);
   });
+
+  it('ADR-0005: blocks src/sim/ai-commander.ts from importing engine.ts, snapshot.ts, or history.ts', () => {
+    expectViolation(
+      'src/sim/ai-commander.ts',
+      `import { createMatchEngine } from './engine';\nexport const e = createMatchEngine;`,
+      'ai-commander-isolation',
+    );
+    expectViolation(
+      'src/sim/ai-commander.ts',
+      `import type { InternalMatchState } from './snapshot';\nexport type S = InternalMatchState;`,
+      'ai-commander-isolation',
+    );
+    expectViolation(
+      'src/sim/ai-commander.ts',
+      `import { revealHistory } from './history';\nexport const h = revealHistory;`,
+      'ai-commander-isolation',
+    );
+
+    const allowed = analyzeSourceFile({
+      path: 'src/sim/ai-commander.ts',
+      content: [
+        `import type { MatchEngine } from '../contracts/sim';`,
+        `import { createPrng } from './prng';`,
+        `import { computeScootFieldImpl } from './scoot';`,
+        `export type E = MatchEngine;`,
+        `export { createPrng, computeScootFieldImpl };`,
+      ].join('\n'),
+    });
+    expect(allowed).toEqual([]);
+  });
 });

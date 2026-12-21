@@ -26,8 +26,8 @@ export interface RevealPanelView {
 
 const className = (unitClass: UnitClass): string => (unitClass === 'howitzer' ? 'Howitzer' : 'MLRS');
 
-const unitName = (side: FactionSide, unitClass: UnitClass): string =>
-  `${side === 'ai' ? 'Enemy' : 'Friendly'} ${className(unitClass)}`;
+const unitName = (side: FactionSide, viewerSide: FactionSide, unitClass: UnitClass): string =>
+  `${side === viewerSide ? 'Friendly' : 'Enemy'} ${className(unitClass)}`;
 
 /** One decimal, the same figure the label over the Battlefield shows. */
 export function formatRevealDistance(distanceMeters: number): string {
@@ -60,7 +60,7 @@ function closestMissRow(
 ): HTMLElement {
   const row = el('li', 'cb-reveal__row');
   row.dataset.revealClosestMiss = unitId;
-  row.append(el('span', 'cb-reveal__row-label', unitName('ai', unitClass)));
+  row.append(el('span', 'cb-reveal__row-label', `Enemy ${className(unitClass)}`));
   const value = el(
     'span',
     'cb-reveal__row-value',
@@ -71,11 +71,14 @@ function closestMissRow(
   return row;
 }
 
-function damageRow(entry: RevealDamageEntry): HTMLElement {
+function damageRow(entry: RevealDamageEntry, viewerSide: FactionSide): HTMLElement {
   const row = el('li', 'cb-reveal__row');
   row.dataset.revealDamage = entry.unitId;
   row.dataset.unitSide = entry.unitSide;
-  row.append(el('span', 'cb-reveal__row-label', unitName(entry.unitSide, entry.unitClass)));
+  row.dataset.unitRelation = entry.unitSide === viewerSide ? 'friendly' : 'enemy';
+  row.append(
+    el('span', 'cb-reveal__row-label', unitName(entry.unitSide, viewerSide, entry.unitClass)),
+  );
   row.append(
     el(
       'span',
@@ -87,13 +90,21 @@ function damageRow(entry: RevealDamageEntry): HTMLElement {
 }
 
 /** Label of a Reveal Step, as the scrubber shows it. */
-export function formatRevealStepLabel(step: RevealStep): string {
+export function formatRevealStepLabel(
+  step: RevealStep,
+  viewerSide: FactionSide = 'north',
+): string {
   if (step.side === null) return 'Match start';
-  return `Turn ${step.turnNumber} · ${step.side === 'player' ? 'Your turn' : 'Enemy turn'}`;
+  return `Turn ${step.turnNumber} · ${step.side === viewerSide ? 'Your turn' : 'Enemy turn'}`;
 }
 
 /** One Reveal Step: where every Unit stood, and what happened during that turn. */
-function renderRevealStep(bodyEl: HTMLElement, model: RevealOverlayModel, step: RevealStep): void {
+function renderRevealStep(
+  bodyEl: HTMLElement,
+  model: RevealOverlayModel,
+  step: RevealStep,
+  viewerSide: FactionSide,
+): void {
   bodyEl.append(el('h4', 'cb-reveal__heading', 'Units'));
   const unitList = el('ul', 'cb-reveal__list');
   unitList.dataset.revealStepUnits = 'true';
@@ -101,8 +112,9 @@ function renderRevealStep(bodyEl: HTMLElement, model: RevealOverlayModel, step: 
     const row = el('li', 'cb-reveal__row');
     row.dataset.revealStepUnit = unit.unitId;
     row.dataset.unitSide = unit.side;
+    row.dataset.unitRelation = unit.side === viewerSide ? 'friendly' : 'enemy';
     row.append(
-      el('span', 'cb-reveal__row-label', unitName(unit.side, unit.unitClass)),
+      el('span', 'cb-reveal__row-label', unitName(unit.side, viewerSide, unit.unitClass)),
       el('span', 'cb-reveal__row-value', unit.destroyed ? 'Wreck' : `${unit.hp}/${unit.maxHp} HP`),
     );
     unitList.append(row);
@@ -129,23 +141,27 @@ function renderRevealStep(bodyEl: HTMLElement, model: RevealOverlayModel, step: 
   if (model.damageLog.length === 0) {
     damageList.append(el('li', 'cb-reveal__empty', 'No damage this turn.'));
   }
-  for (const entry of model.damageLog) damageList.append(damageRow(entry));
+  for (const entry of model.damageLog) damageList.append(damageRow(entry, viewerSide));
   bodyEl.append(damageList);
 }
 
-function renderModel(bodyEl: HTMLElement, model: RevealOverlayModel): void {
+function renderModel(
+  bodyEl: HTMLElement,
+  model: RevealOverlayModel,
+  viewerSide: FactionSide,
+): void {
   bodyEl.replaceChildren();
 
   const legend = el('ul', 'cb-reveal__legend');
   legend.append(
     legendRow('enemy', 'Enemy positions, Scoots and impacts'),
-    legendRow('player', 'Your Scoots and impacts'),
+    legendRow('friendly', 'Your Scoots and impacts'),
     legendRow('closest-miss', 'Your closest miss'),
   );
   bodyEl.append(legend);
 
   if (model.step) {
-    renderRevealStep(bodyEl, model, model.step);
+    renderRevealStep(bodyEl, model, model.step, viewerSide);
     return;
   }
 
@@ -172,12 +188,12 @@ function renderModel(bodyEl: HTMLElement, model: RevealOverlayModel): void {
       const header = el(
         'li',
         'cb-reveal__turn',
-        `Turn ${entry.turnNumber} · ${entry.actingSide === 'player' ? 'Your fire' : 'Enemy fire'}`,
+        `Turn ${entry.turnNumber} · ${entry.actingSide === viewerSide ? 'Your fire' : 'Enemy fire'}`,
       );
       header.dataset.revealTurn = key;
       damageList.append(header);
     }
-    damageList.append(damageRow(entry));
+    damageList.append(damageRow(entry, viewerSide));
   }
   bodyEl.append(damageList);
 }
@@ -242,7 +258,7 @@ export function createRevealPanel(handlers: HudHandlers): RevealPanelView {
 
   panelEl.append(titleEl, scrubberEl, bodyEl);
 
-  const updateScrubber = (reveal: HudRevealState): void => {
+  const updateScrubber = (reveal: HudRevealState, viewerSide: FactionSide): void => {
     const scrubber = reveal.scrubber ?? null;
     scrubberEl.hidden = scrubber === null;
     if (scrubber === null) return;
@@ -255,7 +271,7 @@ export function createRevealPanel(handlers: HudHandlers): RevealPanelView {
     stepLabelEl.textContent =
       stepIndex === null || step === null
         ? 'Whole match'
-        : `${formatRevealStepLabel(step)} (${stepIndex} of ${stepCount})`;
+        : `${formatRevealStepLabel(step, viewerSide)} (${stepIndex} of ${stepCount})`;
     sliderEl.setAttribute('aria-valuetext', stepLabelEl.textContent);
     prevEl.disabled = stepIndex === 0;
     nextEl.disabled = stepIndex === null || stepIndex >= stepCount;
@@ -263,6 +279,7 @@ export function createRevealPanel(handlers: HudHandlers): RevealPanelView {
   };
 
   let renderedModel: RevealOverlayModel | null = null;
+  let renderedViewerSide: FactionSide | null = null;
 
   return {
     element,
@@ -275,6 +292,7 @@ export function createRevealPanel(handlers: HudHandlers): RevealPanelView {
         element.replaceChildren();
         bodyEl.replaceChildren();
         renderedModel = null;
+        renderedViewerSide = null;
         return;
       }
       toggleEl.setAttribute('aria-pressed', reveal.active ? 'true' : 'false');
@@ -284,10 +302,11 @@ export function createRevealPanel(handlers: HudHandlers): RevealPanelView {
         panelEl.remove();
         return;
       }
-      updateScrubber(reveal);
-      if (renderedModel !== reveal.model) {
-        renderModel(bodyEl, reveal.model);
+      updateScrubber(reveal, hudState.viewerSide);
+      if (renderedModel !== reveal.model || renderedViewerSide !== hudState.viewerSide) {
+        renderModel(bodyEl, reveal.model, hudState.viewerSide);
         renderedModel = reveal.model;
+        renderedViewerSide = hudState.viewerSide;
       }
       if (!panelEl.isConnected) element.append(panelEl);
     },

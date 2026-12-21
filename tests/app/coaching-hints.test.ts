@@ -39,7 +39,7 @@ const CALM: WindVector = { x: 0, z: -0.5, speed: 0.5, headingDeg: 0 };
 const GALE: WindVector = { x: 0, z: -2, speed: 2, headingDeg: 0 };
 
 function baseView(): FactionView {
-  const view = createMatch({ seed: 32 }).getFactionView('player');
+  const view = createMatch({ seed: 32 }).getFactionView('north');
   return { ...view, wind: CALM, previousWind: null };
 }
 
@@ -95,7 +95,7 @@ function withImpactContact(view: FactionView, id: string): FactionView {
 
 function damageTimeline(
   unitId: string,
-  shooterSide: 'player' | 'ai' = 'ai',
+  shooterSide: 'north' | 'south' = 'south',
   damage = 30,
 ): ResolutionTimeline {
   const impact: ProjectileImpactedEvent = {
@@ -109,7 +109,7 @@ function damageTimeline(
     craterPatch: null,
     friendlyDamage: [{ unitId, damage, remainingHp: 50, directHit: false }],
   };
-  return { viewerSide: 'player', durationSec: 2, events: [impact] };
+  return { viewerSide: 'north', durationSec: 2, events: [impact] };
 }
 
 /** One step that triggers exactly the named hint. */
@@ -175,16 +175,15 @@ describe('Coaching hint triggers (issue #81)', () => {
     expect(hints.evaluate({ previous: start, next: start, timeline: null }, true)).toBeNull();
 
     const outcome: MatchOutcome = {
-      result: 'defeat',
+      winner: 'south',
       stats: {
         turnsElapsed: 3,
-        playerShotsFired: 1,
-        playerHits: 0,
-        aiShotsFired: 2,
-        aiHits: 2,
         cratersCarved: 3,
-        survivingPlayerUnits: [],
         seed: 32,
+        bySide: {
+          north: { shotsFired: 1, hits: 0, survivingUnits: [] },
+          south: { shotsFired: 2, hits: 2, survivingUnits: [] },
+        },
       },
     };
     const trigger = triggerFor('origin_zone');
@@ -229,12 +228,12 @@ describe('Coaching hint triggers (issue #81)', () => {
     });
     expect(evaluate(scooted, damageTimeline(unit.id))).toBeNull();
     // The player's own Splash is not return fire.
-    expect(evaluate(next, damageTimeline(unit.id, 'player'))).toBeNull();
+    expect(evaluate(next, damageTimeline(unit.id, 'north'))).toBeNull();
     // A Pinned Unit cannot Scoot, and a destroyed one is past helping.
     expect(evaluate(withUnit(next, 0, { isPinned: true }), damageTimeline(unit.id))).toBeNull();
     expect(evaluate(withUnit(next, 0, { destroyed: true, hp: 0 }), damageTimeline(unit.id))).toBeNull();
     // A near miss with no damage.
-    expect(evaluate(next, damageTimeline(unit.id, 'ai', 0))).toBeNull();
+    expect(evaluate(next, damageTimeline(unit.id, 'south', 0))).toBeNull();
   });
 
   it('shows one hint per step and keeps the others for their next trigger', () => {
@@ -293,7 +292,7 @@ async function settle(): Promise<void> {
 /** A seed whose Turn 1 wind is on the given side of the strong-wind threshold. */
 function findSeed(strongWind: boolean): number {
   for (let seed = 1; seed < 500; seed += 1) {
-    const speed = createMatch({ seed }).getFactionView('player').wind.speed;
+    const speed = createMatch({ seed }).getFactionView('north').wind.speed;
     if (speed >= STRONG_WIND_MIN_SPEED_METERS_PER_SEC_SQ === strongWind) return seed;
   }
   throw new Error('no seed found');
@@ -410,26 +409,25 @@ describe('Coaching hints in the app shell (issue #81)', () => {
   const engineEndingOnFire = (seed: number): MatchEngine => {
     const real = createMatch({ seed });
     const outcome: MatchOutcome = {
-      result: 'victory',
+      winner: 'north',
       stats: {
         turnsElapsed: 1,
-        playerShotsFired: 1,
-        playerHits: 1,
-        aiShotsFired: 0,
-        aiHits: 0,
         cratersCarved: 1,
-        survivingPlayerUnits: [],
         seed,
+        bySide: {
+          north: { shotsFired: 1, hits: 1, survivingUnits: [] },
+          south: { shotsFired: 0, hits: 0, survivingUnits: [] },
+        },
       },
     };
     return {
       getFactionView: (side) => real.getFactionView(side),
-      dispatch: (command) => {
-        const result = real.dispatch(command);
+      dispatch: (side, command) => {
+        const result = real.dispatch(side, command);
         if (!result.ok || command.type !== 'fire') return result;
         return { ...result, view: { ...result.view, matchOutcome: outcome } };
       },
-      stepAiTurn: () => real.stepAiTurn(),
+      getIncomingTimeline: (viewerSide) => real.getIncomingTimeline(viewerSide),
       exportSnapshot: () => real.exportSnapshot(),
       isMatchOver: () => real.isMatchOver(),
       getRevealedHistory: () => real.getRevealedHistory(),

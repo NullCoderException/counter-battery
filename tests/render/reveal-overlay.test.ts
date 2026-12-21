@@ -16,7 +16,7 @@ function finishedMatch() {
   return {
     history,
     model: buildRevealOverlayModel(history),
-    terrain: engine.getFactionView('player').terrain,
+    terrain: engine.getFactionView('north').terrain,
   };
 }
 
@@ -45,7 +45,7 @@ describe('Reveal overlay layers (#79)', () => {
       expect(overlay.getLabels()).toContain(formatClosestMissLabel(miss));
     }
 
-    for (const side of ['player', 'ai'] as const) {
+    for (const side of ['north', 'south'] as const) {
       const impacts = overlay.group.getObjectByName(`reveal-impacts-${side}`) as THREE.InstancedMesh;
       expect(impacts.count).toBe(model.impacts.filter((p) => p.side === side).length);
       const tracks = model.scootTracks.filter((t) => t.side === side);
@@ -109,7 +109,7 @@ describe('Reveal overlay layers (#79)', () => {
   it('draws a Reveal Step\'s shot arcs and issued intel, and frees them when the step changes (#85)', () => {
     const { history, model: whole, terrain } = finishedMatch();
     const steps = history.turns.map((_, i) => buildRevealStepModel(history, whole, i + 1));
-    const withShots = steps.find((s) => s.step!.shotArcs.length > 0 && s.step!.side === 'player')!;
+    const withShots = steps.find((s) => s.step!.shotArcs.length > 0 && s.step!.side === 'north')!;
     const withZone = steps.find((s) => s !== withShots && s.step!.issuedOriginZones.length > 0)!;
     expect(withShots).toBeTruthy();
     expect(withZone).toBeTruthy();
@@ -135,10 +135,10 @@ describe('Reveal overlay layers (#79)', () => {
     withShots.step!.shotArcs.forEach((arc, i) => {
       expect(overlay.group.getObjectByName(`reveal-shot-arc-${arc.side}-${i}`)).toBeTruthy();
     });
-    const impacts = overlay.group.getObjectByName('reveal-impacts-player') as THREE.InstancedMesh;
+    const impacts = overlay.group.getObjectByName('reveal-impacts-north') as THREE.InstancedMesh;
     expect(impacts.count).toBe(withShots.impacts.length);
     // Only this turn's layers: nothing of the other side's.
-    expect(overlay.group.getObjectByName('reveal-impacts-ai')).toBeUndefined();
+    expect(overlay.group.getObjectByName('reveal-impacts-south')).toBeUndefined();
     trackAll();
     expect(pending.size).toBeGreaterThan(3);
 

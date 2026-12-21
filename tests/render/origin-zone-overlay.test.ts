@@ -47,7 +47,7 @@ function makeFlatTerrain(): TerrainView {
 function makeOriginZone(overrides: Partial<OriginZoneIntel> = {}): OriginZoneIntel {
   return {
     id: 'oz-1',
-    sourceUnitId: 'ai-howitzer',
+    sourceUnitId: 'south-howitzer',
     unitClass: 'howitzer',
     center: { x: 10, z: 60 },
     radiusMeters: 36,
@@ -61,8 +61,8 @@ function makeOriginZone(overrides: Partial<OriginZoneIntel> = {}): OriginZoneInt
 
 function makeFriendlyUnit(overrides: Partial<FriendlyUnitView> = {}): FriendlyUnitView {
   return {
-    id: 'player-howitzer',
-    side: 'player',
+    id: 'north-howitzer',
+    side: 'north',
     unitClass: 'howitzer',
     position: { x: -20, y: 0, z: -70 },
     hp: 100,
@@ -83,7 +83,7 @@ function makeFriendlyUnit(overrides: Partial<FriendlyUnitView> = {}): FriendlyUn
 
 function makeInteraction(overrides: Partial<InteractionState> = {}): InteractionState {
   return {
-    selectedUnitId: 'player-howitzer',
+    selectedUnitId: 'north-howitzer',
     mode: 'scoot',
     draftAim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 50 },
     arcPreset: 'standard',
@@ -108,7 +108,7 @@ describe('Origin Zone & Friendly Scoot-Clearance overlays (#39 AC3 & AC4)', () =
     const howFresh = makeOriginZone({ id: 'oz-how', unitClass: 'howitzer', freshness: 'fresh', ageTurns: 0 });
     const mlrsAging = makeOriginZone({
       id: 'oz-mlrs',
-      sourceUnitId: 'ai-mlrs',
+      sourceUnitId: 'south-mlrs',
       unitClass: 'mlrs',
       radiusMeters: 9.75,
       lockLevel: 2,
@@ -127,7 +127,7 @@ describe('Origin Zone & Friendly Scoot-Clearance overlays (#39 AC3 & AC4)', () =
     };
     const mlrsFresh = makeOriginZone({
       id: 'oz-mlrs-fresh',
-      sourceUnitId: 'ai-mlrs',
+      sourceUnitId: 'south-mlrs',
       unitClass: 'mlrs',
       center: { x: 10, z: 60 },
       radiusMeters: 15,

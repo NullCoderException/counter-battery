@@ -1,7 +1,6 @@
 import type { PlaybackCue } from '../contracts/client';
 import {
   BALLISTICS_CONFIG,
-  type AiHeldFireEvent,
   type CraterPatch,
   type DeploymentZoneClearedEvent,
   type DestroyedWreckView,
@@ -16,6 +15,7 @@ import {
   type OriginZonePlottedEvent,
   type ProjectileImpactedEvent,
   type ResolutionTimeline,
+  type TurnHeldFireEvent,
   type UnitDestroyedEvent,
   type UnitMovedEvent,
   type Vec3,
@@ -86,7 +86,7 @@ interface ActivePlayback {
   readonly originZones: OriginZonePlottedEvent[];
   readonly deploymentClears: DeploymentZoneClearedEvent[];
   readonly destroyedEvents: UnitDestroyedEvent[];
-  readonly heldFires: AiHeldFireEvent[];
+  readonly heldFires: TurnHeldFireEvent[];
   readonly moves: UnitMovedEvent[];
   readonly appliedImpactIds: Set<string>;
   readonly emittedContactIndices: Set<number>;
@@ -140,9 +140,10 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
       if (t >= evt.timeSec) {
         playback.emittedHeldFireIndices.add(i);
         playback.onCue({
-          type: 'ai_held_fire',
+          type: 'turn_held_fire',
           timeSec: evt.timeSec,
           durationSec: evt.durationSec,
+          side: evt.side,
         });
       }
     }
@@ -405,7 +406,7 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
         (e): e is UnitDestroyedEvent => e.type === 'unit_destroyed',
       );
       const heldFires = timeline.events.filter(
-        (e): e is AiHeldFireEvent => e.type === 'ai_held_fire',
+        (e): e is TurnHeldFireEvent => e.type === 'turn_held_fire',
       );
       const moves = timeline.events.filter(
         (e): e is UnitMovedEvent => e.type === 'unit_moved',

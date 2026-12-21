@@ -7,7 +7,12 @@ import type {
   PlaybackCue,
   RendererCallbacks,
 } from '../../src/contracts/client';
-import type { FactionView, MatchEngine, ResolutionTimeline } from '../../src/contracts/sim';
+import type {
+  AiCommander,
+  FactionView,
+  MatchEngine,
+  ResolutionTimeline,
+} from '../../src/contracts/sim';
 import { bootstrapApp, type AppShellHandle } from '../../src/app';
 import { createMatch } from '../../src/sim';
 
@@ -60,7 +65,10 @@ describe('Playback failures never lock the game (#55)', () => {
     vi.restoreAllMocks();
   });
 
-  function setup(engine?: MatchEngine): { stub: FailingPlaybackRenderer; hud: HTMLElement } {
+  function setup(
+    engine?: MatchEngine,
+    aiCommander?: AiCommander,
+  ): { stub: FailingPlaybackRenderer; hud: HTMLElement } {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const dioramaRoot = document.createElement('div');
     const hudRoot = document.createElement('div');
@@ -71,6 +79,7 @@ describe('Playback failures never lock the game (#55)', () => {
       renderer: stub,
       search: '?fixture=two-unit-battery',
       ...(engine ? { engine } : {}),
+      ...(aiCommander ? { aiCommander } : {}),
     });
     return { stub, hud: hudRoot };
   }
@@ -90,14 +99,14 @@ describe('Playback failures never lock the game (#55)', () => {
 
       expect(stub.played).toHaveLength(1);
       expect(stub.last.interaction.playbackPhase).toBe('idle');
-      const howitzer = stub.last.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+      const howitzer = stub.last.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
       expect(howitzer.fireActionSpent).toBe(true);
       // Still interactive: End Turn goes through and the AI turn resolves.
       expect(endTurnBtn(hud).disabled).toBe(false);
       endTurnBtn(hud).click();
       await settle();
       expect(stub.last.interaction.playbackPhase).toBe('idle');
-      expect(stub.last.view.activeSide).toBe('player');
+      expect(stub.last.view.activeSide).toBe('north');
       expect(stub.last.view.turnNumber).toBe(2);
     },
   );
@@ -106,13 +115,13 @@ describe('Playback failures never lock the game (#55)', () => {
     const { stub, hud } = setup();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true, cancelable: true }));
     expect(stub.last.interaction.mode).toBe('scoot');
-    const unit = stub.last.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+    const unit = stub.last.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
 
     stub.callbacks!.onTerrainClick({ x: unit.position.x + 10, y: 0, z: unit.position.z }, NO_MODS);
     await settle();
 
     expect(stub.played).toHaveLength(1);
-    const moved = stub.last.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+    const moved = stub.last.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
     expect(moved.position.x).toBeCloseTo(unit.position.x + 10, 3);
     expect(stub.last.interaction.playbackPhase).toBe('idle');
 
@@ -134,24 +143,24 @@ describe('Playback failures never lock the game (#55)', () => {
 
     expect(stub.played.length).toBeGreaterThanOrEqual(1);
     expect(stub.last.interaction.playbackPhase).toBe('idle');
-    expect(stub.last.view.activeSide).toBe('player');
+    expect(stub.last.view.activeSide).toBe('north');
     expect(stub.last.view.turnNumber).toBe(2);
     expect(fireBtn(hud).disabled).toBe(false);
   });
 
-  it('runEndTurn: an exception from stepAiTurn still restores an idle, synced state', async () => {
-    const real = createMatch({ seed: 32, flatTerrain: true });
-    const engine: MatchEngine = {
-      getFactionView: (side) => real.getFactionView(side),
-      dispatch: (cmd) => real.dispatch(cmd),
-      exportSnapshot: () => real.exportSnapshot(),
-      getRevealedHistory: () => real.getRevealedHistory(),
-      isMatchOver: () => real.isMatchOver(),
-      stepAiTurn: () => {
+  it('runEndTurn: an exception from aiCommander.playTurn still restores an idle, synced state', async () => {
+    const engine = createMatch({ seed: 32, flatTerrain: true });
+    const failingAi: AiCommander = {
+      side: 'south',
+      difficulty: 'standard',
+      playTurn: () => {
         throw new Error('ai planner crashed');
       },
+      exportSnapshot: () => {
+        throw new Error('not used');
+      },
     };
-    const { stub, hud } = setup(engine);
+    const { stub, hud } = setup(engine, failingAi);
     stub.failure = 'none';
     const syncsBefore = stub.syncCalls.length;
 
@@ -174,7 +183,7 @@ describe('Scoot hover and aim nudges take the renderer cheap path (#55)', () => 
     try {
       const mountedView = stub.last.view;
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true, cancelable: true }));
-      const unit = mountedView.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+      const unit = mountedView.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
       const before = stub.syncCalls.length;
       for (let i = 0; i < 25; i += 1) {
         stub.callbacks!.onTerrainHover({ x: unit.position.x + (i % 12), y: 0, z: unit.position.z + 2 });

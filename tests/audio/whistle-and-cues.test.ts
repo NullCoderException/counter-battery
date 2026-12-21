@@ -12,7 +12,7 @@ import {
 } from '../../src/contracts/sim';
 import { createAudioEngine, type ProceduralAudioEngine, type VoiceTraceEvent } from '../../src/audio';
 import { createTimelinePlayer } from '../../src/render/timeline-player';
-import { createMatch, restoreMatch, solveAimForTarget } from '../../src/sim';
+import { createAiCommander, createMatch, restoreMatch, solveAimForTarget } from '../../src/sim';
 import { FakeAudioContext, asAudioContext } from './fake-audio-context';
 
 interface Rig {
@@ -56,7 +56,7 @@ function visible(ordnanceType: OrdnanceType, visibleWindowSec?: number, projecti
   };
 }
 function impacted(ordnanceType: OrdnanceType, projectileId: string): PlaybackCue {
-  return { type: 'projectile_impacted', timeSec: 0, projectileId, shooterSide: 'ai', ordnanceType, position: ZERO };
+  return { type: 'projectile_impacted', timeSec: 0, projectileId, shooterSide: 'south', ordnanceType, position: ZERO };
 }
 const INTEL_AGE = { ageTurns: 0, freshness: 'fresh', createdOnTurn: 1 } as const;
 const ORIGIN_ZONE_CUE: PlaybackCue = {
@@ -124,20 +124,22 @@ describe('Incoming whistle (issue #82)', () => {
   it('ACCEPTANCE: the whistle starts at the visible-window start of each masked incoming projectile, for both ordnance types', () => {
     const heardOrdnance = new Set<OrdnanceType>();
     for (const seed of [4001, 4002]) {
-      const match = createMatch({ seed, difficulty: 'standard' });
-      const pView = match.getFactionView('player');
+      const match = createMatch({ seed });
+      const southAi = createAiCommander({ side: 'south', seed, difficulty: 'standard' });
+      const pView = match.getFactionView('north');
       const dz = pView.intel.deploymentZone!;
       const howitzer = pView.friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
       const solved = solveAimForTarget(pView, howitzer.id, { x: dz.center.x, y: 12, z: dz.center.z }, 45);
-      match.dispatch({
+      match.dispatch('north', {
         type: 'fire',
         unitId: howitzer.id,
         aim: { azimuthDeg: solved.azimuthDeg, elevationDeg: 45, powerPct: solved.powerPct },
       });
       // Two AI turns: on these seeds the first answers with an MLRS Salvo, the second with a shell.
       for (let turn = 0; turn < 2; turn += 1) {
-        match.dispatch({ type: 'end_turn' });
-        const { timeline } = match.stepAiTurn();
+        match.dispatch('north', { type: 'end_turn' });
+        southAi.playTurn(match);
+        const timeline = match.getIncomingTimeline('north')!;
         const masked = maskedOf(timeline);
         expect(masked.length).toBeGreaterThan(0);
 
@@ -229,12 +231,12 @@ function scootOnlyAiTurnSnapshot(): MatchSnapshot {
   // A solo AI MLRS on Reload Cooldown: its whole turn is a silent repositioning Scoot.
   const overrides: JsonObject =     {
         turnNumber: 3,
-        activeSide: 'ai',
+        activeSide: 'south',
         wind: { x: 0, z: 0, speed: 0, headingDeg: 0 },
         units: [
           {
-            id: 'player-howitzer',
-            side: 'player',
+            id: 'north-howitzer',
+            side: 'north',
             unitClass: 'howitzer',
             x: -26,
             z: -80,
@@ -248,8 +250,8 @@ function scootOnlyAiTurnSnapshot(): MatchSnapshot {
             destroyedOnTurn: null,
           },
           {
-            id: 'player-mlrs',
-            side: 'player',
+            id: 'north-mlrs',
+            side: 'north',
             unitClass: 'mlrs',
             x: 26,
             z: -68,
@@ -263,8 +265,8 @@ function scootOnlyAiTurnSnapshot(): MatchSnapshot {
             destroyedOnTurn: null,
           },
           {
-            id: 'ai-howitzer',
-            side: 'ai',
+            id: 'south-howitzer',
+            side: 'south',
             unitClass: 'howitzer',
             x: 26,
             z: 80,
@@ -278,8 +280,8 @@ function scootOnlyAiTurnSnapshot(): MatchSnapshot {
             destroyedOnTurn: 2,
           },
           {
-            id: 'ai-mlrs',
-            side: 'ai',
+            id: 'south-mlrs',
+            side: 'south',
             unitClass: 'mlrs',
             x: -26,
             z: 68,
@@ -294,26 +296,28 @@ function scootOnlyAiTurnSnapshot(): MatchSnapshot {
           },
         ],
       };
-  const base = createMatch({ seed: 4040, difficulty: 'standard', flatTerrain: true });
+  const base = createMatch({ seed: 4040, flatTerrain: true });
   const snap = JSON.parse(JSON.stringify(base.exportSnapshot())) as MatchSnapshot;
-  return { ...snap, difficulty: 'standard', state: { ...snap.state, ...overrides } };
+  return { ...snap, state: { ...snap.state, ...overrides } };
 }
 
 describe('Leak rule for the new sounds (issue #82)', () => {
   it('ACCEPTANCE: an AI turn that only scoots produces no sound', () => {
     const match = restoreMatch(scootOnlyAiTurnSnapshot());
-    const before = match.getFactionView('ai').friendlyUnits.find((u) => u.id === 'ai-mlrs')!.position;
-    const { timeline } = match.stepAiTurn();
-    const after = match.getFactionView('ai').friendlyUnits.find((u) => u.id === 'ai-mlrs')!.position;
+    const southAi = createAiCommander({ side: 'south', seed: 4040, difficulty: 'standard' });
+    const before = match.getFactionView('south').friendlyUnits.find((u) => u.id === 'south-mlrs')!.position;
+    southAi.playTurn(match);
+    const timeline = match.getIncomingTimeline('north')!;
+    const after = match.getFactionView('south').friendlyUnits.find((u) => u.id === 'south-mlrs')!.position;
     // The AI really did Scoot, and the player's timeline holds only the held-fire beat.
     expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeGreaterThan(1);
-    expect(timeline.events.some((e) => e.type === 'ai_held_fire')).toBe(true);
+    expect(timeline.events.some((e) => e.type === 'turn_held_fire')).toBe(true);
     expect(timeline.events.some((e) => e.type === 'projectile_launched')).toBe(false);
 
     const rig = createRig();
     rig.engine.applySettings(DEFAULT_CLIENT_SETTINGS);
     const cues = playThroughEngine(timeline, rig);
-    expect(cues.map((c) => c.type)).toContain('ai_held_fire');
+    expect(cues.map((c) => c.type)).toContain('turn_held_fire');
     expect(rig.voices).toHaveLength(0);
     expect(rig.fake.sources).toHaveLength(0);
     expect(rig.engine.activeVoiceCount).toBe(0);
@@ -325,8 +329,8 @@ describe('Intel cues, Scoot cue and interface sounds (issue #82)', () => {
     const rig = createRig();
     rig.engine.handleCue(ORIGIN_ZONE_CUE);
     rig.engine.handleCue(IMPACT_CONTACT_CUE);
-    rig.engine.handleCue({ type: 'unit_scoot_started', timeSec: 0, unitId: 'player-howitzer', position: ZERO });
-    rig.engine.handleCue({ type: 'unit_scoot_ended', timeSec: 0, unitId: 'player-howitzer', position: ZERO });
+    rig.engine.handleCue({ type: 'unit_scoot_started', timeSec: 0, unitId: 'north-howitzer', position: ZERO });
+    rig.engine.handleCue({ type: 'unit_scoot_ended', timeSec: 0, unitId: 'north-howitzer', position: ZERO });
     expect(rig.voices.map((v) => v.kind)).toEqual(['radar_ping', 'radio_click', 'unit_scoot']);
   });
 

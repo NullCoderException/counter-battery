@@ -7,7 +7,8 @@ import { mountHud } from '../../src/ui';
 function makeHudState(overrides: Partial<HudState> = {}): HudState {
   return {
     turnNumber: 3,
-    activeSide: 'player',
+    viewerSide: 'north',
+    activeSide: 'north',
     playbackPhase: 'idle',
     difficulty: DEFAULT_DIFFICULTY_PRESET,
     wind: { x: 0, z: 0, speed: 0, headingDeg: 0 },
@@ -16,8 +17,8 @@ function makeHudState(overrides: Partial<HudState> = {}): HudState {
     activeBookmark: 'valley',
     friendlyUnits: [
       {
-        id: 'player-howitzer',
-        side: 'player',
+        id: 'north-howitzer',
+        side: 'north',
         unitClass: 'howitzer',
         position: { x: -26, y: 0, z: -80 },
         hp: 0,
@@ -34,8 +35,8 @@ function makeHudState(overrides: Partial<HudState> = {}): HudState {
         lockResetCleared: true,
       },
       {
-        id: 'player-mlrs',
-        side: 'player',
+        id: 'north-mlrs',
+        side: 'north',
         unitClass: 'mlrs',
         position: { x: 26, y: 0, z: -68 },
         hp: 0,
@@ -53,12 +54,12 @@ function makeHudState(overrides: Partial<HudState> = {}): HudState {
       },
     ],
     opposingUnits: [
-      { id: 'ai-howitzer', unitClass: 'howitzer', visibility: 'destroyed' },
-      { id: 'ai-mlrs', unitClass: 'mlrs', visibility: 'destroyed' },
+      { id: 'south-howitzer', unitClass: 'howitzer', visibility: 'destroyed' },
+      { id: 'south-mlrs', unitClass: 'mlrs', visibility: 'destroyed' },
     ],
     intel: { deploymentZone: null, originZones: [], impactContacts: [] },
-    selectedUnitId: 'player-howitzer',
-    activatedUnitId: 'player-howitzer',
+    selectedUnitId: 'north-howitzer',
+    activatedUnitId: 'north-howitzer',
     mode: 'aim',
     draftAim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 50 },
     arcPreset: 'standard',
@@ -104,16 +105,15 @@ describe('Battery cards and Match-End modal HUD states (Defeat, Draw, Destroyed 
     const hud = mountHud(container, handlers);
 
     const drawOutcome: MatchOutcome = {
-      result: 'draw',
+      winner: null,
       stats: {
         turnsElapsed: 3,
-        playerShotsFired: 3,
-        playerHits: 2,
-        aiShotsFired: 2,
-        aiHits: 2,
         cratersCarved: 5,
-        survivingPlayerUnits: [],
         seed: 999,
+        bySide: {
+          north: { shotsFired: 3, hits: 2, survivingUnits: [] },
+          south: { shotsFired: 2, hits: 2, survivingUnits: [] },
+        },
       },
     };
 
@@ -127,12 +127,12 @@ describe('Battery cards and Match-End modal HUD states (Defeat, Draw, Destroyed 
 
     // Destroyed cards show DESTROYED state & 0 HP
     expect(
-      container.querySelector<HTMLElement>('[data-unit-card="player-howitzer"]')?.dataset.unitState,
+      container.querySelector<HTMLElement>('[data-unit-card="north-howitzer"]')?.dataset.unitState,
     ).toBe('destroyed');
-    expect(container.querySelector('[data-unit-hp="player-howitzer"]')?.textContent).toBe('0 / 100 HP');
+    expect(container.querySelector('[data-unit-hp="north-howitzer"]')?.textContent).toBe('0 / 100 HP');
 
-    // Switch to Defeat outcome
-    hud.update(makeHudState({ matchOutcome: { ...drawOutcome, result: 'defeat' } }));
+    // Switch to Defeat outcome (south won while viewer is north)
+    hud.update(makeHudState({ matchOutcome: { ...drawOutcome, winner: 'south' } }));
     expect(modal.dataset.matchResult).toBe('defeat');
     expect(container.querySelector('[data-match-end-title="true"]')?.textContent).toBe('Defeat');
 

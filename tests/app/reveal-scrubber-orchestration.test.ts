@@ -51,13 +51,13 @@ describe('Reveal turn scrubber (#85)', () => {
 
   it('steps a finished match turn by turn: Units, that turn\'s actions and the terrain as it was', async () => {
     const { rounds } = playRevealMatch();
-    const engine = replayUntilFinalEndTurn(rounds);
+    const { engine, aiCommander } = replayUntilFinalEndTurn(rounds);
     const dioramaRoot = document.createElement('div');
     const hud = document.createElement('div');
     document.body.append(dioramaRoot, hud);
     roots = [dioramaRoot, hud];
     const stub = new StubRenderer();
-    app = bootstrapApp(dioramaRoot, hud, { renderer: stub, engine, search: '' });
+    app = bootstrapApp(dioramaRoot, hud, { renderer: stub, engine, aiCommander, search: '' });
 
     const scrubber = () => hud.querySelector<HTMLElement>('[data-reveal-scrubber="true"]');
     const slider = () => hud.querySelector<HTMLInputElement>('[data-reveal-step-slider="true"]')!;
@@ -125,7 +125,7 @@ describe('Reveal turn scrubber (#85)', () => {
       expect(stepInfo.stepIndex).toBe(step);
       expect(slider().value).toBe(String(step));
       expect(label()).toBe(
-        `Turn ${turn.turnNumber} · ${turn.side === 'player' ? 'Your turn' : 'Enemy turn'} (${step} of ${stepCount})`,
+        `Turn ${turn.turnNumber} · ${turn.side === 'north' ? 'Your turn' : 'Enemy turn'} (${step} of ${stepCount})`,
       );
 
       // Units of both sides: positions and HP straight from the history.
@@ -133,7 +133,7 @@ describe('Reveal turn scrubber (#85)', () => {
         turn.unitsAtEnd.map((u) => ({ id: u.unitId, side: u.side, ...u.position, hp: Math.max(0, u.hp) })),
       );
       expect(model.enemyUnits.map((u) => u.unitId)).toEqual(
-        turn.unitsAtEnd.filter((u) => u.side === 'ai').map((u) => u.unitId),
+        turn.unitsAtEnd.filter((u) => u.side === 'south').map((u) => u.unitId),
       );
       for (const unit of turn.unitsAtEnd) {
         const row = hud.querySelector<HTMLElement>(`[data-reveal-step-unit="${unit.unitId}"]`)!;
@@ -181,7 +181,7 @@ describe('Reveal turn scrubber (#85)', () => {
         model.damageLog.length,
       );
       expect(stepInfo.issuedOriginZones).toHaveLength(
-        turn.intelIssued.player.originZones.length + turn.intelIssued.ai.originZones.length,
+        turn.intelIssued.north.originZones.length + turn.intelIssued.south.originZones.length,
       );
       // The player's live intel layers are off while a step is shown.
       expect(shown.view.intel).toEqual({ deploymentZone: null, originZones: [], impactContacts: [] });

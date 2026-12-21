@@ -49,7 +49,7 @@ describe('Camera micro-shake on impact (issue #78)', () => {
       type: 'projectile_impacted',
       timeSec: 0.1,
       projectileId: 'p1',
-      shooterSide: 'ai',
+      shooterSide: 'south',
       ordnanceType: 'howitzer_shell_155mm',
       position,
       outOfBounds: false,
@@ -65,7 +65,7 @@ describe('Camera micro-shake on impact (issue #78)', () => {
       {
         type: 'unit_destroyed',
         timeSec: 0.1,
-        wreck: { id: 'u1', side: 'player', unitClass: 'howitzer', position, destroyedOnTurn: 1 },
+        wreck: { id: 'u1', side: 'north', unitClass: 'howitzer', position, destroyedOnTurn: 1 },
         clearedImpactContactIds: [],
         clearedOriginZoneId: null,
       } as TimelineEvent,
@@ -90,7 +90,7 @@ describe('Camera micro-shake on impact (issue #78)', () => {
           );
         },
       });
-      const timeline: ResolutionTimeline = { viewerSide: 'player', durationSec: 0.2, events };
+      const timeline: ResolutionTimeline = { viewerSide: 'north', durationSec: 0.2, events };
       void player.play(timeline, () => {});
       for (let i = 0; i < 20 && player.isPlaying(); i += 1) player.tick(0.05);
       return amplitudes;
@@ -303,9 +303,9 @@ describe('Impact effect timing (issue #78)', () => {
   it('plays the impact effect in the same playback step that applies the CraterPatch', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
     const howitzer = engine
-      .getFactionView('player')
+      .getFactionView('north')
       .friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
-    const res = engine.dispatch({
+    const res = engine.dispatch('north', {
       type: 'fire',
       unitId: howitzer.id,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },

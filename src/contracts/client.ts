@@ -59,10 +59,10 @@ export type SectorBookmark = 'friendly' | 'valley' | 'target';
 
 export type PlaybackPhase =
   | 'idle'
-  | 'player_flight'
-  | 'ai_turn'
-  | 'ai_incoming'
-  | 'ai_held_fire';
+  | 'outgoing_flight'
+  | 'opposing_turn'
+  | 'incoming_fire'
+  | 'turn_held_fire';
 
 export type CameraFocusTarget =
   | { readonly kind: 'bookmark'; readonly bookmark: SectorBookmark }
@@ -194,6 +194,8 @@ export interface RevealStep {
  * which is `null` until the match is decided, so no Reveal data can exist during live play.
  */
 export interface RevealOverlayModel {
+  /** Perspective side for friendly/enemy styling (defaults to `'north'` when omitted). */
+  readonly viewerSide?: FactionSide;
   readonly enemyUnits: readonly RevealUnitMarker[];
   readonly scootTracks: readonly RevealScootTrack[];
   readonly impacts: readonly RevealImpactPoint[];
@@ -273,7 +275,12 @@ export type PlaybackCue =
   | { readonly type: 'impact_contact'; readonly timeSec: number; readonly intel: ImpactContactIntel }
   | { readonly type: 'unit_destroyed'; readonly timeSec: number; readonly wreck: DestroyedWreckView }
   | { readonly type: 'origin_zone_plotted'; readonly timeSec: number; readonly intel: OriginZoneIntel }
-  | { readonly type: 'ai_held_fire'; readonly timeSec: number; readonly durationSec: number }
+  | {
+      readonly type: 'turn_held_fire';
+      readonly timeSec: number;
+      readonly durationSec: number;
+      readonly side: FactionSide;
+    }
   | {
       readonly type: 'projectile_launched';
       readonly timeSec: number;
@@ -413,6 +420,7 @@ export interface HudToast {
 
 export interface HudState {
   readonly turnNumber: number;
+  readonly viewerSide: FactionSide;
   readonly activeSide: FactionSide;
   readonly playbackPhase: PlaybackPhase;
   readonly difficulty: DifficultyPreset;

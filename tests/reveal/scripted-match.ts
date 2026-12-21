@@ -1,11 +1,13 @@
 import {
   UNIT_PROFILES,
+  type AiCommander,
+  type FactionSide,
   type MatchConfig,
   type MatchEngine,
-  type PlayerCommand,
   type RevealedMatchHistory,
+  type TurnCommand,
 } from '../../src/contracts/sim';
-import { createMatch, solveAimForTarget } from '../../src/sim';
+import { createAiCommander, createMatch, solveAimForTarget } from '../../src/sim';
 
 /**
  * Deterministic finished match for the Reveal tests (issue #79).
@@ -16,7 +18,6 @@ import { createMatch, solveAimForTarget } from '../../src/sim';
  */
 export const REVEAL_MATCH_CONFIG: MatchConfig = {
   seed: 64,
-  difficulty: 'standard',
   archetype: 'central_ridge_passes',
 };
 
@@ -25,7 +26,7 @@ export const AIM_OFFSET_METERS = 45;
 
 interface TrueUnit {
   readonly id: string;
-  readonly side: 'player' | 'ai';
+  readonly side: FactionSide;
   readonly x: number;
   readonly z: number;
   readonly hp: number;
@@ -36,72 +37,84 @@ function trueUnits(engine: MatchEngine): TrueUnit[] {
   return engine.exportSnapshot().state.units as unknown as TrueUnit[];
 }
 
-/** Player commands of one round, up to but not including `end_turn`. */
-function playerRoundCommands(engine: MatchEngine, round: number): PlayerCommand[] {
-  const commands: PlayerCommand[] = [];
-  const view = engine.getFactionView('player');
+/** North commands of one round, up to but not including `end_turn`. */
+function playerRoundCommands(engine: MatchEngine, round: number): TurnCommand[] {
+  const commands: TurnCommand[] = [];
+  const view = engine.getFactionView('north');
   const shooter = view.friendlyUnits.find((u) => u.hp > 0 && u.reloadCooldownTurns === 0);
-  const target = trueUnits(engine).find((u) => u.side === 'ai' && u.hp > 0);
+  const target = trueUnits(engine).find((u) => u.side === 'south' && u.hp > 0);
   if (!shooter || !target) return commands;
   if (round % 2 === 1) {
-    const move: PlayerCommand = {
+    const move: TurnCommand = {
       type: 'move',
       unitId: shooter.id,
       destination: { x: shooter.position.x + 3, z: shooter.position.z + 2 },
     };
-    if (engine.dispatch(move).ok) commands.push(move);
+    if (engine.dispatch('north', move).ok) commands.push(move);
   }
   const solved = solveAimForTarget(
-    engine.getFactionView('player'),
+    engine.getFactionView('north'),
     shooter.id,
     { x: target.x + AIM_OFFSET_METERS, y: 0, z: target.z },
     45,
   );
-  const fire: PlayerCommand = {
+  const fire: TurnCommand = {
     type: 'fire',
     unitId: shooter.id,
     aim: { azimuthDeg: solved.azimuthDeg, elevationDeg: 45, powerPct: solved.powerPct },
   };
-  if (engine.dispatch(fire).ok) commands.push(fire);
+  if (engine.dispatch('north', fire).ok) commands.push(fire);
   return commands;
 }
 
 export interface ScriptedRound {
-  readonly commands: readonly PlayerCommand[];
+  readonly commands: readonly TurnCommand[];
 }
 
 /** Plays the scripted match to its end and returns the engine plus every round's commands. */
 export function playRevealMatch(maxRounds = 120): { engine: MatchEngine; rounds: ScriptedRound[] } {
   const engine = createMatch(REVEAL_MATCH_CONFIG);
+  const southAi = createAiCommander({
+    side: 'south',
+    seed: REVEAL_MATCH_CONFIG.seed,
+    difficulty: 'standard',
+  });
   const rounds: ScriptedRound[] = [];
   for (let round = 0; round < maxRounds && engine.isMatchOver() === null; round += 1) {
     rounds.push({ commands: playerRoundCommands(engine, round) });
     if (engine.isMatchOver() !== null) break;
-    engine.dispatch({ type: 'end_turn' });
-    engine.stepAiTurn();
+    engine.dispatch('north', { type: 'end_turn' });
+    southAi.playTurn(engine);
   }
   return { engine, rounds };
 }
 
 /**
- * Replays the same match on a fresh engine and stops with the last round's player commands
+ * Replays the same match on a fresh engine and stops with the last round's North commands
  * issued but its `end_turn` not: the match is still live, and one End Turn finishes it.
  */
-export function replayUntilFinalEndTurn(rounds: readonly ScriptedRound[]): MatchEngine {
+export function replayUntilFinalEndTurn(
+  rounds: readonly ScriptedRound[],
+): { engine: MatchEngine; aiCommander: AiCommander } {
   const engine = createMatch(REVEAL_MATCH_CONFIG);
+  const aiCommander = createAiCommander({
+    side: 'south',
+    seed: REVEAL_MATCH_CONFIG.seed,
+    difficulty: 'standard',
+  });
   rounds.forEach((round, index) => {
-    for (const command of round.commands) engine.dispatch(command);
+    for (const command of round.commands) engine.dispatch('north', command);
     if (index < rounds.length - 1) {
-      engine.dispatch({ type: 'end_turn' });
-      engine.stepAiTurn();
+      engine.dispatch('north', { type: 'end_turn' });
+      aiCommander.playTurn(engine);
     }
   });
-  return engine;
+  return { engine, aiCommander };
 }
 
 /**
  * Closest miss worked out straight from the history, independently of `src/app/reveal-model.ts`:
- * the smallest ground distance from any player impact that landed outside its weapon's splash
+ * the smallest ground distance from any North impact that landed outside its weapon's splash
  * radius to where the enemy Unit stood when that shot landed.
  */
 export function closestMissFromHistory(
@@ -110,7 +123,7 @@ export function closestMissFromHistory(
 ): number | null {
   let best: number | null = null;
   history.turns.forEach((turn, index) => {
-    if (turn.side !== 'player') return;
+    if (turn.side !== 'north') return;
     const before = index === 0 ? history.initialUnits : history.turns[index - 1]!.unitsAtEnd;
     const enemy = before.find((u) => u.unitId === enemyUnitId);
     if (!enemy || enemy.hp <= 0) return;

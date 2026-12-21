@@ -8,7 +8,7 @@ import { createMatch } from '../../src/sim';
 
 describe('Terrain-draped chalk map pin overlay (#80)', () => {
   it('drapes chalk strokes on terrain height, shows turn badges per pin, and hides everything when cleared', () => {
-    const view = createMatch({ seed: 39, archetype: 'central_ridge_passes' }).getFactionView('player');
+    const view = createMatch({ seed: 39, archetype: 'central_ridge_passes' }).getFactionView('north');
     const overlay = createMapPinOverlay();
 
     // Initially empty: zero vertices drawn, zero visible badges.
@@ -55,10 +55,10 @@ describe('Terrain-draped chalk map pin overlay (#80)', () => {
 
   it('re-drapes chalk vertices and turn badge onto crater deformation', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
-    const preView = engine.getFactionView('player');
-    const fireRes = engine.dispatch({
+    const preView = engine.getFactionView('north');
+    const fireRes = engine.dispatch('north', {
       type: 'fire',
-      unitId: 'player-howitzer',
+      unitId: 'north-howitzer',
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 48 },
     });
     expect(fireRes.ok).toBe(true);
@@ -107,7 +107,7 @@ describe('Terrain-draped chalk map pin overlay (#80)', () => {
   });
 
   it('keeps WebGL geometry and attribute buffer count flat across placing and clearing 12 pins', () => {
-    const view = createMatch({ seed: 34 }).getFactionView('player');
+    const view = createMatch({ seed: 34 }).getFactionView('north');
     const overlay = createMapPinOverlay();
 
     const initialGeo = overlay.chalkMesh.geometry;

@@ -1,5 +1,6 @@
 import {
   BALLISTICS_CONFIG,
+  TIMELINE_CONFIG,
   UNIT_PROFILES,
   type AimSolution,
   type CraterPatch,
@@ -37,6 +38,7 @@ import {
 import {
   buildMaskedIncomingTimeline,
   clearImpactContactsForDestroyedUnit,
+  oppositeSide,
   recordOpposingImpactContact,
   type RawProjectileFlightRecord,
 } from './fog-of-war';
@@ -52,6 +54,13 @@ interface PlannedProjectile {
   readonly launchTimeSec: number;
   readonly origin: Vec3;
   readonly initialVelocity: Vec3;
+}
+
+export interface FireSalvoResolution {
+  /** Unmasked timeline projected strictly for the acting shooter's side. */
+  readonly actorTimeline: ResolutionTimeline;
+  /** ADR-0001 terminal-masked incoming timeline projected strictly for the opposing side. */
+  readonly opposingTimeline: ResolutionTimeline;
 }
 
 function eventOrderPriority(event: TimelineEvent): number {
@@ -72,13 +81,32 @@ function eventOrderPriority(event: TimelineEvent): number {
       return 6;
     case 'deployment_zone_cleared':
       return 7;
-    case 'ai_held_fire':
+    case 'turn_held_fire':
       return 8;
     case 'turn_ended':
       return 9;
     case 'match_ended':
       return 10;
   }
+}
+
+function sortTimelineEvents(events: TimelineEvent[]): void {
+  events.sort((a, b) => {
+    if (Math.abs(a.timeSec - b.timeSec) > 1e-9) {
+      return a.timeSec - b.timeSec;
+    }
+    return eventOrderPriority(a) - eventOrderPriority(b);
+  });
+}
+
+function cloneCraterPatch(patch: CraterPatch | null): CraterPatch | null {
+  if (!patch) return null;
+  return {
+    dirtyRect: { ...patch.dirtyRect },
+    heights: new Float32Array(patch.heights),
+    center: { ...patch.center },
+    bowlRadiusMeters: patch.bowlRadiusMeters,
+  };
 }
 
 function sampleDispersedVelocity(
@@ -107,25 +135,18 @@ function sampleDispersedVelocity(
 
 /**
  * Resolves a Unit's Fire Action (single Howitzer shell or 6-rocket MLRS ripple Salvo)
- * synchronously in strict chronological impact order:
- * - Pre-samples all projectiles deterministically from `state.prng`.
- * - Resolves impacts earliest-first against current terrain and living Unit hitboxes so
- *   earlier Craters and mid-Salvo Unit destructions take effect immediately while
- *   remaining rockets continue flying and carving Craters.
- * - Places Units with `reloadCooldownTurns > 0` (MLRS) on passive Reload Cooldown.
+ * synchronously in strict chronological impact order, producing both:
+ * - `actorTimeline`: projected strictly for `unit.side` (unmasked launch, own friendly damage, own Impact Contacts).
+ * - `opposingTimeline`: ADR-0001 terminal-masked incoming recap projected strictly for `oppositeSide(unit.side)`
+ *   (`turn_beat`, masked terminal descent, impacts with opposing friendly damage, `origin_zone_plotted`, etc.).
  */
-export interface ResolveFireSalvoOptions {
-  /** Pre-fire beat duration (s) when projecting masked incoming opposing fire. */
-  readonly preFireBeatSec?: number;
-}
-
 export function resolveFireSalvo(
   state: InternalMatchState,
   unit: InternalUnit,
   aim: AimSolution,
-  viewerSide: FactionSide,
-  options: ResolveFireSalvoOptions = {},
-): ResolutionTimeline {
+): FireSalvoResolution {
+  const actorSide = unit.side;
+  const opposingSide = oppositeSide(actorSide);
   const profile = UNIT_PROFILES[unit.unitClass];
   const windAccel: Vec2 = computeUnitWindAccel(state.wind, unit.unitClass);
   const origin: Vec3 = {
@@ -152,26 +173,22 @@ export function resolveFireSalvo(
     unit.reloadCooldownTurns = profile.reloadCooldownTurns;
   }
   state.activatedUnitId = unit.id;
-  if (unit.side === 'player') {
-    state.playerShotsFired += 1;
-  } else {
-    state.aiShotsFired += 1;
-  }
+  state.shotsFired[actorSide] += 1;
 
   const recordProjectile = recordFireAction(state, unit, profile.ordnanceType, aim, origin);
 
-  const events: TimelineEvent[] = [];
+  const actorEvents: TimelineEvent[] = [];
+  const opposingRawEvents: TimelineEvent[] = [];
   const rawFlights: RawProjectileFlightRecord[] = [];
   let maxImpactTimeSec = 0;
 
   // Every Fire Action (even out-of-bounds) updates Counter-Battery Lock, plots an Origin Zone
   // on the opposing FactionView, replaces that Unit's prior zone, and clears Turn 1 Deployment Zone.
-  const radarOutcome = recordFireOriginZone(state, unit, viewerSide, 0);
-  if (radarOutcome.plottedEvent) {
-    events.push(radarOutcome.plottedEvent);
-  }
+  // These events belong strictly to `opposingSide` (ADR-0002).
+  const radarOutcome = recordFireOriginZone(state, unit, 0);
+  opposingRawEvents.push(radarOutcome.plottedEvent);
   if (radarOutcome.deploymentClearedEvent) {
-    events.push(radarOutcome.deploymentClearedEvent);
+    opposingRawEvents.push(radarOutcome.deploymentClearedEvent);
   }
 
   while (pending.length > 0) {
@@ -211,7 +228,7 @@ export function resolveFireSalvo(
 
     rawFlights.push({
       projectileId: resolved.projectileId,
-      shooterSide: unit.side,
+      shooterSide: actorSide,
       unitClass: unit.unitClass,
       ordnanceType: profile.ordnanceType,
       origin: resolved.origin,
@@ -223,11 +240,14 @@ export function resolveFireSalvo(
     });
 
     let craterPatch: CraterPatch | null = null;
-    let friendlyDamage: ProjectileImpactedEvent['friendlyDamage'] = [];
+    let actorFriendlyDamage: ProjectileImpactedEvent['friendlyDamage'] = [];
+    let opposingFriendlyDamage: ProjectileImpactedEvent['friendlyDamage'] = [];
     let destroyedUnits: readonly InternalUnit[] = [];
     let plottedImpactContact: ImpactContactPlottedEvent['intel'] | null = null;
-    const clearedImpactContactsByUnit = new Map<UnitId, readonly IntelId[]>();
-    const clearedOriginZoneByUnit = new Map<UnitId, IntelId>();
+    const actorClearedContactsByUnit = new Map<UnitId, readonly IntelId[]>();
+    const opposingClearedContactsByUnit = new Map<UnitId, readonly IntelId[]>();
+    const actorClearedOriginZoneByUnit = new Map<UnitId, IntelId>();
+    const opposingClearedOriginZoneByUnit = new Map<UnitId, IntelId>();
 
     if (!impact.outOfBounds) {
       // Resolve direct/Splash damage against pre-crater Unit ground-base coordinates,
@@ -236,11 +256,11 @@ export function resolveFireSalvo(
         state,
         impact.position,
         impact.directHitUnitId,
-        unit.side,
-        viewerSide,
+        actorSide,
         profile,
       );
-      friendlyDamage = combatRes.friendlyDamage;
+      actorFriendlyDamage = combatRes.friendlyDamageBySide[actorSide];
+      opposingFriendlyDamage = combatRes.friendlyDamageBySide[opposingSide];
       destroyedUnits = combatRes.destroyedUnits;
 
       const craterCenter: Vec3 = {
@@ -251,33 +271,36 @@ export function resolveFireSalvo(
       craterPatch = carveCrater(state.heights, craterCenter, profile.crater);
       state.cratersCarved += 1;
 
-      // Clear superseded Impact Contacts and Origin Zones for any Unit destroyed on this impact
+      // Clear superseded Impact Contacts and Origin Zones for any Unit destroyed on this impact,
+      // attributing cleared IDs strictly to the side that owned that intel (ADR-0001).
       for (const destroyedUnit of destroyedUnits) {
-        const cleared = clearImpactContactsForDestroyedUnit(state, destroyedUnit, viewerSide);
-        if (cleared.length > 0) {
-          clearedImpactContactsByUnit.set(destroyedUnit.id, cleared);
+        const clearedContacts = clearImpactContactsForDestroyedUnit(state, destroyedUnit);
+        if (clearedContacts.clearedIds.length > 0) {
+          if (clearedContacts.observerSide === actorSide) {
+            actorClearedContactsByUnit.set(destroyedUnit.id, clearedContacts.clearedIds);
+          } else {
+            opposingClearedContactsByUnit.set(destroyedUnit.id, clearedContacts.clearedIds);
+          }
         }
-        const clearedOriginZoneId = clearOriginZoneForDestroyedUnit(
-          state,
-          destroyedUnit,
-          viewerSide,
-        );
-        if (clearedOriginZoneId !== null) {
-          clearedOriginZoneByUnit.set(destroyedUnit.id, clearedOriginZoneId);
+        const clearedOrigin = clearOriginZoneForDestroyedUnit(state, destroyedUnit);
+        if (clearedOrigin !== null) {
+          if (clearedOrigin.observerSide === actorSide) {
+            actorClearedOriginZoneByUnit.set(destroyedUnit.id, clearedOrigin.clearedOriginZoneId);
+          } else {
+            opposingClearedOriginZoneByUnit.set(destroyedUnit.id, clearedOrigin.clearedOriginZoneId);
+          }
         }
       }
 
       // Record blast-anchored qualitative Impact Contact ONLY for surviving opposing Units
-      const createdContact = recordOpposingImpactContact(
+      // (observed strictly by `actorSide`).
+      plottedImpactContact = recordOpposingImpactContact(
         state,
-        unit.side,
+        actorSide,
         impact.position,
         combatRes.opposingHits,
         profile,
       );
-      if (createdContact && unit.side === viewerSide) {
-        plottedImpactContact = createdContact;
-      }
     }
 
     recordProjectile?.({
@@ -297,7 +320,7 @@ export function resolveFireSalvo(
       visibility: 'visible',
       timeSec: resolved.launchTimeSec,
       projectileId: resolved.projectileId,
-      shooterSide: unit.side,
+      shooterSide: actorSide,
       unitId: unit.id,
       unitClass: unit.unitClass,
       ordnanceType: profile.ordnanceType,
@@ -309,46 +332,66 @@ export function resolveFireSalvo(
       outOfBounds: impact.outOfBounds,
     };
 
-    const impactEvent: ProjectileImpactedEvent = {
+    const actorImpactEvent: ProjectileImpactedEvent = {
       type: 'projectile_impacted',
       timeSec: bestAbsTime,
       projectileId: resolved.projectileId,
-      shooterSide: unit.side,
+      shooterSide: actorSide,
       ordnanceType: profile.ordnanceType,
       position: impact.position,
       outOfBounds: impact.outOfBounds,
       craterPatch,
-      friendlyDamage,
+      friendlyDamage: actorFriendlyDamage,
     };
 
-    events.push(launchEvent, impactEvent);
+    const opposingImpactEvent: ProjectileImpactedEvent = {
+      type: 'projectile_impacted',
+      timeSec: bestAbsTime,
+      projectileId: resolved.projectileId,
+      shooterSide: actorSide,
+      ordnanceType: profile.ordnanceType,
+      position: { ...impact.position },
+      outOfBounds: impact.outOfBounds,
+      craterPatch: cloneCraterPatch(craterPatch),
+      friendlyDamage: opposingFriendlyDamage,
+    };
+
+    actorEvents.push(launchEvent, actorImpactEvent);
+    opposingRawEvents.push(opposingImpactEvent);
+
     if (plottedImpactContact) {
-      events.push({
+      actorEvents.push({
         type: 'impact_contact_plotted',
         timeSec: bestAbsTime,
         intel: plottedImpactContact,
       });
     }
     if (destroyedUnits.length > 0) {
-      events.push(
+      actorEvents.push(
         ...buildUnitDestroyedEvents(
           destroyedUnits,
           state.heights,
           bestAbsTime,
           state.turnNumber,
-          clearedImpactContactsByUnit,
-          clearedOriginZoneByUnit,
+          actorClearedContactsByUnit,
+          actorClearedOriginZoneByUnit,
+        ),
+      );
+      opposingRawEvents.push(
+        ...buildUnitDestroyedEvents(
+          destroyedUnits,
+          state.heights,
+          bestAbsTime,
+          state.turnNumber,
+          opposingClearedContactsByUnit,
+          opposingClearedOriginZoneByUnit,
         ),
       );
     }
   }
 
-  events.sort((a, b) => {
-    if (Math.abs(a.timeSec - b.timeSec) > 1e-9) {
-      return a.timeSec - b.timeSec;
-    }
-    return eventOrderPriority(a) - eventOrderPriority(b);
-  });
+  sortTimelineEvents(actorEvents);
+  sortTimelineEvents(opposingRawEvents);
 
   recordTurnUnits(state);
 
@@ -359,23 +402,27 @@ export function resolveFireSalvo(
       timeSec: maxImpactTimeSec,
       outcome: matchOutcome,
     };
-    events.push(matchEndedEvent);
+    actorEvents.push(matchEndedEvent);
+    opposingRawEvents.push(matchEndedEvent);
   }
 
-  if (unit.side !== viewerSide) {
-    return buildMaskedIncomingTimeline(
-      viewerSide,
-      unit.side,
-      options.preFireBeatSec ?? 0.8,
-      rawFlights,
-      events,
-    );
-  }
+  const actorTimeline: ResolutionTimeline = {
+    viewerSide: actorSide,
+    durationSec: maxImpactTimeSec,
+    events: actorEvents,
+  };
+
+  const opposingTimeline = buildMaskedIncomingTimeline(
+    opposingSide,
+    actorSide,
+    TIMELINE_CONFIG.preFireBeatSec,
+    rawFlights,
+    opposingRawEvents,
+  );
 
   return {
-    viewerSide,
-    durationSec: maxImpactTimeSec,
-    events,
+    actorTimeline,
+    opposingTimeline,
   };
 }
 

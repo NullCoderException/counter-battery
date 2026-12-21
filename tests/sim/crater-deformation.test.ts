@@ -75,8 +75,8 @@ function maxTriangleSlopeInRectDeg(
 describe('Crater deformation, CraterPatch parity, sub-cell <28° slope, and bedrock clamp', () => {
   it('carves a smooth bowl-and-rim Crater matching CraterPatch dirtyRect bit-for-bit', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
-    const unit = engine.getFactionView('player').friendlyUnits[0]!;
-    const res = engine.dispatch({
+    const unit = engine.getFactionView('north').friendlyUnits[0]!;
+    const res = engine.dispatch('north', {
       type: 'fire',
       unitId: unit.id,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 40 },
@@ -133,11 +133,11 @@ describe('Crater deformation, CraterPatch parity, sub-cell <28° slope, and bedr
     for (let ai = 0; ai < 7; ai += 1) {
       for (let pi = 0; pi < 7; pi += 1) {
         const engine = createMatch({ seed: 100 + ai * 10 + pi, flatTerrain: true });
-        const unit = engine.getFactionView('player').friendlyUnits[0]!;
+        const unit = engine.getFactionView('north').friendlyUnits[0]!;
         const azimuthDeg = 178.4 + ai * 0.45;
         const powerPct = 38.0 + pi * 0.28;
 
-        const res = engine.dispatch({
+        const res = engine.dispatch('north', {
           type: 'fire',
           unitId: unit.id,
           aim: { azimuthDeg, elevationDeg: 45, powerPct },
@@ -193,10 +193,10 @@ describe('Crater deformation, CraterPatch parity, sub-cell <28° slope, and bedr
     };
 
     const lowEngine = restoreMatch(lowSnapshot);
-    const unit = lowEngine.getFactionView('player').friendlyUnits[0]!;
+    const unit = lowEngine.getFactionView('north').friendlyUnits[0]!;
     expect(unit.position.y).toBeCloseTo(-11.0, 4);
 
-    const res = lowEngine.dispatch({
+    const res = lowEngine.dispatch('north', {
       type: 'fire',
       unitId: unit.id,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 40 },

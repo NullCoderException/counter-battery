@@ -9,7 +9,7 @@ import { createMatch } from '../../src/sim';
 describe('Presentation dirty-rect CraterPatch & timeline visual timing (pure geometry, zero WebGL)', () => {
   it('applies CraterPatch dirty rect to 128x128 PlaneGeometry and recomputes normals and bounds', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
-    const preView = engine.getFactionView('player');
+    const preView = engine.getFactionView('north');
     const unit = preView.friendlyUnits[0]!;
 
     const terrain = createTerrainMesh(preView.terrain);
@@ -17,7 +17,7 @@ describe('Presentation dirty-rect CraterPatch & timeline visual timing (pure geo
     expect(geom.boundingBox!.min.y).toBe(0);
     expect(geom.boundingBox!.max.y).toBe(0);
 
-    const res = engine.dispatch({
+    const res = engine.dispatch('north', {
       type: 'fire',
       unitId: unit.id,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
@@ -50,8 +50,8 @@ describe('Presentation dirty-rect CraterPatch & timeline visual timing (pure geo
 
   it('aligns shell visual to flight velocity vector and applies CraterPatch only at exact impact timestamp', async () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
-    const unit = engine.getFactionView('player').friendlyUnits[0]!;
-    const res = engine.dispatch({
+    const unit = engine.getFactionView('north').friendlyUnits[0]!;
+    const res = engine.dispatch('north', {
       type: 'fire',
       unitId: unit.id,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },

@@ -6,7 +6,8 @@ import { mountHud } from '../../src/ui';
 function createBaseHudState(overrides: Partial<HudState> = {}): HudState {
   return {
     turnNumber: 2,
-    activeSide: 'player',
+    viewerSide: 'north',
+    activeSide: 'north',
     playbackPhase: 'idle',
     difficulty: 'standard',
     wind: { x: 0.5, z: -0.5, speed: 0.7, headingDeg: 45 },
@@ -15,8 +16,8 @@ function createBaseHudState(overrides: Partial<HudState> = {}): HudState {
     activeBookmark: 'valley',
     friendlyUnits: [
       {
-        id: 'player-howitzer',
-        side: 'player',
+        id: 'north-howitzer',
+        side: 'north',
         unitClass: 'howitzer',
         position: { x: -20, y: 0, z: -70 },
         hp: 100,
@@ -33,8 +34,8 @@ function createBaseHudState(overrides: Partial<HudState> = {}): HudState {
         lockResetCleared: true,
       },
       {
-        id: 'player-mlrs',
-        side: 'player',
+        id: 'north-mlrs',
+        side: 'north',
         unitClass: 'mlrs',
         position: { x: 20, y: 0, z: -65 },
         hp: 70,
@@ -52,8 +53,8 @@ function createBaseHudState(overrides: Partial<HudState> = {}): HudState {
       },
     ],
     opposingUnits: [
-      { id: 'ai-howitzer', unitClass: 'howitzer', visibility: 'hidden' },
-      { id: 'ai-mlrs', unitClass: 'mlrs', visibility: 'destroyed' },
+      { id: 'south-howitzer', unitClass: 'howitzer', visibility: 'hidden' },
+      { id: 'south-mlrs', unitClass: 'mlrs', visibility: 'destroyed' },
     ],
     intel: {
       deploymentZone: {
@@ -98,7 +99,7 @@ function createBaseHudState(overrides: Partial<HudState> = {}): HudState {
         },
       ],
     },
-    selectedUnitId: 'player-howitzer',
+    selectedUnitId: 'north-howitzer',
     activatedUnitId: null,
     mode: 'aim',
     draftAim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 50 },
@@ -158,8 +159,8 @@ describe('Top-right Enemy Battery & Intel strip, playback pills, and 1-line toas
     expect(intelStrip).not.toBeNull();
 
     // Enemy Battery slots show Hidden vs Destroyed cleanly
-    const howSlot = root.querySelector<HTMLButtonElement>('[data-enemy-unit="ai-howitzer"]')!;
-    const mlrsSlot = root.querySelector<HTMLButtonElement>('[data-enemy-unit="ai-mlrs"]')!;
+    const howSlot = root.querySelector<HTMLButtonElement>('[data-enemy-unit="south-howitzer"]')!;
+    const mlrsSlot = root.querySelector<HTMLButtonElement>('[data-enemy-unit="south-mlrs"]')!;
     expect(howSlot).not.toBeNull();
     expect(mlrsSlot).not.toBeNull();
     expect(howSlot.dataset.enemyVisibility).toBe('hidden');
@@ -169,9 +170,9 @@ describe('Top-right Enemy Battery & Intel strip, playback pills, and 1-line toas
     expect(mlrsSlot.textContent).toContain('MLRS');
     expect(mlrsSlot.textContent).toContain('Destroyed');
 
-    // Clicking Destroyed slot focuses camera on that wreck via onFocusIntel('ai-mlrs')
+    // Clicking Destroyed slot focuses camera on that wreck via onFocusIntel('south-mlrs')
     mlrsSlot.click();
-    expect(handlers.onFocusIntel).toHaveBeenCalledWith('ai-mlrs');
+    expect(handlers.onFocusIntel).toHaveBeenCalledWith('south-mlrs');
 
     // Clicking Hidden slot without Origin Zone focuses Deployment Zone
     howSlot.click();
@@ -212,15 +213,15 @@ describe('Top-right Enemy Battery & Intel strip, playback pills, and 1-line toas
     const bottomRow = root.querySelector<HTMLElement>('[data-hud-bottom="true"]')!;
     const pill = root.querySelector<HTMLElement>('[data-hud-playback-pill="true"]')!;
 
-    hud.update(createBaseHudState({ playbackPhase: 'ai_turn', statusPillText: 'Enemy Turn' }));
+    hud.update(createBaseHudState({ playbackPhase: 'opposing_turn', statusPillText: 'Enemy Turn' }));
     expect(bottomRow.dataset.playbackActive).toBe('true');
     expect(pill.hidden).toBe(false);
     expect(pill.textContent).toBe('Enemy Turn');
-    expect(pill.dataset.playbackPhase).toBe('ai_turn');
+    expect(pill.dataset.playbackPhase).toBe('opposing_turn');
 
-    hud.update(createBaseHudState({ playbackPhase: 'ai_incoming', statusPillText: 'Incoming Fire!' }));
+    hud.update(createBaseHudState({ playbackPhase: 'incoming_fire', statusPillText: 'Incoming Fire!' }));
     expect(pill.textContent).toBe('Incoming Fire!');
-    expect(pill.dataset.playbackPhase).toBe('ai_incoming');
+    expect(pill.dataset.playbackPhase).toBe('incoming_fire');
 
     // Toast defaults to ~3 s auto-fade if durationMs is omitted
     hud.pushToast({ message: 'Impact Contact — Heavy Splash!', tone: 'success' });

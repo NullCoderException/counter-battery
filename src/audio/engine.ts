@@ -329,7 +329,7 @@ export function createAudioEngine(options: AudioEngineOptions = {}): ProceduralA
           break;
         }
         default:
-          // `incoming_visible`, `ai_held_fire`, `unit_destroyed` and `unit_scoot_ended` are silent.
+          // `incoming_visible`, `turn_held_fire`, `unit_destroyed` and `unit_scoot_ended` are silent.
           break;
       }
     },

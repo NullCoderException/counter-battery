@@ -1,7 +1,7 @@
 /**
  * Scripted player profiles for the balance harness (issue #57).
  *
- * The bot sees only `FactionView('player')` and uses only the public `src/sim` seam
+ * The bot sees only `FactionView(side)` and uses only the public `src/sim` seam
  * (`solveAimForTarget`, `previewAim`, `computeScootField`, `sampleScootPath`), so it plays
  * under the same Fog of War rules as a human.
  *
@@ -14,6 +14,7 @@ import {
   BALLISTICS_CONFIG,
   UNIT_PROFILES,
   type AimSolution,
+  type FactionSide,
   type FactionView,
   type FriendlyUnitView,
   type MatchEngine,
@@ -249,15 +250,20 @@ function chooseScootDestination(view: FactionView, unit: FriendlyUnitView, rng: 
  * Plays one full player turn (fire, optional Scoot, end turn). The caller guarantees it is
  * the player's turn and the match is not over.
  */
-export function playPlayerTurn(engine: MatchEngine, profile: PlayerProfile, rng: Rng): PlayerTurnReport {
+export function playPlayerTurn(
+  engine: MatchEngine,
+  profile: PlayerProfile,
+  rng: Rng,
+  side: FactionSide = 'north',
+): PlayerTurnReport {
   let fired = false;
   let scooted = false;
   let clearedLock = false;
 
-  const view = engine.getFactionView('player');
+  const view = engine.getFactionView(side);
   const shot = chooseShot(view, rng, profile.windCompensation);
   if (shot) {
-    const res = engine.dispatch({ type: 'fire', unitId: shot.unit.id, aim: shot.aim });
+    const res = engine.dispatch(side, { type: 'fire', unitId: shot.unit.id, aim: shot.aim });
     fired = res.ok;
     if (res.ok && engine.isMatchOver() === null) {
       const wantsScoot =
@@ -266,7 +272,11 @@ export function playPlayerTurn(engine: MatchEngine, profile: PlayerProfile, rng:
         const unit = res.view.friendlyUnits.find((u) => u.id === shot.unit.id);
         const dest = unit ? chooseScootDestination(res.view, unit, rng) : null;
         if (dest) {
-          const moveRes = engine.dispatch({ type: 'move', unitId: shot.unit.id, destination: dest });
+          const moveRes = engine.dispatch(side, {
+            type: 'move',
+            unitId: shot.unit.id,
+            destination: dest,
+          });
           if (moveRes.ok) {
             scooted = true;
             clearedLock =
@@ -278,7 +288,7 @@ export function playPlayerTurn(engine: MatchEngine, profile: PlayerProfile, rng:
   }
 
   if (engine.isMatchOver() === null) {
-    const end = engine.dispatch({ type: 'end_turn' });
+    const end = engine.dispatch(side, { type: 'end_turn' });
     if (!end.ok) throw new Error(`end_turn rejected: ${end.code} ${end.message}`);
   }
   return { fired, scooted, clearedLock };

@@ -2,12 +2,22 @@ import {
   AI_DIFFICULTY_PRESETS,
   BALLISTICS_CONFIG,
   BATTLEFIELD_CONFIG,
+  DEFAULT_DIFFICULTY_PRESET,
   UNIT_PROFILES,
+  type AiCommander,
+  type AiCommanderConfig,
+  type AiCommanderSnapshot,
   type AiHoldFireReason,
+  type AiTurnSummary,
   type AimSolution,
+  type DifficultyPreset,
+  type FactionSide,
   type FactionView,
   type FriendlyUnitView,
   type ImpactContactIntel,
+  type JsonObject,
+  type JsonValue,
+  type MatchEngine,
   type OriginZoneIntel,
   type QualitativeHitBand,
   type UnitId,
@@ -22,7 +32,7 @@ import {
   traceBallisticImpact,
 } from './ballistics';
 import type { UnitHitboxCylinder } from './combat';
-import type { Prng } from './prng';
+import { createPrng, normalizeSeed, restorePrng, type Prng } from './prng';
 import { computeScootFieldImpl, sampleScootPathImpl } from './scoot';
 import { CELL_SIZE, GRID_CELLS, GRID_VERTICES, HALF_WORLD, sampleHeight } from './terrain';
 import { computeUnitWindAccel } from './wind';
@@ -32,7 +42,7 @@ import { computeUnitWindAccel } from './wind';
  *
  * INVARIANTS:
  * - NEVER stores hidden opposing Unit coordinates, HP, cooldowns, or activation state.
- * - NEVER stores or intersects superseded Origin Zones (consumes only current `FactionView('ai')`).
+ * - NEVER stores or intersects superseded Origin Zones (consumes only current `FactionView(side)`).
  * - Stores ONLY the AI's own probed empty landing spots (with the round and the radius its own
  *   shot cleared) and own Unit scoot headings.
  */
@@ -367,8 +377,11 @@ export function isImpactContactDeducedStationary(
  * (4) Aging intel (Contacts + Origin Zones)
  * (5) Turn 1 Deployment Zone and Stale Origin Zones (expanded by the source Unit's Movement Budget, +18m Howitzer / +28m MLRS, when only Stale exists)
  */
-function buildPrioritizedTargetRegions(view: FactionView): TargetRegion[] {
-  const preset = AI_DIFFICULTY_PRESETS[view.difficulty];
+function buildPrioritizedTargetRegions(
+  view: FactionView,
+  difficulty: DifficultyPreset,
+): TargetRegion[] {
+  const preset = AI_DIFFICULTY_PRESETS[difficulty];
   const regions: TargetRegion[] = [];
   const freshOriginZones = view.intel.originZones.filter((z) => z.freshness === 'fresh');
   const hasFreshOrAgingIntel =
@@ -469,13 +482,14 @@ function buildPrioritizedTargetRegions(view: FactionView): TargetRegion[] {
  */
 function sampleTargetPointInRegion(
   view: FactionView,
+  difficulty: DifficultyPreset,
   region: TargetRegion,
   memory: AiEpistemicMemory,
   prng: Prng,
 ): Vec2 {
   if (region.predictedTarget) return region.predictedTarget;
 
-  const preset = AI_DIFFICULTY_PRESETS[view.difficulty];
+  const preset = AI_DIFFICULTY_PRESETS[difficulty];
   const probes =
     preset.maxRememberedEmptyProbes === null
       ? memory.probedEmptySpots
@@ -550,12 +564,13 @@ function sampleTargetPointInRegion(
  */
 function orderShootersForTarget(
   view: FactionView,
+  difficulty: DifficultyPreset,
   readyUnits: readonly FriendlyUnitView[],
   region: TargetRegion,
   target2d: Vec2,
 ): FriendlyUnitView[] {
   if (readyUnits.length <= 1) return [...readyUnits];
-  const preset = AI_DIFFICULTY_PRESETS[view.difficulty];
+  const preset = AI_DIFFICULTY_PRESETS[difficulty];
 
   if (!preset.roleMatchedWeaponSelection) {
     // Recruit: simple alternating/available ordering
@@ -616,7 +631,7 @@ const SCOOT_PREDICTION_HOWITZER_FOCUS_SCORE = 100;
  * an Origin Zone is now and picks the aim point that covers most of that estimate.
  *
  * Fair by construction (ADR-0001, ADR-0002). Inputs are one current Origin Zone from
- * `FactionView('ai')`, the rules every player knows (the firing point lies inside the zone; a Unit
+ * `FactionView(side)`, the rules every player knows (the firing point lies inside the zone; a Unit
  * that scoots to reset its lock ends between its lock-reset ring and its Movement Budget away), the
  * visible terrain and wrecks, and the AI's own clean misses since the zone appeared. It never reads a
  * hidden position and never combines the zone with a superseded one.
@@ -625,12 +640,13 @@ const SCOOT_PREDICTION_HOWITZER_FOCUS_SCORE = 100;
  */
 function predictScootedTarget(
   view: FactionView,
+  difficulty: DifficultyPreset,
   zone: OriginZoneIntel,
   memory: AiEpistemicMemory,
   prng: Prng,
   blastRadiusMeters: number,
 ): { readonly target: Vec2; readonly coverage: number } | null {
-  const preset = AI_DIFFICULTY_PRESETS[view.difficulty];
+  const preset = AI_DIFFICULTY_PRESETS[difficulty];
   const profile = UNIT_PROFILES[zone.unitClass];
   const stayChance =
     zone.lockLevel > 1
@@ -726,24 +742,31 @@ function predictScootedTarget(
  */
 function applyScootPrediction(
   view: FactionView,
+  difficulty: DifficultyPreset,
   regions: readonly TargetRegion[],
   readyUnits: readonly FriendlyUnitView[],
   memory: AiEpistemicMemory,
   prng: Prng,
 ): TargetRegion[] {
-  const preset = AI_DIFFICULTY_PRESETS[view.difficulty];
+  const preset = AI_DIFFICULTY_PRESETS[difficulty];
   const out = regions.map((region): TargetRegion => {
     const zone = region.originZone;
     if (!zone || zone.freshness === 'stale') return region;
 
-    const likelyShooter = orderShootersForTarget(view, readyUnits, region, region.center)[0];
+    const likelyShooter = orderShootersForTarget(
+      view,
+      difficulty,
+      readyUnits,
+      region,
+      region.center,
+    )[0];
     if (!likelyShooter) return region;
     const shooterProfile = UNIT_PROFILES[likelyShooter.unitClass];
     const blastRadiusMeters =
       shooterProfile.splashRadiusMeters +
       (shooterProfile.salvoCount > 1 ? SCOOT_PREDICTION_SALVO_REACH_METERS : 0);
 
-    const predicted = predictScootedTarget(view, zone, memory, prng, blastRadiusMeters);
+    const predicted = predictScootedTarget(view, difficulty, zone, memory, prng, blastRadiusMeters);
     if (!predicted) return region;
     return {
       ...region,
@@ -766,12 +789,13 @@ function applyScootPrediction(
  */
 function findSafeAimForShooter(
   view: FactionView,
+  difficulty: DifficultyPreset,
   shooter: FriendlyUnitView,
   target2d: Vec2,
   prng: Prng,
   shooterPosOverride?: Vec2,
 ): AimSolution | null {
-  const preset = AI_DIFFICULTY_PRESETS[view.difficulty];
+  const preset = AI_DIFFICULTY_PRESETS[difficulty];
 
   const targetWorld: Vec3 = {
     x: target2d.x,
@@ -833,6 +857,7 @@ function findSafeAimForShooter(
  */
 function findPreFireScootAndAim(
   view: FactionView,
+  difficulty: DifficultyPreset,
   shooter: FriendlyUnitView,
   target2d: Vec2,
   prng: Prng,
@@ -879,7 +904,7 @@ function findPreFireScootAndAim(
     const cand = candidates[i]!;
     const sample = sampleScootPathImpl(field, cand);
     if (!sample.valid) continue;
-    const aim = findSafeAimForShooter(view, shooter, target2d, prng, cand);
+    const aim = findSafeAimForShooter(view, difficulty, shooter, target2d, prng, cand);
     if (aim) {
       return { destination: { x: cand.x, z: cand.z }, aim };
     }
@@ -898,6 +923,7 @@ function findPreFireScootAndAim(
  */
 export function chooseAiScootDestination(
   view: FactionView,
+  difficulty: DifficultyPreset,
   unit: FriendlyUnitView,
   memory: AiEpistemicMemory,
   prng: Prng,
@@ -907,7 +933,7 @@ export function chooseAiScootDestination(
     return null;
   }
 
-  const preset = AI_DIFFICULTY_PRESETS[view.difficulty];
+  const preset = AI_DIFFICULTY_PRESETS[difficulty];
 
   // Decide whether this preset elects to post-fire Scoot
   if (reason === 'post_fire') {
@@ -1023,11 +1049,13 @@ export function chooseAiScootDestination(
 }
 
 /**
- * Full Fair AI Commander turn planner consuming EXCLUSIVELY `FactionView('ai')`,
- * serializable `AiEpistemicMemory`, and the match `sfc32` PRNG (`ADR-0001`, `ADR-0002`).
+ * Full Fair AI Commander turn planner consuming EXCLUSIVELY `FactionView(side)`,
+ * explicit `difficulty`, serializable `AiEpistemicMemory`, and its own `sfc32` PRNG
+ * (`ADR-0001`, `ADR-0002`, `ADR-0005`).
  */
 export function planAiTurnFromView(
   aiView: FactionView,
+  difficulty: DifficultyPreset,
   memory: AiEpistemicMemory,
   prng: Prng,
 ): AiTurnPlan {
@@ -1044,7 +1072,7 @@ export function planAiTurnFromView(
   if (readyUnits.length === 0) {
     const mobileUnit = livingUnits.find((u) => !u.isPinned && u.remainingBudgetMeters >= 2) ?? null;
     if (mobileUnit) {
-      const dest = chooseAiScootDestination(aiView, mobileUnit, memory, prng, 'reposition');
+      const dest = chooseAiScootDestination(aiView, difficulty, mobileUnit, memory, prng, 'reposition');
       if (dest) {
         return {
           kind: 'hold_fire',
@@ -1057,23 +1085,23 @@ export function planAiTurnFromView(
     return { kind: 'hold_fire', unitId: null, preFireMoveDestination: null, aim: null };
   }
 
-  let regions = buildPrioritizedTargetRegions(aiView);
+  let regions = buildPrioritizedTargetRegions(aiView, difficulty);
   if (regions.length === 0) {
     // Zero Battlefield Intel (e.g., flat-terrain fixture with no Deployment Zone or radar contact)
     return { kind: 'hold_fire', unitId: null, preFireMoveDestination: null, aim: null };
   }
-  if (AI_DIFFICULTY_PRESETS[aiView.difficulty].scootPrediction) {
-    regions = applyScootPrediction(aiView, regions, readyUnits, memory, prng);
+  if (AI_DIFFICULTY_PRESETS[difficulty].scootPrediction) {
+    regions = applyScootPrediction(aiView, difficulty, regions, readyUnits, memory, prng);
   }
 
   // Evaluate prioritized intel regions in order until a strictly safe legal shot is found
   for (const region of regions) {
-    const target2d = sampleTargetPointInRegion(aiView, region, memory, prng);
-    const orderedShooters = orderShootersForTarget(aiView, readyUnits, region, target2d);
+    const target2d = sampleTargetPointInRegion(aiView, difficulty, region, memory, prng);
+    const orderedShooters = orderShootersForTarget(aiView, difficulty, readyUnits, region, target2d);
 
     // First pass: check direct firing from current position
     for (const shooter of orderedShooters) {
-      const aim = findSafeAimForShooter(aiView, shooter, target2d, prng);
+      const aim = findSafeAimForShooter(aiView, difficulty, shooter, target2d, prng);
       if (aim) {
         return {
           kind: 'fire',
@@ -1086,7 +1114,7 @@ export function planAiTurnFromView(
 
     // Second pass: spend pre-fire Movement Budget to clear blocked arcs or get in range
     for (const shooter of orderedShooters) {
-      const movedShot = findPreFireScootAndAim(aiView, shooter, target2d, prng);
+      const movedShot = findPreFireScootAndAim(aiView, difficulty, shooter, target2d, prng);
       if (movedShot) {
         return {
           kind: 'fire',
@@ -1104,7 +1132,14 @@ export function planAiTurnFromView(
     livingUnits.find((u) => !u.isPinned && u.remainingBudgetMeters >= 2) ??
     null;
   if (fallbackMobile) {
-    const dest = chooseAiScootDestination(aiView, fallbackMobile, memory, prng, 'reposition');
+    const dest = chooseAiScootDestination(
+      aiView,
+      difficulty,
+      fallbackMobile,
+      memory,
+      prng,
+      'reposition',
+    );
     if (dest) {
       return {
         kind: 'hold_fire',
@@ -1120,7 +1155,7 @@ export function planAiTurnFromView(
 
 /**
  * Records a clean-miss probed landing coordinate into serializable `AiEpistemicMemory`
- * strictly from AI's own observed `FactionView('ai')` outcomes (never reading hidden player state).
+ * strictly from AI's own observed `FactionView(side)` outcomes (never reading hidden opposing state).
  */
 export function recordAiEmptyProbe(
   memory: AiEpistemicMemory,
@@ -1168,16 +1203,19 @@ export function recordAiScootDirection(
  * - `guardrail`: solutions exist, but every one is rejected by the friendly-Splash / terrain-clip
  *   guardrails.
  */
-export function diagnoseAiHoldFire(aiView: FactionView): AiHoldFireReason {
+export function diagnoseAiHoldFire(
+  aiView: FactionView,
+  difficulty: DifficultyPreset,
+): AiHoldFireReason {
   const readyUnits = aiView.friendlyUnits.filter(
     (u) => !u.destroyed && !u.fireActionSpent && u.reloadCooldownTurns === 0,
   );
   if (readyUnits.length === 0) return 'reloading';
 
-  const regions = buildPrioritizedTargetRegions(aiView);
+  const regions = buildPrioritizedTargetRegions(aiView, difficulty);
   if (regions.length === 0) return 'no_intel';
 
-  const preset = AI_DIFFICULTY_PRESETS[aiView.difficulty];
+  const preset = AI_DIFFICULTY_PRESETS[difficulty];
   for (const region of regions) {
     const x = clampPlayable(region.center.x);
     const z = clampPlayable(region.center.z);
@@ -1199,4 +1237,262 @@ export function diagnoseAiHoldFire(aiView: FactionView): AiHoldFireReason {
     }
   }
   return 'out_of_reach';
+}
+
+// ---------------------------------------------------------------------------
+// External Fair AI Commander (ADR-0001, ADR-0005)
+// ---------------------------------------------------------------------------
+
+function isJsonObject(value: JsonValue | undefined): value is JsonObject {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function serializeAiMemory(memory: AiEpistemicMemory): JsonObject {
+  const lastScootDirByUnit: Record<string, JsonObject> = {};
+  for (const [unitId, dir] of Object.entries(memory.lastScootDirByUnit)) {
+    lastScootDirByUnit[unitId] = { x: dir.x, z: dir.z };
+  }
+  return {
+    probedEmptySpots: memory.probedEmptySpots.map((pt) => ({
+      x: pt.x,
+      z: pt.z,
+      ...(pt.turnNumber !== undefined ? { turnNumber: pt.turnNumber } : {}),
+      ...(pt.clearRadiusMeters !== undefined ? { clearRadiusMeters: pt.clearRadiusMeters } : {}),
+    })),
+    lastScootDirByUnit,
+  };
+}
+
+function deserializeAiMemory(value: JsonValue | undefined): AiEpistemicMemory {
+  if (!isJsonObject(value)) return createEmptyAiMemory();
+  const probedEmptySpots: AiEmptyProbe[] = [];
+  if (Array.isArray(value.probedEmptySpots)) {
+    for (const item of value.probedEmptySpots) {
+      if (!isJsonObject(item)) continue;
+      const x = Number(item.x);
+      const z = Number(item.z);
+      if (Number.isFinite(x) && Number.isFinite(z)) {
+        const turnNumber = Number(item.turnNumber);
+        const clearRadiusMeters = Number(item.clearRadiusMeters);
+        probedEmptySpots.push({
+          x,
+          z,
+          ...(item.turnNumber !== undefined && Number.isFinite(turnNumber) ? { turnNumber } : {}),
+          ...(item.clearRadiusMeters !== undefined && Number.isFinite(clearRadiusMeters)
+            ? { clearRadiusMeters }
+            : {}),
+        });
+      }
+    }
+  }
+  const lastScootDirByUnit: Record<UnitId, Vec2> = {};
+  if (isJsonObject(value.lastScootDirByUnit)) {
+    for (const [unitId, dirVal] of Object.entries(value.lastScootDirByUnit)) {
+      if (!isJsonObject(dirVal)) continue;
+      const x = Number(dirVal.x);
+      const z = Number(dirVal.z);
+      if (Number.isFinite(x) && Number.isFinite(z)) {
+        lastScootDirByUnit[unitId] = { x, z };
+      }
+    }
+  }
+  return { probedEmptySpots, lastScootDirByUnit };
+}
+
+function buildAiCommander(
+  side: FactionSide,
+  difficulty: DifficultyPreset,
+  seed: number,
+  prng: Prng,
+  memory: AiEpistemicMemory,
+): AiCommander {
+  return {
+    side,
+    difficulty,
+
+    playTurn(engine: MatchEngine): AiTurnSummary {
+      if (engine.isMatchOver() !== null) {
+        return { acted: false, fired: false, scooted: false };
+      }
+      const initialView = engine.getFactionView(side);
+      if (initialView.activeSide !== side || initialView.matchOutcome !== null) {
+        return { acted: false, fired: false, scooted: false };
+      }
+
+      const preset = AI_DIFFICULTY_PRESETS[difficulty];
+      const plan = planAiTurnFromView(initialView, difficulty, memory, prng);
+      let fired = false;
+      let scooted = false;
+
+      // 1. Optional pre-fire Scoot or Scoot-Only repositioning
+      if (plan.unitId !== null && plan.preFireMoveDestination !== null) {
+        const beforeUnit = initialView.friendlyUnits.find(
+          (u) => u.id === plan.unitId && !u.destroyed,
+        );
+        if (beforeUnit) {
+          const fromPos: Vec2 = { x: beforeUnit.position.x, z: beforeUnit.position.z };
+          const moveRes = engine.dispatch(side, {
+            type: 'move',
+            unitId: plan.unitId,
+            destination: plan.preFireMoveDestination,
+          });
+          if (moveRes.ok) {
+            scooted = true;
+            const afterUnit = moveRes.view.friendlyUnits.find((u) => u.id === plan.unitId);
+            if (afterUnit) {
+              recordAiScootDirection(memory, plan.unitId, fromPos, {
+                x: afterUnit.position.x,
+                z: afterUnit.position.z,
+              });
+            }
+          }
+        }
+      }
+
+      // 2. Optional Fire Action + epistemic memory update + post-fire Scoot
+      if (
+        plan.kind === 'fire' &&
+        plan.unitId !== null &&
+        plan.aim !== null &&
+        engine.isMatchOver() === null
+      ) {
+        const preFireView = engine.getFactionView(side);
+        const shooterUnit = preFireView.friendlyUnits.find(
+          (u) =>
+            u.id === plan.unitId &&
+            !u.destroyed &&
+            u.reloadCooldownTurns === 0 &&
+            !u.fireActionSpent,
+        );
+        if (shooterUnit) {
+          const preContactIds = new Set(preFireView.intel.impactContacts.map((c) => c.id));
+          const preWreckIds = new Set(preFireView.destroyedWrecks.map((w) => w.id));
+
+          const fireRes = engine.dispatch(side, {
+            type: 'fire',
+            unitId: shooterUnit.id,
+            aim: plan.aim,
+          });
+
+          if (fireRes.ok) {
+            fired = true;
+            const postFireView = fireRes.view;
+            const confirmedHit =
+              postFireView.intel.impactContacts.some((c) => !preContactIds.has(c.id)) ||
+              postFireView.destroyedWrecks.some((w) => !preWreckIds.has(w.id));
+
+            if (!confirmedHit) {
+              // Compute centroid of non-OOB landing points strictly from own `fire` DispatchResult.timeline
+              let sumX = 0;
+              let sumZ = 0;
+              let count = 0;
+              for (const evt of fireRes.timeline.events) {
+                if (evt.type === 'projectile_impacted' && !evt.outOfBounds) {
+                  sumX += evt.position.x;
+                  sumZ += evt.position.z;
+                  count += 1;
+                }
+              }
+              if (count > 0) {
+                recordAiEmptyProbe(
+                  memory,
+                  { x: sumX / count, z: sumZ / count },
+                  preset.maxRememberedEmptyProbes,
+                  {
+                    turnNumber: preFireView.turnNumber,
+                    clearRadiusMeters: UNIT_PROFILES[shooterUnit.unitClass].splashRadiusMeters,
+                  },
+                );
+              }
+            }
+
+            // Disciplined own-history post-fire Scoot (ADR-0001 / ADR-0002)
+            if (postFireView.matchOutcome === null && engine.isMatchOver() === null) {
+              const postFireUnit = postFireView.friendlyUnits.find(
+                (u) => u.id === shooterUnit.id && !u.destroyed && !u.isPinned,
+              );
+              if (postFireUnit) {
+                const postDest = chooseAiScootDestination(
+                  postFireView,
+                  difficulty,
+                  postFireUnit,
+                  memory,
+                  prng,
+                  'post_fire',
+                );
+                if (postDest) {
+                  const fromPos: Vec2 = {
+                    x: postFireUnit.position.x,
+                    z: postFireUnit.position.z,
+                  };
+                  const scootRes = engine.dispatch(side, {
+                    type: 'move',
+                    unitId: postFireUnit.id,
+                    destination: postDest,
+                  });
+                  if (scootRes.ok) {
+                    scooted = true;
+                    const movedUnit = scootRes.view.friendlyUnits.find(
+                      (u) => u.id === postFireUnit.id,
+                    );
+                    if (movedUnit) {
+                      recordAiScootDirection(memory, postFireUnit.id, fromPos, {
+                        x: movedUnit.position.x,
+                        z: movedUnit.position.z,
+                      });
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // 3. Conclude turn if match is still live
+      if (engine.isMatchOver() === null) {
+        engine.dispatch(side, { type: 'end_turn' });
+      }
+
+      return { acted: true, fired, scooted };
+    },
+
+    exportSnapshot(): AiCommanderSnapshot {
+      return {
+        version: 1,
+        side,
+        difficulty,
+        seed,
+        prngState: prng.getState(),
+        memory: serializeAiMemory(memory),
+      };
+    },
+  };
+}
+
+export function createAiCommanderImpl(config: AiCommanderConfig): AiCommander {
+  const difficulty = config.difficulty ?? DEFAULT_DIFFICULTY_PRESET;
+  const seed = normalizeSeed(config.seed);
+  // Side-salted deterministic `sfc32` stream so opposing AI commanders never share rolls (ADR-0005).
+  const saltedSeed = normalizeSeed(`ai-commander:${config.side}:${seed}`);
+  const prng = createPrng(saltedSeed);
+  return buildAiCommander(config.side, difficulty, seed, prng, createEmptyAiMemory());
+}
+
+export function restoreAiCommanderImpl(snapshot: AiCommanderSnapshot): AiCommander {
+  if (snapshot.version !== 1) {
+    throw new Error(
+      `Unsupported AiCommanderSnapshot version: ${String((snapshot as { version?: unknown }).version)}. Expected 1.`,
+    );
+  }
+  const side: FactionSide = snapshot.side === 'south' ? 'south' : 'north';
+  const difficulty: DifficultyPreset =
+    snapshot.difficulty === 'recruit'
+      ? 'recruit'
+      : snapshot.difficulty === 'veteran'
+        ? 'veteran'
+        : 'standard';
+  const prng = restorePrng(snapshot.prngState);
+  const memory = deserializeAiMemory(snapshot.memory);
+  return buildAiCommander(side, difficulty, snapshot.seed, prng, memory);
 }

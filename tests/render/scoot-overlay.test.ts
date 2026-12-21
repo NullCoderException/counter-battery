@@ -25,7 +25,7 @@ function createBaseInteraction(
   overrides: Partial<InteractionState> = {},
 ): InteractionState {
   return {
-    selectedUnitId: 'player-howitzer',
+    selectedUnitId: 'north-howitzer',
     mode: 'scoot',
     draftAim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
     arcPreset: 'standard',
@@ -71,8 +71,8 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
         heights: Array.from(heights),
         units: [
           {
-            id: 'player-howitzer',
-            side: 'player',
+            id: 'north-howitzer',
+            side: 'north',
             unitClass: 'howitzer',
             x: -29,
             z: -49,
@@ -86,8 +86,8 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
             destroyedOnTurn: null,
           },
           {
-            id: 'player-mlrs',
-            side: 'player',
+            id: 'north-mlrs',
+            side: 'north',
             unitClass: 'mlrs',
             x: 40,
             z: -50,
@@ -101,8 +101,8 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
             destroyedOnTurn: null,
           },
           {
-            id: 'ai-howitzer',
-            side: 'ai',
+            id: 'south-howitzer',
+            side: 'south',
             unitClass: 'howitzer',
             x: 30,
             z: 70,
@@ -116,8 +116,8 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
             destroyedOnTurn: null,
           },
           {
-            id: 'ai-mlrs',
-            side: 'ai',
+            id: 'south-mlrs',
+            side: 'south',
             unitClass: 'mlrs',
             x: -30,
             z: 70,
@@ -134,8 +134,8 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
       },
     };
     const engine = restoreMatch(modified);
-    const view = engine.getFactionView('player');
-    const field = computeScootField(view, 'player-howitzer');
+    const view = engine.getFactionView('north');
+    const field = computeScootField(view, 'north-howitzer');
     const hovered = sampleScootPath(field, { x: -29, z: -31 }); // 18 m South -> clears 15 m lock ring!
 
     expect(hovered.valid).toBe(true);
@@ -196,8 +196,8 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
         heights: Array.from(heights),
         units: [
           {
-            id: 'player-howitzer',
-            side: 'player',
+            id: 'north-howitzer',
+            side: 'north',
             unitClass: 'howitzer',
             x: -29,
             z: -49,
@@ -211,8 +211,8 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
             destroyedOnTurn: null,
           },
           {
-            id: 'player-mlrs',
-            side: 'player',
+            id: 'north-mlrs',
+            side: 'north',
             unitClass: 'mlrs',
             x: 40,
             z: -50,
@@ -226,8 +226,8 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
             destroyedOnTurn: null,
           },
           {
-            id: 'ai-howitzer',
-            side: 'ai',
+            id: 'south-howitzer',
+            side: 'south',
             unitClass: 'howitzer',
             x: 30,
             z: 70,
@@ -241,8 +241,8 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
             destroyedOnTurn: null,
           },
           {
-            id: 'ai-mlrs',
-            side: 'ai',
+            id: 'south-mlrs',
+            side: 'south',
             unitClass: 'mlrs',
             x: -30,
             z: 70,
@@ -259,17 +259,17 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
       },
     };
     const engine = restoreMatch(pinnedSnap);
-    const view = engine.getFactionView('player');
-    expect(view.friendlyUnits.find((u) => u.id === 'player-howitzer')!.isPinned).toBe(true);
+    const view = engine.getFactionView('north');
+    expect(view.friendlyUnits.find((u) => u.id === 'north-howitzer')!.isPinned).toBe(true);
 
     const overlay = createScootOverlay();
     overlay.sync(view, createBaseInteraction({ mode: 'aim', scootField: null }));
     expect(overlay.footprintGroup.visible).toBe(false);
     expect(overlay.pinnedGroup.children).toHaveLength(1);
     const marker = overlay.pinnedGroup.children[0]!;
-    expect(marker.name).toBe('pinned-marker-player-howitzer');
+    expect(marker.name).toBe('pinned-marker-north-howitzer');
     expect(marker.visible).toBe(true);
-    const badge = marker.getObjectByName('pinned-badge-player-howitzer');
+    const badge = marker.getObjectByName('pinned-badge-north-howitzer');
     expect(badge?.userData.label).toBe('PINNED');
 
     overlay.dispose();
@@ -280,8 +280,8 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
       type: 'unit_moved',
       timeSec: 0,
       durationSec: 1.0,
-      side: 'player',
-      unitId: 'player-howitzer',
+      side: 'north',
+      unitId: 'north-howitzer',
       waypoints: [
         { x: 0, y: 0, z: 0 },
         { x: 10, y: 1, z: 0 },
@@ -314,7 +314,7 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
     });
 
     const timeline: ResolutionTimeline = {
-      viewerSide: 'player',
+      viewerSide: 'north',
       durationSec: 1.0,
       events: [moveEvent],
     };
@@ -326,7 +326,7 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
     await done;
 
     expect(recorded.length).toBeGreaterThanOrEqual(5);
-    expect(recorded[0]!.unitId).toBe('player-howitzer');
+    expect(recorded[0]!.unitId).toBe('north-howitzer');
     expect(recorded[recorded.length - 1]!.pos.x).toBeCloseTo(10, 3);
     expect(recorded[recorded.length - 1]!.pos.z).toBeCloseTo(10, 3);
   });

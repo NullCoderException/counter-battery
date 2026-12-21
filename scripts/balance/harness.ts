@@ -2,8 +2,8 @@
  * Headless balance harness (issue #57): plays scripted player profiles against the Fair AI
  * through the public `src/sim` seam and aggregates pacing metrics.
  *
- * The harness itself is an omniscient observer: it reads both `FactionView('player')` and
- * `FactionView('ai')` to measure damage. The scripted player only ever sees the player view.
+ * The harness itself is an omniscient observer: it reads both `FactionView('north')` and
+ * `FactionView('south')` to measure damage. The scripted player only ever sees `'north'`.
  */
 
 import type {
@@ -12,7 +12,7 @@ import type {
   FactionSide,
   MatchEngine,
 } from '../../src/contracts/sim';
-import { createMatch, diagnoseAiHoldFire } from '../../src/sim';
+import { createAiCommander, createMatch, diagnoseAiHoldFire } from '../../src/sim';
 import { playPlayerTurn, type PlayerProfile } from './player-bot';
 import { createRng, hashSeed } from './rng';
 
@@ -55,7 +55,12 @@ function sideHp(engine: MatchEngine, side: FactionSide): number {
 }
 
 export function runMatch(spec: MatchSpec): MatchRecord {
-  const engine = createMatch({ seed: spec.seed, difficulty: spec.difficulty });
+  const engine = createMatch({ seed: spec.seed });
+  const aiCommander = createAiCommander({
+    side: 'south',
+    difficulty: spec.difficulty,
+    seed: spec.seed,
+  });
   const rng = createRng(hashSeed(`${spec.seed}|${spec.difficulty}|${spec.profile.name}`));
 
   let playerTurns = 0;
@@ -77,17 +82,17 @@ export function runMatch(spec: MatchSpec): MatchRecord {
   let rounds = 0;
 
   while (engine.isMatchOver() === null) {
-    const view = engine.getFactionView('player');
+    const view = engine.getFactionView('north');
     rounds = view.turnNumber;
     if (rounds > spec.maxRounds) {
       rounds = spec.maxRounds;
       break;
     }
 
-    if (view.activeSide === 'player') {
-      const aiBefore = sideHp(engine, 'ai');
-      const report = playPlayerTurn(engine, spec.profile, rng);
-      const dealt = aiBefore - sideHp(engine, 'ai');
+    if (view.activeSide === 'north') {
+      const southBefore = sideHp(engine, 'south');
+      const report = playPlayerTurn(engine, spec.profile, rng, 'north');
+      const dealt = southBefore - sideHp(engine, 'south');
       playerTurns += 1;
       damageToAi += dealt;
       if (report.fired) {
@@ -98,17 +103,16 @@ export function runMatch(spec: MatchSpec): MatchRecord {
       continue;
     }
 
-    // Only step the AI on its own turn (MatchEngine.stepAiTurn is a no-op otherwise).
-    const playerBefore = sideHp(engine, 'player');
-    // The AI plans from exactly this view, so classify it before the step mutates the match.
-    const aiViewBefore = engine.getFactionView('ai');
-    const { timeline } = engine.stepAiTurn();
-    const dealt = playerBefore - sideHp(engine, 'player');
+    const northBefore = sideHp(engine, 'north');
+    // The AI plans from exactly this view, so classify it before the turn mutates the match.
+    const aiViewBefore = engine.getFactionView('south');
+    const summary = aiCommander.playTurn(engine);
+    const dealt = northBefore - sideHp(engine, 'north');
     aiTurns += 1;
     damageToPlayer += dealt;
-    if (timeline.events.some((e) => e.type === 'ai_held_fire')) {
+    if (!summary.fired) {
       aiHeldFireTurns += 1;
-      aiHeldFireByReason[diagnoseAiHoldFire(aiViewBefore)] += 1;
+      aiHeldFireByReason[diagnoseAiHoldFire(aiViewBefore, spec.difficulty)] += 1;
     } else {
       aiFireActions += 1;
       if (dealt > 0) aiContacts += 1;
@@ -118,8 +122,8 @@ export function runMatch(spec: MatchSpec): MatchRecord {
   const outcome = engine.isMatchOver();
   let result: MatchResult = 'unfinished';
   if (outcome) {
-    rounds = engine.getFactionView('player').turnNumber;
-    result = outcome.result === 'victory' ? 'win' : outcome.result === 'defeat' ? 'loss' : 'draw';
+    rounds = engine.getFactionView('north').turnNumber;
+    result = outcome.winner === 'north' ? 'win' : outcome.winner === 'south' ? 'loss' : 'draw';
   }
 
   return {

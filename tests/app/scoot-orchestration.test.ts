@@ -126,7 +126,7 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
       `${howBudget} / ${howBudget} m`,
     );
 
-    const unit = scootEnterSync.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+    const unit = scootEnterSync.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
     const dest1 = { x: unit.position.x + move1Dist, y: 0, z: unit.position.z };
 
     // Hover in Scoot mode -> samples O(path-length) path and updates HUD readout
@@ -153,16 +153,16 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
       (e): e is UnitMovedEvent => e.type === 'unit_moved',
     );
     expect(moveEvt).toBeDefined();
-    expect(moveEvt!.unitId).toBe('player-howitzer');
+    expect(moveEvt!.unitId).toBe('north-howitzer');
     expect(stub.syncCalls.length).toBe(syncsBeforeMove); // ADR-0003 deferred syncView!
 
     await drainTimelines(stub);
 
     const postMove1 = stub.syncCalls[stub.syncCalls.length - 1]!;
-    const movedHow = postMove1.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+    const movedHow = postMove1.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
     expect(movedHow.position.x).toBeCloseTo(dest1.x, 3);
     expect(movedHow.remainingBudgetMeters).toBeCloseTo(leftAfterMove1, 1);
-    expect(postMove1.view.activatedUnitId).toBe('player-howitzer');
+    expect(postMove1.view.activatedUnitId).toBe('north-howitzer');
     expect(root.querySelector('[data-hud-scoot-budget="true"]')?.textContent).toContain(
       `${leftAfterMove1} / ${howBudget} m`,
     );
@@ -191,7 +191,7 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     await drainTimelines(stub);
 
     const depletedSync = stub.syncCalls[stub.syncCalls.length - 1]!;
-    const depletedHow = depletedSync.view.friendlyUnits.find((u) => u.id === 'player-howitzer')!;
+    const depletedHow = depletedSync.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
     expect(depletedHow.remainingBudgetMeters).toBeCloseTo(0, 1);
     expect(depletedHow.isPinned).toBe(false);
     expect(scootBtn.disabled).toBe(true);
@@ -200,8 +200,8 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
   it('auto-enters Scoot when previewing an MLRS on Reload Cooldown and returns to Aim when selecting a ready Howitzer', async () => {
     const { stub, hudRoot: root } = setupApp();
 
-    const mlrsCard = root.querySelector<HTMLButtonElement>('[data-unit-card="player-mlrs"]')!;
-    const howitzerCard = root.querySelector<HTMLButtonElement>('[data-unit-card="player-howitzer"]')!;
+    const mlrsCard = root.querySelector<HTMLButtonElement>('[data-unit-card="north-mlrs"]')!;
+    const howitzerCard = root.querySelector<HTMLButtonElement>('[data-unit-card="north-howitzer"]')!;
     const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
     const endTurnBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="end-turn"]')!;
 
@@ -217,7 +217,7 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     await drainTimelines(stub);
 
     const turn2StartSync = stub.syncCalls[stub.syncCalls.length - 1]!;
-    expect(turn2StartSync.interaction.selectedUnitId).toBe('player-mlrs');
+    expect(turn2StartSync.interaction.selectedUnitId).toBe('north-mlrs');
     expect(turn2StartSync.interaction.mode).toBe('scoot');
     expect(turn2StartSync.interaction.scootField).not.toBeNull();
 
@@ -229,7 +229,7 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     mlrsCard.click();
     const previewReloadingSync = stub.syncCalls[stub.syncCalls.length - 1]!;
     expect(previewReloadingSync.interaction.mode).toBe('scoot');
-    expect(previewReloadingSync.interaction.scootField?.unitId).toBe('player-mlrs');
+    expect(previewReloadingSync.interaction.scootField?.unitId).toBe('north-mlrs');
     const mlrsBudget = UNIT_PROFILES.mlrs.movementBudgetMeters;
     expect(root.querySelector('[data-hud-scoot-budget="true"]')?.textContent).toContain(
       `${mlrsBudget} / ${mlrsBudget} m`,
@@ -246,7 +246,7 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     // Spend the full Howitzer budget pre-fire
     scootBtn.click();
     const startUnit = stub.syncCalls[stub.syncCalls.length - 1]!.view.friendlyUnits.find(
-      (u) => u.id === 'player-howitzer',
+      (u) => u.id === 'north-howitzer',
     )!;
     stub.callbacks!.onTerrainClick(
       {
@@ -290,16 +290,17 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
       onToggleInspect: () => {},
     });
 
-    const baseView = createMatch({ seed: 37, flatTerrain: true }).getFactionView('player');
+    const baseView = createMatch({ seed: 37, flatTerrain: true }).getFactionView('north');
     const pinnedUnits = baseView.friendlyUnits.map((u) =>
-      u.id === 'player-howitzer'
+      u.id === 'north-howitzer'
         ? { ...u, isPinned: true, remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters }
         : u,
     );
 
     hud.update({
       turnNumber: 1,
-      activeSide: 'player',
+      viewerSide: 'north',
+      activeSide: 'north',
       playbackPhase: 'idle',
       difficulty: 'standard',
       wind: baseView.wind,
@@ -309,7 +310,7 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
       friendlyUnits: pinnedUnits,
       opposingUnits: baseView.opposingUnits,
       intel: baseView.intel,
-      selectedUnitId: 'player-howitzer',
+      selectedUnitId: 'north-howitzer',
       activatedUnitId: null,
       mode: 'aim',
       draftAim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
@@ -329,7 +330,7 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
       statusPillText: null,
     });
 
-    const pinnedPill = container.querySelector('[data-unit-pinned="player-howitzer"]');
+    const pinnedPill = container.querySelector('[data-unit-pinned="north-howitzer"]');
     expect(pinnedPill?.textContent).toBe('Pinned · >32°');
 
     const scootBtn = container.querySelector<HTMLButtonElement>('[data-hud-mode-btn="scoot"]')!;

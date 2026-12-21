@@ -18,7 +18,7 @@ import {
 } from '../../src/render/impact-contact-overlay';
 import { createShotCameraController, type CameraSphericalPose } from '../../src/render/shot-camera';
 import { createTimelinePlayer, type ActiveProjectileFrame } from '../../src/render/timeline-player';
-import { createMatch } from '../../src/sim';
+import { createAiCommander, createMatch } from '../../src/sim';
 
 function makeContact(
   id: string,
@@ -38,7 +38,7 @@ function makeContact(
 }
 
 function makeFlatTerrain(): TerrainView {
-  return createMatch({ seed: 38, flatTerrain: true }).getFactionView('player').terrain;
+  return createMatch({ seed: 38, flatTerrain: true }).getFactionView('north').terrain;
 }
 
 describe('Impact Contact overlay, < 10 m MLRS badge coalescing, terminal-masked playback & incoming camera (#38)', () => {
@@ -105,10 +105,12 @@ describe('Impact Contact overlay, < 10 m MLRS badge coalescing, terminal-masked 
 
   it('withholds masked incoming projectiles until visibleFromTimeSec, fires incoming_visible / impact_contact / unit_destroyed cues at exact timestamps', async () => {
     const engine = createMatch({ seed: 38, archetype: 'central_ridge_passes' });
-    engine.dispatch({ type: 'end_turn' });
-    const aiTurn = engine.stepAiTurn();
+    const southAi = createAiCommander({ side: 'south', seed: 38 });
+    engine.dispatch('north', { type: 'end_turn' });
+    southAi.playTurn(engine);
+    const aiTimeline = engine.getIncomingTimeline('north')!;
 
-    const maskedLaunch = aiTurn.timeline.events.find(
+    const maskedLaunch = aiTimeline.events.find(
       (e): e is MaskedProjectileLaunchedEvent =>
         e.type === 'projectile_launched' && e.visibility === 'masked_incoming',
     );
@@ -130,7 +132,7 @@ describe('Impact Contact overlay, < 10 m MLRS badge coalescing, terminal-masked 
       },
     });
 
-    const done = player.play(aiTurn.timeline, (cue) => cues.push(cue));
+    const done = player.play(aiTimeline, (cue) => cues.push(cue));
 
     // During pre-fire beat (t < visibleFromTimeSec): ZERO projectile frames, NO incoming_visible cue yet
     for (let i = 0; i < 6; i += 1) {
@@ -158,14 +160,14 @@ describe('Impact Contact overlay, < 10 m MLRS badge coalescing, terminal-masked 
     // Verify impact_contact cue fires on a synthetic player timeline with ImpactContactPlottedEvent
     const contact: ImpactContactIntel = makeContact('ic-cue-1', 10, 40, 'heavy', 0);
     const contactTimeline: ResolutionTimeline = {
-      viewerSide: 'player',
+      viewerSide: 'north',
       durationSec: 0.5,
       events: [
         {
           type: 'projectile_impacted',
           timeSec: 0.5,
           projectileId: 'p-1',
-          shooterSide: 'player',
+          shooterSide: 'north',
           ordnanceType: 'howitzer_shell_155mm',
           position: { x: 10, y: 0, z: 40 },
           outOfBounds: false,
@@ -206,8 +208,10 @@ describe('Impact Contact overlay, < 10 m MLRS badge coalescing, terminal-masked 
 
   it('frames masked incoming fire with tabletop pull-back camera, returns to pre-fire pose, and yields to manual override', () => {
     const engine = createMatch({ seed: 38, archetype: 'central_ridge_passes' });
-    engine.dispatch({ type: 'end_turn' });
-    const aiTurn = engine.stepAiTurn();
+    const southAi = createAiCommander({ side: 'south', seed: 38 });
+    engine.dispatch('north', { type: 'end_turn' });
+    southAi.playTurn(engine);
+    const aiTimeline = engine.getIncomingTimeline('north')!;
 
     const preFirePose: CameraSphericalPose = {
       target: { x: -20, y: 6, z: -70 },
@@ -216,7 +220,7 @@ describe('Impact Contact overlay, < 10 m MLRS badge coalescing, terminal-masked 
       phi: 0.88,
     };
 
-    const pullbackPose = buildIncomingPullbackPose(aiTurn.timeline, preFirePose);
+    const pullbackPose = buildIncomingPullbackPose(aiTimeline, preFirePose);
     expect(pullbackPose).not.toBeNull();
     // Pulls back to tabletop overview distance (>= 220 m) while staying on player's tabletop side
     expect(pullbackPose!.radius).toBeGreaterThanOrEqual(220);
@@ -224,7 +228,7 @@ describe('Impact Contact overlay, < 10 m MLRS badge coalescing, terminal-masked 
     expect(pullbackPose!.phi).toBeLessThan(1.05);
 
     const controller = createShotCameraController();
-    expect(controller.startIncomingFire(aiTurn.timeline, preFirePose)).toBe(true);
+    expect(controller.startIncomingFire(aiTimeline, preFirePose)).toBe(true);
     expect(controller.isActive()).toBe(true);
     const sample = controller.sample(0.5);
     expect(sample).not.toBeNull();
@@ -235,7 +239,7 @@ describe('Impact Contact overlay, < 10 m MLRS badge coalescing, terminal-masked 
     expect(controller.finishAndGetReturnPose()).toEqual(preFirePose);
 
     // Manual override cancels return
-    expect(controller.startIncomingFire(aiTurn.timeline, preFirePose)).toBe(true);
+    expect(controller.startIncomingFire(aiTimeline, preFirePose)).toBe(true);
     controller.overrideToManual();
     expect(controller.isActive()).toBe(false);
     expect(controller.finishAndGetReturnPose()).toBeNull();
@@ -243,13 +247,13 @@ describe('Impact Contact overlay, < 10 m MLRS badge coalescing, terminal-masked 
 
   it('focuses camera directly on Impact Contacts and Destroyed opposing wrecks via focus(intel)', () => {
     const base = createMatch({ seed: 38, flatTerrain: true });
-    const view = base.getFactionView('player');
+    const view = base.getFactionView('north');
     const viewWithIntelAndWreck = {
       ...view,
       destroyedWrecks: [
         {
-          id: 'ai-mlrs',
-          side: 'ai' as const,
+          id: 'south-mlrs',
+          side: 'south' as const,
           unitClass: 'mlrs' as const,
           position: { x: -26, y: 0, z: 68 },
           destroyedOnTurn: 2,
@@ -272,7 +276,7 @@ describe('Impact Contact overlay, < 10 m MLRS badge coalescing, terminal-masked 
     expect(rig.getPose().target.z).toBeCloseTo(54, 1);
 
     // Focusing a Destroyed opposing slot by ID pans to its permanent wreck
-    rig.focus({ kind: 'intel', intelId: 'ai-mlrs' });
+    rig.focus({ kind: 'intel', intelId: 'south-mlrs' });
     for (let i = 0; i < 60; i += 1) rig.tick(0.1);
     expect(rig.getPose().target.x).toBeCloseTo(-26, 1);
     expect(rig.getPose().target.z).toBeCloseTo(68, 1);

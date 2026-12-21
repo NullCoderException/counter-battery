@@ -81,18 +81,18 @@ describe('Counter-Battery Radar HUD pills, Enemy Intel click-to-focus & ?/H Hotk
     const { stub, hudRoot: root } = setupApp('?fixture=two-unit-battery');
 
     // Before firing: no Exposed or Lock Lvl pill
-    expect(root.querySelector('[data-unit-lock="player-howitzer"]')).toBeNull();
-    expect(root.querySelector('[data-unit-clearance="player-howitzer"]')).toBeNull();
+    expect(root.querySelector('[data-unit-lock="north-howitzer"]')).toBeNull();
+    expect(root.querySelector('[data-unit-clearance="north-howitzer"]')).toBeNull();
 
-    // Fire player-howitzer -> Lock Lvl 1 + Exposed, auto-enters Scoot mode
+    // Fire north-howitzer -> Lock Lvl 1 + Exposed, auto-enters Scoot mode
     const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
     fireBtn.click();
     await flushMicrotasks();
     stub.pendingTimelines.shift()!.resolve();
     await flushMicrotasks();
 
-    const lockPill = root.querySelector<HTMLElement>('[data-unit-lock="player-howitzer"]')!;
-    const clearancePill = root.querySelector<HTMLElement>('[data-unit-clearance="player-howitzer"]')!;
+    const lockPill = root.querySelector<HTMLElement>('[data-unit-lock="north-howitzer"]')!;
+    const clearancePill = root.querySelector<HTMLElement>('[data-unit-clearance="north-howitzer"]')!;
     expect(lockPill).not.toBeNull();
     expect(lockPill.textContent).toBe('Lock Lvl 1');
     expect(clearancePill.textContent).toBe('Exposed');
@@ -101,7 +101,7 @@ describe('Counter-Battery Radar HUD pills, Enemy Intel click-to-focus & ?/H Hotk
 
     // Scoot 18m East (>= 15m clearance threshold) from (-26, -80) to (-8, -80)
     const unitPos = stub.syncCalls[stub.syncCalls.length - 1]!.view.friendlyUnits.find(
-      (u) => u.id === 'player-howitzer',
+      (u) => u.id === 'north-howitzer',
     )!.position;
     stub.callbacks!.onTerrainClick(
       { x: unitPos.x + 18, y: 0, z: unitPos.z },
@@ -111,7 +111,7 @@ describe('Counter-Battery Radar HUD pills, Enemy Intel click-to-focus & ?/H Hotk
     stub.pendingTimelines.shift()!.resolve();
     await flushMicrotasks();
 
-    const clearedPill = root.querySelector<HTMLElement>('[data-unit-clearance="player-howitzer"]')!;
+    const clearedPill = root.querySelector<HTMLElement>('[data-unit-clearance="north-howitzer"]')!;
     expect(clearedPill.textContent).toBe('Lock Reset ✓');
     expect(clearedPill.dataset.unitLockStatus).toBe('reset');
     expect(root.textContent).not.toContain('Scoot Clear');
@@ -200,8 +200,8 @@ describe('Counter-Battery Radar HUD pills, Enemy Intel click-to-focus & ?/H Hotk
     expect(overlay.hidden).toBe(true);
 
     // Fixture loaded both Howitzer (L2 Aging) and MLRS (L3 Fresh) Origin Zones + Exposed Lock Lvl 2 friendly Howitzer
-    expect(root.querySelector('[data-unit-lock="player-howitzer"]')?.textContent).toBe('Lock Lvl 2');
-    expect(root.querySelector('[data-unit-clearance="player-howitzer"]')?.textContent).toBe('Exposed');
+    expect(root.querySelector('[data-unit-lock="north-howitzer"]')?.textContent).toBe('Lock Lvl 2');
+    expect(root.querySelector('[data-unit-clearance="north-howitzer"]')?.textContent).toBe('Exposed');
     expect(root.querySelector('[data-intel-focus="oz-fixture-how"]')?.textContent).toContain('HOW · L2 · Aging');
     expect(root.querySelector('[data-intel-focus="oz-fixture-mlrs"]')?.textContent).toContain('MLRS · L3 · Fresh');
   });
