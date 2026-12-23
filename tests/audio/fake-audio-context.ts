@@ -66,6 +66,14 @@ export class FakeFilter extends FakeNode {
   }
 }
 
+export class FakeWaveShaper extends FakeNode {
+  curve: Float32Array | null = null;
+  oversample = 'none';
+  constructor(context: FakeAudioContext) {
+    super(context, 'wave-shaper');
+  }
+}
+
 export class FakeCompressor extends FakeNode {
   readonly threshold = new FakeAudioParam();
   readonly knee = new FakeAudioParam();
@@ -103,6 +111,7 @@ export class FakeAudioContext {
   readonly destination = new FakeNode(this, 'destination');
   readonly sources: FakeSource[] = [];
   readonly gains: FakeGain[] = [];
+  readonly filters: FakeFilter[] = [];
   readonly compressors: FakeCompressor[] = [];
   resumeCalls = 0;
   suspendCalls = 0;
@@ -127,7 +136,12 @@ export class FakeAudioContext {
     return node;
   }
   createBiquadFilter(): FakeFilter {
-    return new FakeFilter(this);
+    const node = new FakeFilter(this);
+    this.filters.push(node);
+    return node;
+  }
+  createWaveShaper(): FakeWaveShaper {
+    return new FakeWaveShaper(this);
   }
   createDynamicsCompressor(): FakeCompressor {
     const node = new FakeCompressor(this);

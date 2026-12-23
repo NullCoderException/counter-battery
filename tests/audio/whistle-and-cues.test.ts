@@ -116,9 +116,9 @@ function playThroughEngine(timeline: ResolutionTimeline, rig: Rig): PlaybackCue[
   return cues;
 }
 
-/** Scheduled value events of every source frequency, in creation order. */
+/** Scheduled value events of every band-pass centre frequency, in creation order. */
 const frequencyPlans = (fake: FakeAudioContext) =>
-  fake.sources.filter((s) => s.kind === 'oscillator').map((s) => s.frequency.events);
+  fake.filters.filter((f) => f.type === 'bandpass').map((f) => f.frequency.events);
 
 describe('Incoming whistle (issue #82)', () => {
   it('ACCEPTANCE: the whistle starts at the visible-window start of each masked incoming projectile, for both ordnance types', () => {
@@ -173,6 +173,15 @@ describe('Incoming whistle (issue #82)', () => {
     expect([...heardOrdnance].sort()).toEqual(['howitzer_shell_155mm', 'mlrs_rocket']);
   });
 
+  it('is rushing noise with no oscillator in it (issue #108)', () => {
+    for (const ordnanceType of ['howitzer_shell_155mm', 'mlrs_rocket'] as const) {
+      const rig = createRig();
+      rig.engine.handleCue(visible(ordnanceType, 0.9));
+      expect(rig.fake.sources.length).toBeGreaterThan(0);
+      expect(rig.fake.sources.every((s) => s.kind === 'buffer-source')).toBe(true);
+    }
+  });
+
   it('takes its pitch and length from the visible window only', () => {
     for (const ordnanceType of ['howitzer_shell_155mm', 'mlrs_rocket'] as const) {
       const short = createRig();
@@ -207,15 +216,16 @@ describe('Incoming whistle (issue #82)', () => {
   it('ends on its own impact when playback is fast-forwarded, and plays without a window length', () => {
     const rig = createRig();
     rig.engine.handleCue(visible('howitzer_shell_155mm', 0.9, 'a'));
+    const whistleSources = [...rig.fake.sources];
     rig.engine.handleCue(visible('howitzer_shell_155mm', 0.9, 'b'));
+    const otherWhistleSources = rig.fake.sources.slice(whistleSources.length);
     expect(rig.engine.activeVoiceCount).toBe(2);
-    const whistleSources = rig.fake.sources.slice(0, 3);
 
     rig.fake.advanceTo(0.1);
     rig.engine.handleCue(impacted('howitzer_shell_155mm', 'a'));
     // Whistle "a" is cut at the impact; whistle "b" and the impact itself keep sounding.
     for (const source of whistleSources) expect(source.stopTime!).toBeLessThanOrEqual(0.1 + 0.03 + 1e-9);
-    for (const source of rig.fake.sources.slice(3, 6)) expect(source.stopTime!).toBeGreaterThan(0.9);
+    for (const source of otherWhistleSources) expect(source.stopTime!).toBeGreaterThan(0.9);
     expect(rig.voices.map((v) => v.kind)).toEqual(['incoming_whistle', 'incoming_whistle', 'impact']);
     expect(rig.engine.activeVoiceCount).toBe(2);
 
