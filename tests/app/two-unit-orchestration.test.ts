@@ -194,6 +194,22 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     expect(root.querySelector('[data-hud-fire-status="true"]')?.textContent).toBe('STANDBY');
   });
 
+  it('shows one Battery Card and one enemy slot per roster Unit, names repeats, and Tabs through them all (#120)', () => {
+    const { stub, hudRoot } = setupApp('?fixture=three-unit-battery');
+    const texts = (selector: string) =>
+      [...hudRoot.querySelectorAll(selector)].map((el) => el.textContent);
+    expect(texts('.cb-unit-card__title')).toEqual(['Howitzer', 'MLRS', 'MLRS 2']);
+    expect(texts('.cb-enemy-slot__name')).toEqual(['Howitzer', 'Howitzer 2', 'MLRS']);
+
+    const selected = () => stub.syncCalls.at(-1)!.interaction.selectedUnitId;
+    const visited = [selected()];
+    for (let i = 0; i < 3; i += 1) {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }));
+      visited.push(selected());
+    }
+    expect(visited).toEqual(['north-howitzer', 'north-mlrs', 'north-mlrs-2', 'north-howitzer']);
+  });
+
   it('annihilates the opposing Battery to open the Match-End modal, toggles Inspect Battlefield / Show Summary pill, and starts a New Match', async () => {
     const engine = createMatch({ seed: 35, flatTerrain: true });
     const { stub, hudRoot: root } = setupApp('?fixture=two-unit-battery', engine);

@@ -1,4 +1,6 @@
 import {
+  ORDNANCE_SPECS,
+  UNIT_PROFILES,
   type AimSolution,
   type CraterPatch,
   type FactionSide,
@@ -214,8 +216,8 @@ function oneOf<T extends string>(value: JsonValue | undefined, allowed: readonly
 }
 
 const SIDES = ['north', 'south'] as const;
-const UNIT_CLASSES: readonly UnitClass[] = ['howitzer', 'mlrs'];
-const ORDNANCE_TYPES: readonly OrdnanceType[] = ['howitzer_shell_155mm', 'mlrs_rocket'];
+const UNIT_CLASSES = Object.keys(UNIT_PROFILES) as readonly UnitClass[];
+const ORDNANCE_TYPES = Object.keys(ORDNANCE_SPECS) as readonly OrdnanceType[];
 
 function vec2(value: JsonValue | undefined): Vec2 {
   const o = obj(value);

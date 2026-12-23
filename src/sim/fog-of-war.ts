@@ -23,6 +23,7 @@ import {
   type Vec3,
 } from '../contracts/sim';
 import { evaluateParabola } from './ballistics';
+import { isArmed } from './battery';
 import {
   buildDestroyedWrecks,
   evaluateMatchOutcome,
@@ -46,8 +47,15 @@ const HIT_BAND_RANK: Readonly<Record<QualitativeHitBand, number>> = {
   direct: 3,
 };
 
-/** Horizontal clearance radius around a revealed Destroyed wreck for sweeping overlapping Impact Contacts. */
-const WRECK_CONTACT_CLEAR_RADIUS_METERS = UNIT_PROFILES.howitzer.splashRadiusMeters;
+/**
+ * Horizontal clearance radius around a revealed Destroyed wreck for sweeping overlapping Impact
+ * Contacts: the widest Splash radius of any weapon, since a Contact can sit that far from its Unit.
+ */
+const WRECK_CONTACT_CLEAR_RADIUS_METERS = Math.max(
+  ...Object.values(UNIT_PROFILES)
+    .filter((profile) => isArmed(profile.unitClass))
+    .map((profile) => profile.splashRadiusMeters),
+);
 
 export function oppositeSide(side: FactionSide): FactionSide {
   return side === 'north' ? 'south' : 'north';

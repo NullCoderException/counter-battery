@@ -1,4 +1,5 @@
 import {
+  ORDNANCE_SPECS,
   type CounterBatteryLockLevel,
   type CraterPatch,
   type DeploymentZoneIntel,
@@ -21,6 +22,7 @@ import {
   type Vec3,
   type WindVector,
 } from '../contracts/sim';
+import { isUnitClass } from './battery';
 import { deserializeHistory, serializeHistory, type InternalHistory } from './history';
 import { restorePrng, type Prng } from './prng';
 import { GRID_VERTICES } from './terrain';
@@ -138,6 +140,19 @@ function readSide(value: JsonValue | undefined, fallback: FactionSide = 'north')
   return fallback;
 }
 
+/** Throws on a class these rules do not know: guessing one would silently change the Battery. */
+function readUnitClass(value: JsonValue | undefined): UnitClass {
+  if (!isUnitClass(value)) throw new Error(`Unknown Unit class in snapshot: ${String(value)}.`);
+  return value;
+}
+
+function readOrdnanceType(value: JsonValue | undefined): OrdnanceType {
+  if (typeof value !== 'string' || !Object.hasOwn(ORDNANCE_SPECS, value)) {
+    throw new Error(`Unknown ordnance type in snapshot: ${String(value)}.`);
+  }
+  return value as OrdnanceType;
+}
+
 function readNumberArray(value: JsonValue | undefined, expectedLength: number): Float32Array {
   if (!Array.isArray(value) || value.length !== expectedLength) {
     throw new Error(`Invalid snapshot heightmap length (expected ${expectedLength}).`);
@@ -182,7 +197,7 @@ function readUnits(value: JsonValue | undefined): InternalUnit[] {
     return {
       id: String(item.id),
       side: readSide(item.side),
-      unitClass: item.unitClass === 'mlrs' ? 'mlrs' : 'howitzer',
+      unitClass: readUnitClass(item.unitClass),
       x: Number(item.x),
       z: Number(item.z),
       hp: Number(item.hp),
@@ -288,7 +303,7 @@ function readOriginZones(value: JsonValue | undefined): InternalOriginZone[] {
     out.push({
       id: String(item.id),
       sourceUnitId: String(item.sourceUnitId),
-      unitClass: item.unitClass === 'mlrs' ? 'mlrs' : 'howitzer',
+      unitClass: readUnitClass(item.unitClass),
       center: {
         x: Number(item.center.x),
         z: Number(item.center.z),
@@ -360,7 +375,7 @@ function readSideSummaryStats(value: JsonValue | undefined): SideSummaryStats {
         .filter((u): u is JsonObject => isJsonObject(u))
         .map((u) => ({
           id: String(u.id),
-          unitClass: (u.unitClass === 'mlrs' ? 'mlrs' : 'howitzer') as UnitClass,
+          unitClass: readUnitClass(u.unitClass),
           hp: Number(u.hp),
           maxHp: Number(u.maxHp),
         }))
@@ -426,9 +441,8 @@ function readTimelineEvent(value: JsonValue): TimelineEvent | null {
         lockResetCleared: Boolean(value.lockResetCleared),
       };
     case 'projectile_launched': {
-      const ordnanceType: OrdnanceType =
-        value.ordnanceType === 'mlrs_rocket' ? 'mlrs_rocket' : 'howitzer_shell_155mm';
-      const unitClass: UnitClass = value.unitClass === 'mlrs' ? 'mlrs' : 'howitzer';
+      const ordnanceType: OrdnanceType = readOrdnanceType(value.ordnanceType);
+      const unitClass: UnitClass = readUnitClass(value.unitClass);
       if (value.visibility === 'masked_incoming') {
         return {
           type: 'projectile_launched',
@@ -464,8 +478,7 @@ function readTimelineEvent(value: JsonValue): TimelineEvent | null {
       };
     }
     case 'projectile_impacted': {
-      const ordnanceType: OrdnanceType =
-        value.ordnanceType === 'mlrs_rocket' ? 'mlrs_rocket' : 'howitzer_shell_155mm';
+      const ordnanceType: OrdnanceType = readOrdnanceType(value.ordnanceType);
       const friendlyDamage: FriendlyDamageReport[] = Array.isArray(value.friendlyDamage)
         ? value.friendlyDamage
             .filter((r): r is JsonObject => isJsonObject(r))
@@ -520,7 +533,7 @@ function readTimelineEvent(value: JsonValue): TimelineEvent | null {
         wreck: {
           id: String(wreck.id),
           side: readSide(wreck.side),
-          unitClass: wreck.unitClass === 'mlrs' ? 'mlrs' : 'howitzer',
+          unitClass: readUnitClass(wreck.unitClass),
           position: readVec3(wreck.position),
           destroyedOnTurn: Number(wreck.destroyedOnTurn),
         },
@@ -542,7 +555,7 @@ function readTimelineEvent(value: JsonValue): TimelineEvent | null {
         intel: {
           id: String(intel.id),
           sourceUnitId: String(intel.sourceUnitId),
-          unitClass: intel.unitClass === 'mlrs' ? 'mlrs' : 'howitzer',
+          unitClass: readUnitClass(intel.unitClass),
           center: readVec2(intel.center),
           radiusMeters: Number(intel.radiusMeters),
           lockLevel,

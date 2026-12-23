@@ -5,7 +5,7 @@ Core domain language for the 3D turn-based modern artillery duel ruleset and sim
 ## Language
 
 **Battery**:
-The pair of artillery units controlled by one side in a match—one Howitzer and one MLRS.
+The roster of artillery units controlled by one side in a match—by default one Howitzer and one MLRS.
 _Avoid_: Squad, team, army, platoon
 
 **Unit**:

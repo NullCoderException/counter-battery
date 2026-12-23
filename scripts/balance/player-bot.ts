@@ -206,13 +206,13 @@ function chooseShot(
   return null;
 }
 
-/** Picks a reachable Scoot destination past the unit's lock-reset ring, away from its sibling. */
+/** Picks a reachable Scoot destination past the unit's lock-reset ring, away from the rest of its Battery. */
 function chooseScootDestination(view: FactionView, unit: FriendlyUnitView, rng: Rng): Vec2 | null {
   if (unit.destroyed || unit.isPinned || unit.remainingBudgetMeters < 2) return null;
   const field = computeScootField(view, unit.id);
   if (field.isPinned) return null;
   const anchor = unit.lastFiredPosition ?? { x: unit.position.x, z: unit.position.z };
-  const sibling = view.friendlyUnits.find((u) => u.id !== unit.id && !u.destroyed) ?? null;
+  const siblings = view.friendlyUnits.filter((u) => u.id !== unit.id && !u.destroyed);
   const n = field.gridCells;
   const cell = field.cellSizeMeters;
   const half = (n * cell) / 2;
@@ -230,8 +230,10 @@ function chooseScootDestination(view: FactionView, unit: FriendlyUnitView, rng: 
       if (fromAnchor < unit.scootClearanceRadiusMeters + 0.5) continue;
       let score = Math.min(10, fromAnchor - unit.scootClearanceRadiusMeters);
       if (field.roughMask[iz * n + ix] === 1) score -= 15;
-      if (sibling) {
-        const d = Math.hypot(x - sibling.position.x, z - sibling.position.z);
+      if (siblings.length > 0) {
+        const d = Math.min(
+          ...siblings.map((u) => Math.hypot(x - u.position.x, z - u.position.z)),
+        );
         score += d < 30 ? (d - 30) * 2 : Math.min(10, (d - 30) * 0.3);
       }
       score += rng.next() * 6;

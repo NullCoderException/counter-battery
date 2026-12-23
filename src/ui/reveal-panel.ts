@@ -7,7 +7,7 @@ import type {
   RevealOverlayModel,
   RevealStep,
 } from '../contracts/client';
-import type { FactionSide, UnitClass } from '../contracts/sim';
+import { unitDisplayName, type FactionSide, type UnitClass, type UnitId } from '../contracts/sim';
 
 /**
  * Post-match Reveal control and readout (issue #79), with the turn scrubber that steps through
@@ -24,10 +24,12 @@ export interface RevealPanelView {
   dispose(): void;
 }
 
-const className = (unitClass: UnitClass): string => (unitClass === 'howitzer' ? 'Howitzer' : 'MLRS');
-
-const unitName = (side: FactionSide, viewerSide: FactionSide, unitClass: UnitClass): string =>
-  `${side === viewerSide ? 'Friendly' : 'Enemy'} ${className(unitClass)}`;
+const unitName = (
+  side: FactionSide,
+  viewerSide: FactionSide,
+  unitId: UnitId,
+  unitClass: UnitClass,
+): string => `${side === viewerSide ? 'Friendly' : 'Enemy'} ${unitDisplayName(unitId, unitClass)}`;
 
 /** One decimal, the same figure the label over the Battlefield shows. */
 export function formatRevealDistance(distanceMeters: number): string {
@@ -60,7 +62,7 @@ function closestMissRow(
 ): HTMLElement {
   const row = el('li', 'cb-reveal__row');
   row.dataset.revealClosestMiss = unitId;
-  row.append(el('span', 'cb-reveal__row-label', `Enemy ${className(unitClass)}`));
+  row.append(el('span', 'cb-reveal__row-label', `Enemy ${unitDisplayName(unitId, unitClass)}`));
   const value = el(
     'span',
     'cb-reveal__row-value',
@@ -77,7 +79,11 @@ function damageRow(entry: RevealDamageEntry, viewerSide: FactionSide): HTMLEleme
   row.dataset.unitSide = entry.unitSide;
   row.dataset.unitRelation = entry.unitSide === viewerSide ? 'friendly' : 'enemy';
   row.append(
-    el('span', 'cb-reveal__row-label', unitName(entry.unitSide, viewerSide, entry.unitClass)),
+    el(
+      'span',
+      'cb-reveal__row-label',
+      unitName(entry.unitSide, viewerSide, entry.unitId, entry.unitClass),
+    ),
   );
   row.append(
     el(
@@ -114,7 +120,7 @@ function renderRevealStep(
     row.dataset.unitSide = unit.side;
     row.dataset.unitRelation = unit.side === viewerSide ? 'friendly' : 'enemy';
     row.append(
-      el('span', 'cb-reveal__row-label', unitName(unit.side, viewerSide, unit.unitClass)),
+      el('span', 'cb-reveal__row-label', unitName(unit.side, viewerSide, unit.unitId, unit.unitClass)),
       el('span', 'cb-reveal__row-value', unit.destroyed ? 'Wreck' : `${unit.hp}/${unit.maxHp} HP`),
     );
     unitList.append(row);

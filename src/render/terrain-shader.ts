@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   BATTLEFIELD_CONFIG,
+  MAX_BATTERY_UNITS,
   type DeploymentZoneIntel,
   type OriginZoneIntel,
 } from '../contracts/sim';
@@ -10,7 +11,8 @@ import {
   sortOriginZonesByPriority,
 } from './origin-zone-overlay';
 
-export const MAX_SHADER_ORIGIN_ZONES = 2;
+/** One slot per opposing Unit: each Unit has at most one Origin Zone. */
+export const MAX_SHADER_ORIGIN_ZONES = MAX_BATTERY_UNITS;
 export const MAX_COMBINED_OVERLAY_ALPHA = 0.18;
 
 export interface OriginZoneShaderSlot {
@@ -36,7 +38,7 @@ export interface TerrainShaderUniforms {
   readonly uDeployColor: { value: THREE.Color };
   readonly uDeployAlpha: { value: number };
   /**
-   * Up to 2 active opposing Origin Zones ordered highest priority first
+   * Up to `MAX_SHADER_ORIGIN_ZONES` active opposing Origin Zones ordered highest priority first
    * (MLRS over Howitzer, fresher over staler):
    * - `uOriginGeom[i]`: `(centerX, centerZ, radiusMeters, fillAlpha)`
    * - `uOriginColor[i]`: linear RGB tint color
@@ -153,13 +155,13 @@ export function createStylizedTerrainMaterial(): TerrainMaterialHandle {
     uDeployColor: { value: DEPLOY_GOLD_COLOR.clone() },
     uDeployAlpha: { value: 0.08 },
     uOriginGeom: {
-      value: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)],
+      value: Array.from({ length: MAX_SHADER_ORIGIN_ZONES }, () => new THREE.Vector4(0, 0, 0, 0)),
     },
     uOriginColor: {
-      value: [
-        new THREE.Color(ORIGIN_ZONE_COLORS.mlrs.hex),
-        new THREE.Color(ORIGIN_ZONE_COLORS.howitzer.hex),
-      ],
+      value: Array.from(
+        { length: MAX_SHADER_ORIGIN_ZONES },
+        () => new THREE.Color(ORIGIN_ZONE_COLORS.howitzer.hex),
+      ),
     },
     uGrainStrength: { value: 0.11 },
     uGrainFineScale: { value: 0.85 },
@@ -227,8 +229,8 @@ uniform vec2 uDeployCenter;
 uniform float uDeployRadius;
 uniform vec3 uDeployColor;
 uniform float uDeployAlpha;
-uniform vec4 uOriginGeom[2];
-uniform vec3 uOriginColor[2];
+uniform vec4 uOriginGeom[${MAX_SHADER_ORIGIN_ZONES}];
+uniform vec3 uOriginColor[${MAX_SHADER_ORIGIN_ZONES}];
 uniform float uGrainStrength;
 uniform float uGrainFineScale;
 uniform float uGrainCoarseScale;
@@ -290,8 +292,8 @@ if (cbInPlayable) {
     }
   }
 
-  // Tier 4: Opposing Origin Zones (slot 1 lower priority -> slot 0 higher priority: MLRS over Howitzer, fresher over staler)
-  for (int i = 1; i >= 0; i--) {
+  // Tier 4: Opposing Origin Zones (last slot lowest priority -> slot 0 highest: MLRS over Howitzer, fresher over staler)
+  for (int i = ${MAX_SHADER_ORIGIN_ZONES - 1}; i >= 0; i--) {
     vec4 oz = uOriginGeom[i];
     if (oz.w > 0.001 && oz.z > 0.1) {
       float ozDist = length(vTerrainWorldPos.xz - oz.xy);

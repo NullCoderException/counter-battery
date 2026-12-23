@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { InteractionState } from '../../src/contracts/client';
 import {
   BATTLEFIELD_CONFIG,
+  MAX_BATTERY_UNITS,
   type DeploymentZoneIntel,
   type FriendlyUnitView,
   type ImpactContactIntel,
@@ -152,6 +153,30 @@ describe('Origin Zone & Friendly Scoot-Clearance overlays (#39 AC3 & AC4)', () =
     matHandle.setOriginZones([howFresh, mlrsAging]);
     expect(matHandle.uniforms.uOriginGeom.value[0]!.w).toBeCloseTo(0.05, 5); // MLRS slot 0 (priority)
     expect(matHandle.uniforms.uOriginGeom.value[1]!.w).toBeCloseTo(0.14, 5); // Howitzer slot 1
+    matHandle.dispose();
+  });
+
+  it('gives every opposing Unit of the largest Battery its own terrain tint slot (#120)', () => {
+    const zones = Array.from({ length: MAX_BATTERY_UNITS }, (_, i) =>
+      makeOriginZone({
+        id: `oz-${i}`,
+        sourceUnitId: i === 0 ? 'south-howitzer' : `south-howitzer-${i + 1}`,
+        center: { x: -90 + i * 60, z: 60 },
+        radiusMeters: 15,
+        freshness: 'fresh',
+        ageTurns: 0,
+      }),
+    );
+    expect(buildOriginZoneShaderSlots(zones).filter((s) => s.active)).toHaveLength(zones.length);
+    for (const zone of zones) {
+      expect(computeCombinedZoneTintAlpha(zone.center.x, zone.center.z, null, zones)).toBeCloseTo(
+        0.14,
+        6,
+      );
+    }
+    const matHandle = createStylizedTerrainMaterial();
+    matHandle.setOriginZones(zones);
+    expect(matHandle.uniforms.uOriginGeom.value.map((g) => g.w > 0)).toEqual(zones.map(() => true));
     matHandle.dispose();
   });
 

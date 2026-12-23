@@ -1,5 +1,10 @@
 import type { HudHandlers, HudState } from '../contracts/client';
-import type { DifficultyPreset, FactionSide, MatchOutcome } from '../contracts/sim';
+import {
+  unitDisplayName,
+  type DifficultyPreset,
+  type FactionSide,
+  type MatchOutcome,
+} from '../contracts/sim';
 
 export interface MatchEndModalView {
   readonly modalEl: HTMLElement;
@@ -149,8 +154,7 @@ export function createMatchEndModal(handlers: HudHandlers): MatchEndModalView {
         viewerStats.survivingUnits.length > 0
           ? viewerStats.survivingUnits
               .map(
-                (u) =>
-                  `${u.unitClass === 'howitzer' ? 'Howitzer' : 'MLRS'} (${u.hp}/${u.maxHp} HP)`,
+                (u) => `${unitDisplayName(u.id, u.unitClass)} (${u.hp}/${u.maxHp} HP)`,
               )
               .join(', ')
           : 'None';

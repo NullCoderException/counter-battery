@@ -352,7 +352,7 @@ export function isAiAimStrictlySafe(
  * Cross-turn Activation deduction (`Standard` / `Veteran`):
  * When the AI holds a recent Impact Contact (`ageTurns <= 1`) AND the player's intervening turn
  * produced a Fresh (`ageTurns === 0`) Origin Zone strictly far from that Impact Contact,
- * single-Unit Activation implies the player activated their sibling Unit—so the damaged Unit
+ * single-Unit Activation implies the player activated another Unit—so the damaged Unit
  * at the Impact Contact could NOT have scooted!
  */
 export function isImpactContactDeducedStationary(
@@ -587,20 +587,17 @@ function orderShootersForTarget(
     });
   }
 
-  const mlrs = readyUnits.find((u) => u.unitClass === 'mlrs') ?? null;
-  const howitzer = readyUnits.find((u) => u.unitClass === 'howitzer') ?? null;
-  if (!mlrs || !howitzer) return [...readyUnits];
-
-  const mlrsDist = Math.hypot(target2d.x - mlrs.position.x, target2d.z - mlrs.position.z);
-  const mlrsInSafeRange = mlrsDist <= 235;
-  const wantMlrsSaturation =
-    mlrsInSafeRange &&
-    !mlrs.isPinned &&
+  const wantsSaturation = (unit: FriendlyUnitView): boolean =>
+    Math.hypot(target2d.x - unit.position.x, target2d.z - unit.position.z) <= 235 &&
+    !unit.isPinned &&
     !region.isPinpoint &&
     !region.isTurn1BlindProbe &&
     region.radiusMeters >= 12;
 
-  return wantMlrsSaturation ? [mlrs, howitzer] : [howitzer, mlrs];
+  // MLRS that suit the target, then every other class, then the remaining MLRS; roster order within each.
+  const rank = (unit: FriendlyUnitView): number =>
+    unit.unitClass !== 'mlrs' ? 1 : wantsSaturation(unit) ? 0 : 2;
+  return [...readyUnits].sort((a, b) => rank(a) - rank(b));
 }
 
 /** Position guesses drawn per Origin Zone by scoot prediction, and how many of them are tried as aim points. */
@@ -851,6 +848,19 @@ function findSafeAimForShooter(
   return null;
 }
 
+function livingSiblings(view: FactionView, unitId: UnitId): FriendlyUnitView[] {
+  return view.friendlyUnits.filter((u) => u.id !== unitId && !u.destroyed);
+}
+
+/** Ground distance to the nearest of `units`; `Infinity` when there are none. */
+function nearestUnitDistance(units: readonly FriendlyUnitView[], x: number, z: number): number {
+  let nearest = Number.POSITIVE_INFINITY;
+  for (const unit of units) {
+    nearest = Math.min(nearest, Math.hypot(x - unit.position.x, z - unit.position.z));
+  }
+  return nearest;
+}
+
 /**
  * Searches reachable Scoot cells for a pre-fire Scoot position that unlocks a safe, unobstructed
  * firing arc when the shooter is blocked or out-of-range from its starting tile.
@@ -867,8 +877,7 @@ function findPreFireScootAndAim(
   const field = computeScootFieldImpl(view, shooter.id);
   if (field.isPinned) return null;
 
-  const sibling =
-    view.friendlyUnits.find((u) => u.id !== shooter.id && !u.destroyed) ?? null;
+  const siblings = livingSiblings(view, shooter.id);
   const maxCost = shooter.remainingBudgetMeters;
   const candidates: Array<{ x: number; z: number; score: number }> = [];
 
@@ -887,10 +896,7 @@ function findPreFireScootAndAim(
       );
       let score = (currDistToTarget - distToTarget) * 1.2 - cost * 0.4;
       if (field.roughMask[row + ix] === 1) score -= 18;
-      if (sibling) {
-        const sibDist = Math.hypot(x - sibling.position.x, z - sibling.position.z);
-        if (sibDist < 22) score -= 45;
-      }
+      if (nearestUnitDistance(siblings, x, z) < 22) score -= 45;
       // Prefer slightly higher ground for ridge clearance
       score += sampleHeight(view.terrain.heights, x, z) * 0.6;
       candidates.push({ x, z, score });
@@ -953,7 +959,7 @@ export function chooseAiScootDestination(
   const field = computeScootFieldImpl(view, unit.id);
   if (field.isPinned) return null;
 
-  const sibling = view.friendlyUnits.find((u) => u.id !== unit.id && !u.destroyed) ?? null;
+  const siblings = livingSiblings(view, unit.id);
   const prevDir = memory.lastScootDirByUnit[unit.id] ?? null;
   const anchor = unit.lastFiredPosition ?? { x: unit.position.x, z: unit.position.z };
   const clearanceDist = unit.scootClearanceRadiusMeters;
@@ -1013,8 +1019,8 @@ export function chooseAiScootDestination(
       }
 
       // Standard / Veteran: maximize inter-Unit separation to avoid double-Splash
-      if (preset.maximizeInterUnitSeparation && sibling) {
-        const sibDist = Math.hypot(x - sibling.position.x, z - sibling.position.z);
+      if (preset.maximizeInterUnitSeparation && siblings.length > 0) {
+        const sibDist = nearestUnitDistance(siblings, x, z);
         if (sibDist < 26) {
           score -= (26 - sibDist) * 3.5;
         } else {

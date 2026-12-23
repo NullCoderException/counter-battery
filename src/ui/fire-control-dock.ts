@@ -1,7 +1,13 @@
 import type { HudHandlers, HudState } from '../contracts/client';
+import type { UnitClass } from '../contracts/sim';
 import { createAimControls } from './aim-controls';
 import { createMapPinPanel } from './pin-controls';
 import { createScootControls } from './scoot-controls';
+
+const WEAPON_TITLES: Readonly<Record<UnitClass, string>> = {
+  howitzer: '155mm Howitzer',
+  mlrs: 'MLRS Rocket',
+};
 
 export interface FireControlDockView {
   readonly element: HTMLElement;
@@ -17,7 +23,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
   const header = document.createElement('div');
   header.className = 'cb-fire-dock__header';
   const titleEl = document.createElement('span');
-  titleEl.textContent = 'Fire Control · 155mm Howitzer';
+  titleEl.textContent = 'Fire Control';
   const statusEl = document.createElement('span');
   statusEl.dataset.hudFireStatus = 'true';
   header.append(titleEl, statusEl);
@@ -74,9 +80,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
       const canAdjustAim = isPlayerIdle && selectedUnit !== null && !selectedUnit.destroyed && !isStandby;
 
       titleEl.textContent = selectedUnit
-        ? selectedUnit.unitClass === 'mlrs'
-          ? 'Fire Control · MLRS Rocket'
-          : 'Fire Control · 155mm Howitzer'
+        ? `Fire Control · ${WEAPON_TITLES[selectedUnit.unitClass]}`
         : 'Fire Control';
 
       dock.dataset.playbackActive = isPlayback ? 'true' : 'false';

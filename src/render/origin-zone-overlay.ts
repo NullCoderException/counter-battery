@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   BATTLEFIELD_CONFIG,
+  unitTag,
   type ImpactContactIntel,
   type IntelFreshness,
   type IntelId,
@@ -376,8 +377,7 @@ export function computeOriginZoneBadgePosition(
 }
 
 export function formatOriginZoneBadgeLabel(zone: OriginZoneIntel): string {
-  const cls = zone.unitClass === 'howitzer' ? 'HOW' : 'MLRS';
-  return `${cls} · L${zone.lockLevel}`;
+  return `${unitTag(zone.sourceUnitId, zone.unitClass)} · L${zone.lockLevel}`;
 }
 
 function createOriginZoneBadgeTexture(
