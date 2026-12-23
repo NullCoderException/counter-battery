@@ -16,10 +16,8 @@ import {
   type TurnHeldFireEvent,
 } from '../contracts/sim';
 import { isValidAim } from './ballistics';
-import {
-  createDefaultBatteryUnits,
-  evaluateMatchOutcome,
-} from './combat';
+import { createBatteryUnits, createFlatBatteryUnits, resolveRosters } from './battery';
+import { evaluateMatchOutcome } from './combat';
 import {
   ageObserverIntelOnOpposingTurnEnd,
   oppositeSide,
@@ -257,34 +255,10 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
   };
 }
 
-function makeUnit(
-  id: string,
-  side: FactionSide,
-  unitClass: 'howitzer' | 'mlrs',
-  x: number,
-  z: number,
-): InternalUnit {
-  const profile = UNIT_PROFILES[unitClass];
-  return {
-    id,
-    side,
-    unitClass,
-    x,
-    z,
-    hp: profile.maxHp,
-    remainingBudgetMeters: profile.movementBudgetMeters,
-    reloadCooldownTurns: 0,
-    isPinned: false,
-    fireActionSpent: false,
-    counterBatteryLockLevel: 1,
-    lastFiredPosition: null,
-    destroyedOnTurn: null,
-  };
-}
-
 export function createMatchEngine(config: MatchConfig): MatchEngine {
   const seed = normalizeSeed(config.seed);
   const startingSide: FactionSide = config.startingSide ?? 'north';
+  const rosters = resolveRosters(config.rosters);
   const prng = createPrng(seed);
 
   let archetype: TerrainArchetype;
@@ -295,41 +269,15 @@ export function createMatchEngine(config: MatchConfig): MatchEngine {
   if (config.flatTerrain) {
     archetype = 'flat';
     initialHeights = createFlatHeightmap();
-    units = createDefaultBatteryUnits();
+    units = createFlatBatteryUnits(rosters);
     deploymentZones = { north: null, south: null };
   } else {
-    const battlefield = generateFairBattlefield(seed, config.archetype);
+    const battlefield = generateFairBattlefield(seed, rosters, config.archetype);
     archetype = battlefield.archetype;
     initialHeights = battlefield.heights;
     units = [
-      makeUnit(
-        'north-howitzer',
-        'north',
-        'howitzer',
-        battlefield.northSpawns.howitzer.x,
-        battlefield.northSpawns.howitzer.z,
-      ),
-      makeUnit(
-        'north-mlrs',
-        'north',
-        'mlrs',
-        battlefield.northSpawns.mlrs.x,
-        battlefield.northSpawns.mlrs.z,
-      ),
-      makeUnit(
-        'south-howitzer',
-        'south',
-        'howitzer',
-        battlefield.southSpawns.howitzer.x,
-        battlefield.southSpawns.howitzer.z,
-      ),
-      makeUnit(
-        'south-mlrs',
-        'south',
-        'mlrs',
-        battlefield.southSpawns.mlrs.x,
-        battlefield.southSpawns.mlrs.z,
-      ),
+      ...createBatteryUnits('north', battlefield.northSpawns),
+      ...createBatteryUnits('south', battlefield.southSpawns),
     ];
     deploymentZones = {
       north: battlefield.northDeploymentZone,

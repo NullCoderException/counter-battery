@@ -13,6 +13,7 @@ import {
 } from '../contracts/client';
 import {
   DEFAULT_DIFFICULTY_PRESET,
+  unitDisplayName,
   type AiCommander,
   type AimPreviewResult,
   type DifficultyPreset,
@@ -310,10 +311,10 @@ export function createAppCoordinator(
     for (const [unitId, summary] of totals.entries()) {
       if (summary.damage <= 0) continue;
       const unit = view.friendlyUnits.find((u) => u.id === unitId);
-      const className = unit?.unitClass === 'mlrs' ? 'MLRS' : 'Howitzer';
+      const name = unit ? unitDisplayName(unit.id, unit.unitClass) : 'Unit';
       const maxHp = unit?.maxHp ?? 100;
       hud.pushToast({
-        message: `Friendly ${className} hit (-${summary.damage} HP · ${summary.remainingHp}/${maxHp} HP)`,
+        message: `Friendly ${name} hit (-${summary.damage} HP · ${summary.remainingHp}/${maxHp} HP)`,
         tone: 'danger',
         durationMs: 3000,
       });
@@ -386,17 +387,17 @@ export function createAppCoordinator(
         durationMs: 3000,
       });
     } else if (cue.type === 'origin_zone_plotted') {
-      const className = cue.intel.unitClass === 'howitzer' ? 'Howitzer' : 'MLRS';
+      const name = unitDisplayName(cue.intel.sourceUnitId, cue.intel.unitClass);
       hud.pushToast({
-        message: `Radar Contact — Enemy ${className} Origin Zone (L${cue.intel.lockLevel})`,
+        message: `Radar Contact — Enemy ${name} Origin Zone (L${cue.intel.lockLevel})`,
         tone: 'warning',
         durationMs: 3000,
       });
     } else if (cue.type === 'unit_destroyed') {
-      const className = cue.wreck.unitClass === 'howitzer' ? 'Howitzer' : 'MLRS';
+      const name = unitDisplayName(cue.wreck.id, cue.wreck.unitClass);
       const isEnemy = cue.wreck.side !== currentView.viewerSide;
       hud.pushToast({
-        message: isEnemy ? `Enemy ${className} Destroyed!` : `Friendly ${className} Destroyed!`,
+        message: isEnemy ? `Enemy ${name} Destroyed!` : `Friendly ${name} Destroyed!`,
         tone: isEnemy ? 'success' : 'danger',
         durationMs: 3000,
       });

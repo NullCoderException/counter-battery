@@ -12,7 +12,7 @@
  *
  * Only call-time-read constants are overridable. A few values are cached at module load
  * inside `src/sim/` (playable bounds, traversable slope, crater roughness, and the wreck
- * contact-clearing radius derived from the Howitzer splash radius), so those are not
+ * contact-clearing radius derived from the widest splash radius), so those are not
  * offered here.
  */
 
@@ -95,7 +95,7 @@ const PRE_TUNING_2026_12_UNIT_PROFILES = {
  * before/after numbers are reproducible with `npm run balance -- --ruleset <name>`. Every set
  * except `baseline` uses absolute values, so it means the same thing whatever the defaults are.
  *
- * Caveat: the wreck contact-clearing radius is cached from the Howitzer Splash radius at module
+ * Caveat: the wreck contact-clearing radius is cached from the widest Splash radius at module
  * load (see above), so `pre-tuning-2026-12` and the rulesets built on it run with the current
  * 18 m value there rather than the old 14 m.
  */

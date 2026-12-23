@@ -5,7 +5,13 @@ import type {
   RevealStep,
   RevealUnitMarker,
 } from '../contracts/client';
-import type { FactionSide, TerrainView, Vec2, Vec3 } from '../contracts/sim';
+import {
+  unitDisplayName,
+  type FactionSide,
+  type TerrainView,
+  type Vec2,
+  type Vec3,
+} from '../contracts/sim';
 import { createThickLine, type ThickLineHandle } from './thick-line';
 import { sampleRenderTerrainHeight } from './unit-mesh';
 
@@ -61,13 +67,13 @@ const sideColor = (side: FactionSide, viewerSide: FactionSide): string =>
   side === viewerSide ? REVEAL_COLORS.player : REVEAL_COLORS.enemy;
 
 export function formatRevealUnitLabel(unit: RevealUnitMarker): string {
-  const name = unit.unitClass === 'howitzer' ? 'HOWITZER' : 'MLRS';
+  const name = unitDisplayName(unit.unitId, unit.unitClass).toUpperCase();
   return unit.destroyed ? `ENEMY ${name} · WRECK` : `ENEMY ${name} · ${unit.hp}/${unit.maxHp} HP`;
 }
 
 /** One decimal, the same figure the HUD Reveal panel shows. */
 export function formatClosestMissLabel(miss: RevealClosestMiss): string {
-  const name = miss.targetUnitClass === 'howitzer' ? 'HOWITZER' : 'MLRS';
+  const name = unitDisplayName(miss.targetUnitId, miss.targetUnitClass).toUpperCase();
   return `CLOSEST MISS · ${name} · ${miss.distanceMeters.toFixed(1)} m`;
 }
 

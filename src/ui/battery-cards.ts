@@ -1,5 +1,5 @@
 import type { HudHandlers, HudState } from '../contracts/client';
-import type { FriendlyUnitView } from '../contracts/sim';
+import { unitDisplayName, type FriendlyUnitView } from '../contracts/sim';
 import { createPinnedCardPill } from './scoot-controls';
 
 export interface BatteryCardsView {
@@ -67,7 +67,7 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
 
     const title = document.createElement('span');
     title.className = 'cb-unit-card__title';
-    title.textContent = unit.unitClass === 'howitzer' ? 'Howitzer' : 'MLRS';
+    title.textContent = unitDisplayName(unit.id, unit.unitClass);
 
     const badge = document.createElement('span');
     badge.className = 'cb-unit-card__badge';

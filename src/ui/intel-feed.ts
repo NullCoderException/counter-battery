@@ -1,10 +1,11 @@
 import type { HudHandlers, HudState } from '../contracts/client';
-import type {
-  ImpactContactIntel,
-  IntelFreshness,
-  IntelId,
-  OpposingUnitSummary,
-  QualitativeHitBand,
+import {
+  unitDisplayName,
+  unitTag,
+  type ImpactContactIntel,
+  type IntelFreshness,
+  type IntelId,
+  type QualitativeHitBand,
 } from '../contracts/sim';
 
 export interface IntelFeedView {
@@ -95,10 +96,6 @@ function freshnessLabel(freshness: IntelFreshness): string {
   }
 }
 
-function unitClassLabel(unitClass: OpposingUnitSummary['unitClass']): string {
-  return unitClass === 'howitzer' ? 'Howitzer' : 'MLRS';
-}
-
 /**
  * Top-right Enemy Battery & Intel strip (ADR-0001):
  * - Displays each opposing Unit strictly as `Hidden` or `Destroyed` (never HP, cooldowns, or coords).
@@ -139,7 +136,7 @@ export function createIntelFeed(handlers: HudHandlers): IntelFeedView {
 
         const nameEl = document.createElement('span');
         nameEl.className = 'cb-enemy-slot__name';
-        nameEl.textContent = unitClassLabel(opp.unitClass);
+        nameEl.textContent = unitDisplayName(opp.id, opp.unitClass);
 
         const stateEl = document.createElement('span');
         stateEl.className = 'cb-enemy-slot__state';
@@ -202,7 +199,7 @@ export function createIntelFeed(handlers: HudHandlers): IntelFeedView {
         ozBtn.dataset.lockLevel = String(oz.lockLevel);
         ozBtn.dataset.intelAge = String(oz.ageTurns);
         ozBtn.dataset.intelFreshness = oz.freshness;
-        const clsTag = oz.unitClass === 'howitzer' ? 'HOW' : 'MLRS';
+        const clsTag = unitTag(oz.sourceUnitId, oz.unitClass);
         const ageSuffix = oz.ageTurns > 0 ? ` (${oz.ageTurns}t)` : '';
         ozBtn.textContent = `${clsTag} · L${oz.lockLevel} · ${freshnessLabel(oz.freshness)}${ageSuffix}`;
         ozBtn.addEventListener('click', () => handlers.onFocusIntel(oz.id));

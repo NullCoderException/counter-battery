@@ -255,6 +255,20 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
         initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };
+    case 'three-unit-battery':
+      return {
+        name,
+        matchConfig: {
+          seed: seedOverride,
+          rosters: {
+            north: ['howitzer', 'mlrs', 'mlrs'],
+            south: ['howitzer', 'howitzer', 'mlrs'],
+          },
+        },
+        difficulty: DEFAULT_DIFFICULTY_PRESET,
+        initialAim: DEFAULT_WALKING_SKELETON_AIM,
+        autoFireOnMount: false,
+      };
     case 'walking-skeleton-crater':
       return {
         name,

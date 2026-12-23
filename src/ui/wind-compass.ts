@@ -1,5 +1,5 @@
 import type { HudState } from '../contracts/client';
-import { UNIT_PROFILES, type WindVector } from '../contracts/sim';
+import { DEFAULT_BATTERY_ROSTER, UNIT_PROFILES, type WindVector } from '../contracts/sim';
 
 export interface WindCompassView {
   readonly element: HTMLElement;
@@ -114,17 +114,14 @@ export function createWindCompass(): WindCompassView {
         hudState.friendlyUnits.find((u) => u.id === hudState.selectedUnitId) ??
         hudState.friendlyUnits[0] ??
         null;
-      const unitClass = selectedUnit?.unitClass ?? 'howitzer';
-      const sensitivity = UNIT_PROFILES[unitClass].windSensitivity;
+      const profile = UNIT_PROFILES[selectedUnit?.unitClass ?? DEFAULT_BATTERY_ROSTER[0]!];
+      const sensitivity = profile.windSensitivity;
       const isHighlighted = sensitivity > 1.05;
 
       root.dataset.windSensitivity = `${sensitivity.toFixed(1)}x`;
       sensitivityBadge.textContent = `${sensitivity.toFixed(1)}×`;
       sensitivityBadge.dataset.highlighted = isHighlighted ? 'true' : 'false';
-      sensitivityBadge.title =
-        unitClass === 'mlrs'
-          ? 'MLRS high wind sensitivity (1.5× drift)'
-          : 'Howitzer standard wind sensitivity (1.0× drift)';
+      sensitivityBadge.title = `${profile.displayName} ${isHighlighted ? 'high' : 'standard'} wind sensitivity (${sensitivity.toFixed(1)}× drift)`;
     },
 
     dispose(): void {},

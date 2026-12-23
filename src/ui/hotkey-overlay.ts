@@ -13,6 +13,8 @@ interface HotkeyGroup {
   readonly items: ReadonlyArray<{ readonly keys: string; readonly description: string }>;
 }
 
+const CLASS_PROFILES = Object.values(UNIT_PROFILES);
+
 const HOTKEY_GROUPS: readonly HotkeyGroup[] = [
   {
     title: 'Camera & Navigation',
@@ -27,7 +29,7 @@ const HOTKEY_GROUPS: readonly HotkeyGroup[] = [
   {
     title: 'Battery & Shoot-and-Scoot',
     items: [
-      { keys: 'Tab / Click Card or Hull', description: 'Select friendly Howitzer or MLRS' },
+      { keys: 'Tab / Click Card or Hull', description: `Select friendly ${CLASS_PROFILES.map((p) => p.displayName).join(' or ')}` },
       { keys: 'M', description: 'Toggle Aim / Scoot mode' },
       { keys: 'P', description: 'Toggle Pin mode (place or remove chalk map pins)' },
       { keys: 'LMB inside Cyan Footprint', description: 'Scoot activated Unit (Crater 1.75× · >32° blocked)' },
@@ -154,7 +156,7 @@ export function createHotkeyOverlay(handlers: HudHandlers): HotkeyOverlayView {
 
   const calloutTitle = document.createElement('div');
   calloutTitle.className = 'cb-hotkey-callout__title';
-  calloutTitle.textContent = `Counter-Battery Cyan Ring (${UNIT_PROFILES.howitzer.scootClearanceDistanceMeters} m Howitzer / ${UNIT_PROFILES.mlrs.scootClearanceDistanceMeters} m MLRS)`;
+  calloutTitle.textContent = `Counter-Battery Cyan Ring (${CLASS_PROFILES.map((p) => `${p.scootClearanceDistanceMeters} m ${p.displayName}`).join(' / ')})`;
 
   const calloutBody = document.createElement('p');
   calloutBody.className = 'cb-hotkey-callout__body';

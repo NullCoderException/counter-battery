@@ -4,12 +4,14 @@ import {
   COUNTER_BATTERY_CONFIG,
   SPAWN_FAIRNESS_CONFIG,
   UNIT_PROFILES,
+  type BatteryRoster,
   type BattlefieldArchetype,
   type DeploymentZoneIntel,
   type UnitClass,
   type Vec2,
   type Vec3,
 } from '../contracts/sim';
+import { isArmed, placeInFormation, type SideRosters, type UnitPlacement } from './battery';
 import {
   computeInitialVelocity,
   computeMuzzleSpeed,
@@ -26,16 +28,11 @@ import {
   pickBattlefieldArchetype,
 } from './terrain-gen';
 
-export interface BatterySpawns {
-  readonly howitzer: Vec2;
-  readonly mlrs: Vec2;
-}
-
 export interface GeneratedBattlefield {
   readonly archetype: BattlefieldArchetype;
   readonly heights: Float32Array;
-  readonly northSpawns: BatterySpawns;
-  readonly southSpawns: BatterySpawns;
+  readonly northSpawns: readonly UnitPlacement[];
+  readonly southSpawns: readonly UnitPlacement[];
   readonly northDeploymentZone: DeploymentZoneIntel;
   readonly southDeploymentZone: DeploymentZoneIntel;
   readonly usedGoldenFallback: boolean;
@@ -59,12 +56,21 @@ const MAX_PAD_TAN_SQ = Math.pow(
   2,
 );
 
-/** Unit-tested golden fallback seeds per archetype (guaranteed valid on reroll 0). */
+/** Unit-tested golden fallback seeds per archetype (valid on reroll 0 for the default roster). */
 const GOLDEN_FALLBACK_SEEDS: Readonly<Record<BattlefieldArchetype, number>> = {
   central_ridge_passes: 330001,
   twin_ridges_valley: 330002,
   rolling_highlands: 330003,
 };
+
+/** The first golden seed always suits the default roster; a four-Unit roster can need a later one. */
+const GOLDEN_FALLBACK_TRIES = 8;
+
+/** North start points of the flat synthetic fallback for one or two Units. */
+const FALLBACK_PAIR: readonly Vec2[] = [
+  { x: -28, z: -84 },
+  { x: 26, z: -72 },
+];
 
 const CLEARANCE_CANDIDATE_ELEVATIONS = [45, 55, 65, 72, 75, 35, 25, 18] as const;
 
@@ -75,6 +81,35 @@ interface CandidatePoint {
   readonly y: number;
   readonly z: number;
 }
+
+/** A roster Unit on the pad it was given. */
+interface PlacedUnit {
+  readonly unitClass: UnitClass;
+  readonly point: CandidatePoint;
+}
+
+/** Placement rules that differ by Unit class. The weapon rules apply to armed classes only. */
+interface ClassSpawnRule {
+  /** Longest distance to the nearest opposing Unit; such a class takes the forward pads first. */
+  readonly maxTargetRangeMeters: number | null;
+  /** Which opposing Units it must have a clear zero-wind shot to. */
+  readonly clearShotTo: 'every_opposing' | 'any_opposing';
+  /** Share of the opposing Deployment Zone it must be able to hit. */
+  readonly minDeploymentZoneReach: number;
+}
+
+const CLASS_SPAWN_RULES: Readonly<Record<UnitClass, ClassSpawnRule>> = {
+  howitzer: {
+    maxTargetRangeMeters: null,
+    clearShotTo: 'every_opposing',
+    minDeploymentZoneReach: 0,
+  },
+  mlrs: {
+    maxTargetRangeMeters: SPAWN_FAIRNESS_CONFIG.mlrsMaxTargetRangeMeters,
+    clearShotTo: 'any_opposing',
+    minDeploymentZoneReach: SPAWN_FAIRNESS_CONFIG.mlrsDeploymentZoneMinReachableFraction,
+  },
+};
 
 interface ScootRoomResult {
   readonly areaSqMeters: number;
@@ -151,42 +186,70 @@ function pickRandomValidPad(
   return null;
 }
 
-function pickRandomPair(
+/**
+ * Picks `count` valid pads for one Battery: every pad 45 to 65 m from the first one and at least
+ * 45 m from all the others.
+ *
+ * The order of PRNG draws here decides every spawn of a seed, so changing it changes every
+ * existing match.
+ */
+function pickRandomFormation(
+  count: number,
   prng: Prng,
   heights: Float32Array,
   slopes: Float32Array,
   zMin: number,
   zMax: number,
   padCache: Map<number, boolean>,
-): [CandidatePoint, CandidatePoint] | null {
+): readonly CandidatePoint[] | null {
+  for (let tries = 0; tries < 16; tries += 1) {
+    const lead = pickRandomValidPad(prng, heights, slopes, zMin, zMax, padCache);
+    if (!lead) return null;
+
+    const formation = [lead];
+    while (formation.length < count) {
+      const next = pickRandomPartner(formation, prng, heights, slopes, zMin, zMax, padCache);
+      if (!next) break;
+      formation.push(next);
+    }
+    if (formation.length === count) return formation;
+  }
+  return null;
+}
+
+function pickRandomPartner(
+  formation: readonly CandidatePoint[],
+  prng: Prng,
+  heights: Float32Array,
+  slopes: Float32Array,
+  zMin: number,
+  zMax: number,
+  padCache: Map<number, boolean>,
+): CandidatePoint | null {
   const minS = SPAWN_FAIRNESS_CONFIG.friendlyUnitMinSpacingMeters;
   const maxS = SPAWN_FAIRNESS_CONFIG.friendlyUnitMaxSpacingMeters;
+  const lead = formation[0]!;
 
-  for (let tries = 0; tries < 16; tries += 1) {
-    const a = pickRandomValidPad(prng, heights, slopes, zMin, zMax, padCache);
-    if (!a) return null;
+  // Sample directly inside the [45, 65] m annulus around the lead Unit
+  for (let tries = 0; tries < 24; tries += 1) {
+    const dist = minS + prng.next() * (maxS - minS);
+    const angle = prng.next() * Math.PI * 2;
+    const x = Math.round((lead.x + Math.cos(angle) * dist) / 2) * 2;
+    const z = Math.round((lead.z + Math.sin(angle) * dist) / 2) * 2;
+    if (x < SPAWN_MIN || x > SPAWN_MAX || z < zMin || z > zMax) continue;
+    if (Math.hypot(x - lead.x, z - lead.z) > maxS) continue;
+    if (formation.some((p) => Math.hypot(x - p.x, z - p.z) < minS)) continue;
 
-    // Sample partner directly inside the [45, 65] m annulus around `a`
-    for (let pTry = 0; pTry < 24; pTry += 1) {
-      const dist = minS + prng.next() * (maxS - minS);
-      const angle = prng.next() * Math.PI * 2;
-      const bx = Math.round((a.x + Math.cos(angle) * dist) / 2) * 2;
-      const bz = Math.round((a.z + Math.sin(angle) * dist) / 2) * 2;
-      if (bx < SPAWN_MIN || bx > SPAWN_MAX || bz < zMin || bz > zMax) continue;
-      const actualDist = Math.hypot(bx - a.x, bz - a.z);
-      if (actualDist < minS || actualDist > maxS) continue;
-
-      const bIx = Math.floor((bx + HALF_WORLD) / CELL_SIZE);
-      const bIz = Math.floor((bz + HALF_WORLD) / CELL_SIZE);
-      const bKey = bIz * GRID_CELLS + bIx;
-      let ok = padCache.get(bKey);
-      if (ok === undefined) {
-        ok = isSpawnPadValid(slopes, bx, bz);
-        padCache.set(bKey, ok);
-      }
-      if (ok) {
-        return [a, { ix: bIx, iz: bIz, x: bx, y: sampleHeight(heights, bx, bz), z: bz }];
-      }
+    const ix = Math.floor((x + HALF_WORLD) / CELL_SIZE);
+    const iz = Math.floor((z + HALF_WORLD) / CELL_SIZE);
+    const key = iz * GRID_CELLS + ix;
+    let ok = padCache.get(key);
+    if (ok === undefined) {
+      ok = isSpawnPadValid(slopes, x, z);
+      padCache.set(key, ok);
+    }
+    if (ok) {
+      return { ix, iz, x, y: sampleHeight(heights, x, z), z };
     }
   }
   return null;
@@ -447,37 +510,44 @@ function hasForwardLipClearance(
   return true;
 }
 
-function sampleDeploymentZoneCenter(
-  prng: Prng,
-  unitA: Vec2,
-  unitB: Vec2,
-): Vec2 {
+/**
+ * Picks a Deployment Zone centre with every Unit at least 3 m inside the zone, or `null` when the
+ * Units are spread too far apart for one zone (never the case for one or two Units).
+ */
+function sampleDeploymentZoneCenter(prng: Prng, units: readonly Vec2[]): Vec2 | null {
   const maxDist =
     COUNTER_BATTERY_CONFIG.deploymentZoneRadiusMeters -
     COUNTER_BATTERY_CONFIG.deploymentZoneInteriorMarginMeters; // 57 m
   const maxDistSq = maxDist * maxDist;
+  const containsAll = (cx: number, cz: number): boolean =>
+    units.every((u) => (cx - u.x) * (cx - u.x) + (cz - u.z) * (cz - u.z) <= maxDistSq);
 
-  // Tight bounding box of intersection of two 57m disks clamped to playable bounds [-120, 120]
-  const minX = Math.max(PLAYABLE_MIN, Math.max(unitA.x, unitB.x) - maxDist);
-  const maxX = Math.min(PLAYABLE_MAX, Math.min(unitA.x, unitB.x) + maxDist);
-  const minZ = Math.max(PLAYABLE_MIN, Math.max(unitA.z, unitB.z) - maxDist);
-  const maxZ = Math.min(PLAYABLE_MAX, Math.min(unitA.z, unitB.z) + maxDist);
+  // Tight bounding box of the intersection of the 57 m disks, clamped to playable bounds [-120, 120]
+  const xs = units.map((u) => u.x);
+  const zs = units.map((u) => u.z);
+  const minX = Math.max(PLAYABLE_MIN, Math.max(...xs) - maxDist);
+  const maxX = Math.min(PLAYABLE_MAX, Math.min(...xs) + maxDist);
+  const minZ = Math.max(PLAYABLE_MIN, Math.max(...zs) - maxDist);
+  const maxZ = Math.min(PLAYABLE_MAX, Math.min(...zs) + maxDist);
+  if (minX > maxX || minZ > maxZ) return null;
 
   for (let attempt = 0; attempt < 64; attempt += 1) {
     const cx = minX + prng.next() * (maxX - minX);
     const cz = minZ + prng.next() * (maxZ - minZ);
-    const dASq = (cx - unitA.x) * (cx - unitA.x) + (cz - unitA.z) * (cz - unitA.z);
-    if (dASq > maxDistSq) continue;
-    const dBSq = (cx - unitB.x) * (cx - unitB.x) + (cz - unitB.z) * (cz - unitB.z);
-    if (dBSq > maxDistSq) continue;
-    return { x: cx, z: cz };
+    if (containsAll(cx, cz)) return { x: cx, z: cz };
   }
 
-  // Deterministic guaranteed midpoint fallback (always <= 32.5 m <= 57 m from both units)
-  return {
-    x: Math.max(PLAYABLE_MIN, Math.min(PLAYABLE_MAX, 0.5 * (unitA.x + unitB.x))),
-    z: Math.max(PLAYABLE_MIN, Math.min(PLAYABLE_MAX, 0.5 * (unitA.z + unitB.z))),
-  };
+  // Deterministic fallback; for two Units it is their midpoint, at most 32.5 m from both
+  const center = centroid(units);
+  return containsAll(center.x, center.z) ? center : null;
+}
+
+function mean(values: readonly number[]): number {
+  return values.reduce((sum, v) => sum + v, 0) / values.length;
+}
+
+function centroid(points: readonly Vec2[]): Vec2 {
+  return { x: mean(points.map((p) => p.x)), z: mean(points.map((p) => p.z)) };
 }
 
 function sampleDeploymentZonePoints(center: Vec2, radius: number, heights: Float32Array): Vec3[] {
@@ -499,43 +569,75 @@ function sampleDeploymentZonePoints(center: Vec2, radius: number, heights: Float
   return pts;
 }
 
-function assignBatteryRoles(
-  pair: readonly [CandidatePoint, CandidatePoint],
-  opposingPair: readonly [CandidatePoint, CandidatePoint],
+/**
+ * Gives each roster Unit a pad. Classes with a target-range limit choose first and take the most
+ * forward pad within reach of an opposing pad; the rest fill the remaining pads. The result is in
+ * roster order, or `null` when a range-limited Unit has no pad in reach.
+ */
+function assignPads(
+  roster: BatteryRoster,
+  pads: readonly CandidatePoint[],
+  opposingPads: readonly CandidatePoint[],
   forwardSign: 1 | -1,
-): { howitzer: CandidatePoint; mlrs: CandidatePoint } | null {
-  const maxMlrsRange = SPAWN_FAIRNESS_CONFIG.mlrsMaxTargetRangeMeters;
-  const minDistToOpp = (p: CandidatePoint): number =>
-    Math.min(
-      Math.hypot(p.x - opposingPair[0].x, p.z - opposingPair[0].z),
-      Math.hypot(p.x - opposingPair[1].x, p.z - opposingPair[1].z),
+): readonly PlacedUnit[] | null {
+  const free = [...pads].sort((a, b) => (b.z - a.z) * forwardSign);
+  const assigned = new Map<number, CandidatePoint>();
+
+  for (const [i, unitClass] of roster.entries()) {
+    const maxRange = CLASS_SPAWN_RULES[unitClass].maxTargetRangeMeters;
+    if (maxRange === null) continue;
+    const pick = free.findIndex(
+      (p) => Math.min(...opposingPads.map((o) => Math.hypot(p.x - o.x, p.z - o.z))) <= maxRange,
     );
+    if (pick < 0) return null;
+    assigned.set(i, free.splice(pick, 1)[0]!);
+  }
+  return roster.map((unitClass, i) => ({
+    unitClass,
+    point: assigned.get(i) ?? free.shift()!,
+  }));
+}
 
-  // Assign MLRS to the forward-capable slot (larger forwardSign * z) when depths differ
-  const [p0, p1] = pair;
-  const p0Forward = p0.z * forwardSign >= p1.z * forwardSign;
-  const preferredOrder: readonly [CandidatePoint, CandidatePoint][] = p0Forward
-    ? [
-        [p1, p0],
-        [p0, p1],
-      ]
-    : [
-        [p0, p1],
-        [p1, p0],
-      ];
+function hasRequiredClearShots(
+  heights: Float32Array,
+  unit: PlacedUnit,
+  opposing: readonly PlacedUnit[],
+): boolean {
+  const canHit = (target: PlacedUnit): boolean =>
+    hasUnobstructedZeroWindShot(heights, unit.point, unit.unitClass, target.point);
+  return CLASS_SPAWN_RULES[unit.unitClass].clearShotTo === 'every_opposing'
+    ? opposing.every(canHit)
+    : opposing.some(canHit);
+}
 
-  for (const [how, mlrs] of preferredOrder) {
-    if (minDistToOpp(mlrs) <= maxMlrsRange) {
-      return { howitzer: how, mlrs };
+function canReachDeploymentZone(
+  heights: Float32Array,
+  unit: PlacedUnit,
+  zonePoints: readonly Vec3[],
+): boolean {
+  const needed = Math.ceil(
+    zonePoints.length * CLASS_SPAWN_RULES[unit.unitClass].minDeploymentZoneReach,
+  );
+  let hits = 0;
+  for (let i = 0; i < zonePoints.length; i += 1) {
+    if (hits >= needed) break;
+    if (hits + (zonePoints.length - i) < needed) break;
+    if (hasUnobstructedZeroWindShot(heights, unit.point, unit.unitClass, zonePoints[i]!)) {
+      hits += 1;
     }
   }
-  return null;
+  return hits >= needed;
+}
+
+function toPlacements(units: readonly PlacedUnit[]): UnitPlacement[] {
+  return units.map((u) => ({ unitClass: u.unitClass, position: { x: u.point.x, z: u.point.z } }));
 }
 
 function tryPlaceOnHeightmap(
   heights: Float32Array,
   slopes: Float32Array,
   prng: Prng,
+  rosters: SideRosters,
 ): Omit<GeneratedBattlefield, 'archetype' | 'heights' | 'usedGoldenFallback'> | null {
   if (computeSteepPlayableFraction(slopes) > SPAWN_FAIRNESS_CONFIG.maxSteepPlayableCellFraction) {
     return null;
@@ -560,131 +662,80 @@ function tryPlaceOnHeightmap(
   const dzRadius = COUNTER_BATTERY_CONFIG.deploymentZoneRadiusMeters;
 
   for (let attempt = 0; attempt < SPAWN_FAIRNESS_CONFIG.maxSpawnAttemptsPerHeightmap; attempt += 1) {
-    const northPair = pickRandomPair(prng, heights, slopes, SPAWN_MIN, -42, padCache);
-    if (!northPair) continue;
-    const southPair = pickRandomPair(prng, heights, slopes, 42, SPAWN_MAX, padCache);
-    if (!southPair) continue;
+    const northPads = pickRandomFormation(
+      rosters.north.length, prng, heights, slopes, SPAWN_MIN, -42, padCache,
+    );
+    if (!northPads) continue;
+    const southPads = pickRandomFormation(
+      rosters.south.length, prng, heights, slopes, 42, SPAWN_MAX, padCache,
+    );
+    if (!southPads) continue;
 
     // Elevation parity <= 8 m
-    const northMeanY = 0.5 * (northPair[0].y + northPair[1].y);
-    const southMeanY = 0.5 * (southPair[0].y + southPair[1].y);
+    const northMeanY = mean(northPads.map((p) => p.y));
+    const southMeanY = mean(southPads.map((p) => p.y));
     if (Math.abs(northMeanY - southMeanY) > maxElevDiff) continue;
 
-    // Opposing separation >= 140 m across all 4 pairs
-    let sepOk = true;
-    for (let i = 0; i < 2 && sepOk; i += 1) {
-      for (let j = 0; j < 2; j += 1) {
-        const d = Math.hypot(
-          northPair[i]!.x - southPair[j]!.x,
-          northPair[i]!.z - southPair[j]!.z,
-        );
-        if (d < minOppSep) {
-          sepOk = false;
-          break;
-        }
-      }
-    }
-    if (!sepOk) continue;
+    // Opposing separation >= 140 m across every opposing pair
+    const tooClose = northPads.some((n) =>
+      southPads.some((s) => Math.hypot(n.x - s.x, n.z - s.z) < minOppSep),
+    );
+    if (tooClose) continue;
 
-    // Assign MLRS to forward-capable slot with <= 200 m reach
-    const nRoles = assignBatteryRoles(northPair, southPair, 1);
-    if (!nRoles) continue;
-    const sRoles = assignBatteryRoles(southPair, northPair, -1);
-    if (!sRoles) continue;
+    const north = assignPads(rosters.north, northPads, southPads, 1);
+    if (!north) continue;
+    const south = assignPads(rosters.south, southPads, northPads, -1);
+    if (!south) continue;
 
     // BFS Scoot room + >= 2 lock-reset escape points separated by >= 60°
-    const scootChecks: readonly [CandidatePoint, UnitClass][] = [
-      [nRoles.howitzer, 'howitzer'],
-      [nRoles.mlrs, 'mlrs'],
-      [sRoles.howitzer, 'howitzer'],
-      [sRoles.mlrs, 'mlrs'],
-    ];
-    let scootOk = true;
-    for (const [pt, cls] of scootChecks) {
-      const res = getScoot(pt, cls);
-      if (
-        res.areaSqMeters < SPAWN_FAIRNESS_CONFIG.minScootAreaSqMeters[cls] ||
-        !res.hasSeparatedEscapePair
-      ) {
-        scootOk = false;
-        break;
-      }
-    }
-    if (!scootOk) continue;
+    const hasScootRoom = ({ point, unitClass }: PlacedUnit): boolean => {
+      const res = getScoot(point, unitClass);
+      return (
+        res.areaSqMeters >= SPAWN_FAIRNESS_CONFIG.minScootAreaSqMeters[unitClass] &&
+        res.hasSeparatedEscapePair
+      );
+    };
+    if (!north.every(hasScootRoom) || !south.every(hasScootRoom)) continue;
 
     // Sample Turn 1 60 m Deployment Zones (North sees South zone; South sees North zone)
-    const northDzCenter = sampleDeploymentZoneCenter(prng, sRoles.howitzer, sRoles.mlrs);
-    const southDzCenter = sampleDeploymentZoneCenter(prng, nRoles.howitzer, nRoles.mlrs);
+    const northDzCenter = sampleDeploymentZoneCenter(prng, southPads);
+    if (!northDzCenter) continue;
+    const southDzCenter = sampleDeploymentZoneCenter(prng, northPads);
+    if (!southDzCenter) continue;
+
+    // Weapon-only checks from here on
+    const northArmed = north.filter((u) => isArmed(u.unitClass));
+    const southArmed = south.filter((u) => isArmed(u.unitClass));
 
     // 45° forward lip clearance >= 25 m horizontally
     if (
-      !hasForwardLipClearance(heights, nRoles.howitzer, 'howitzer', 180, northDzCenter) ||
-      !hasForwardLipClearance(heights, nRoles.mlrs, 'mlrs', 180, northDzCenter) ||
-      !hasForwardLipClearance(heights, sRoles.howitzer, 'howitzer', 0, southDzCenter) ||
-      !hasForwardLipClearance(heights, sRoles.mlrs, 'mlrs', 0, southDzCenter)
+      !northArmed.every((u) =>
+        hasForwardLipClearance(heights, u.point, u.unitClass, 180, northDzCenter),
+      ) ||
+      !southArmed.every((u) =>
+        hasForwardLipClearance(heights, u.point, u.unitClass, 0, southDzCenter),
+      )
     ) {
       continue;
     }
 
-    // Zero-wind analytical ballistic clearance: Howitzer -> both opposing Units
+    // Zero-wind analytical ballistic clearance to opposing Units
     if (
-      !hasUnobstructedZeroWindShot(heights, nRoles.howitzer, 'howitzer', sRoles.howitzer) ||
-      !hasUnobstructedZeroWindShot(heights, nRoles.howitzer, 'howitzer', sRoles.mlrs) ||
-      !hasUnobstructedZeroWindShot(heights, sRoles.howitzer, 'howitzer', nRoles.howitzer) ||
-      !hasUnobstructedZeroWindShot(heights, sRoles.howitzer, 'howitzer', nRoles.mlrs)
+      !northArmed.every((u) => hasRequiredClearShots(heights, u, south)) ||
+      !southArmed.every((u) => hasRequiredClearShots(heights, u, north))
     ) {
       continue;
     }
 
-    // MLRS -> at least 1 opposing Unit
-    const nMlrsHitsOpp =
-      hasUnobstructedZeroWindShot(heights, nRoles.mlrs, 'mlrs', sRoles.howitzer) ||
-      hasUnobstructedZeroWindShot(heights, nRoles.mlrs, 'mlrs', sRoles.mlrs);
-    if (!nMlrsHitsOpp) continue;
-
-    const sMlrsHitsOpp =
-      hasUnobstructedZeroWindShot(heights, sRoles.mlrs, 'mlrs', nRoles.howitzer) ||
-      hasUnobstructedZeroWindShot(heights, sRoles.mlrs, 'mlrs', nRoles.mlrs);
-    if (!sMlrsHitsOpp) continue;
-
-    // MLRS -> >= 50% of sample points inside opposing Deployment Zone
-    const nDzPts = sampleDeploymentZonePoints(northDzCenter, dzRadius, heights);
-    const nNeeded = Math.ceil(
-      nDzPts.length * SPAWN_FAIRNESS_CONFIG.mlrsDeploymentZoneMinReachableFraction,
-    );
-    let nHits = 0;
-    for (let i = 0; i < nDzPts.length; i += 1) {
-      if (hasUnobstructedZeroWindShot(heights, nRoles.mlrs, 'mlrs', nDzPts[i]!)) {
-        nHits += 1;
-      }
-      if (nHits >= nNeeded) break;
-      if (nHits + (nDzPts.length - 1 - i) < nNeeded) break;
-    }
-    if (nHits < nNeeded) continue;
-
-    const sDzPts = sampleDeploymentZonePoints(southDzCenter, dzRadius, heights);
-    const sNeeded = Math.ceil(
-      sDzPts.length * SPAWN_FAIRNESS_CONFIG.mlrsDeploymentZoneMinReachableFraction,
-    );
-    let sHits = 0;
-    for (let i = 0; i < sDzPts.length; i += 1) {
-      if (hasUnobstructedZeroWindShot(heights, sRoles.mlrs, 'mlrs', sDzPts[i]!)) {
-        sHits += 1;
-      }
-      if (sHits >= sNeeded) break;
-      if (sHits + (sDzPts.length - 1 - i) < sNeeded) break;
-    }
-    if (sHits < sNeeded) continue;
+    // Reach into the opposing Deployment Zone
+    const northDzPoints = sampleDeploymentZonePoints(northDzCenter, dzRadius, heights);
+    if (!northArmed.every((u) => canReachDeploymentZone(heights, u, northDzPoints))) continue;
+    const southDzPoints = sampleDeploymentZonePoints(southDzCenter, dzRadius, heights);
+    if (!southArmed.every((u) => canReachDeploymentZone(heights, u, southDzPoints))) continue;
 
     return {
-      northSpawns: {
-        howitzer: { x: nRoles.howitzer.x, z: nRoles.howitzer.z },
-        mlrs: { x: nRoles.mlrs.x, z: nRoles.mlrs.z },
-      },
-      southSpawns: {
-        howitzer: { x: sRoles.howitzer.x, z: sRoles.howitzer.z },
-        mlrs: { x: sRoles.mlrs.x, z: sRoles.mlrs.z },
-      },
+      northSpawns: toPlacements(north),
+      southSpawns: toPlacements(south),
       northDeploymentZone: {
         id: 'deploy-zone-south',
         center: northDzCenter,
@@ -706,12 +757,13 @@ function tryPlaceOnHeightmap(
 function generateWithRetries(
   seed: number,
   archetype: BattlefieldArchetype,
+  rosters: SideRosters,
 ): GeneratedBattlefield | null {
   for (let reroll = 0; reroll < SPAWN_FAIRNESS_CONFIG.maxHeightmapRerolls; reroll += 1) {
     const heights = generateHeightmap(seed, archetype, reroll);
     const slopeTanSq = computeCellSlopeTanSq(heights);
     const spawnPrng = createPrng(deriveSubSeed(seed, reroll * 97 + 13));
-    const placed = tryPlaceOnHeightmap(heights, slopeTanSq, spawnPrng);
+    const placed = tryPlaceOnHeightmap(heights, slopeTanSq, spawnPrng, rosters);
     if (placed) {
       return {
         archetype,
@@ -730,45 +782,45 @@ function generateWithRetries(
  */
 export function generateFairBattlefield(
   seed: number,
+  rosters: SideRosters,
   preferredArchetype?: BattlefieldArchetype,
 ): GeneratedBattlefield {
   const archetypePrng = createPrng(deriveSubSeed(seed, 0));
   const archetype = preferredArchetype ?? pickBattlefieldArchetype(archetypePrng);
 
-  const primary = generateWithRetries(seed, archetype);
+  const primary = generateWithRetries(seed, archetype, rosters);
   if (primary) {
     return primary;
   }
 
   // Deterministic unit-tested golden fallback (never throws)
   const goldenSeed = GOLDEN_FALLBACK_SEEDS[archetype];
-  const fallback = generateWithRetries(goldenSeed, archetype);
-  if (fallback) {
-    return {
-      ...fallback,
-      usedGoldenFallback: true,
-    };
+  for (let i = 0; i < GOLDEN_FALLBACK_TRIES; i += 1) {
+    const fallback = generateWithRetries(goldenSeed + i, archetype, rosters);
+    if (fallback) {
+      return {
+        ...fallback,
+        usedGoldenFallback: true,
+      };
+    }
   }
 
-  // Ultra-defensive synthetic fallback (unreachable given tested golden seeds)
-  const flatHeights = new Float32Array((GRID_CELLS + 1) * (GRID_CELLS + 1));
+  // Flat synthetic fallback: unreachable for the default roster, last resort for any other
+  const northSpawns = placeInFormation('north', rosters.north, FALLBACK_PAIR);
+  const southSpawns = placeInFormation('south', rosters.south, FALLBACK_PAIR);
+  const zoneAround = (id: string, spawns: readonly UnitPlacement[]): DeploymentZoneIntel => ({
+    id,
+    center: centroid(spawns.map((s) => s.position)),
+    radiusMeters: COUNTER_BATTERY_CONFIG.deploymentZoneRadiusMeters,
+    createdOnTurn: 1,
+  });
   return {
     archetype,
-    heights: flatHeights,
-    northSpawns: { howitzer: { x: -28, z: -84 }, mlrs: { x: 26, z: -72 } },
-    southSpawns: { howitzer: { x: 28, z: 84 }, mlrs: { x: -26, z: 72 } },
-    northDeploymentZone: {
-      id: 'deploy-zone-south',
-      center: { x: 0, z: 78 },
-      radiusMeters: COUNTER_BATTERY_CONFIG.deploymentZoneRadiusMeters,
-      createdOnTurn: 1,
-    },
-    southDeploymentZone: {
-      id: 'deploy-zone-north',
-      center: { x: 0, z: -78 },
-      radiusMeters: COUNTER_BATTERY_CONFIG.deploymentZoneRadiusMeters,
-      createdOnTurn: 1,
-    },
+    heights: new Float32Array((GRID_CELLS + 1) * (GRID_CELLS + 1)),
+    northSpawns,
+    southSpawns,
+    northDeploymentZone: zoneAround('deploy-zone-south', southSpawns),
+    southDeploymentZone: zoneAround('deploy-zone-north', northSpawns),
     usedGoldenFallback: true,
   };
 }

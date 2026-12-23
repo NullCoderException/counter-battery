@@ -287,6 +287,52 @@ export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
   },
 } as const;
 
+/** The Units one side fields, in display and activation-list order. A class may appear more than once. */
+export type BatteryRoster = readonly UnitClass[];
+
+/** Roster of a side that `MatchConfig.rosters` does not name. */
+export const DEFAULT_BATTERY_ROSTER: BatteryRoster = ['howitzer', 'mlrs'];
+
+/**
+ * Most Units one Battery can field. Set by spawn placement, which has to fit the whole Battery
+ * inside one 60 m Deployment Zone at 45 m friendly spacing; no rule depends on the number.
+ */
+export const MAX_BATTERY_UNITS = 4;
+
+/**
+ * Unit ID for the `ordinal`-th Unit (1-based) of its class in a side's roster (ADR-0005):
+ * `'north-mlrs'` for the first, then `'north-mlrs-2'`, `'north-mlrs-3'`.
+ */
+export function deriveUnitId(side: FactionSide, unitClass: UnitClass, ordinal: number): UnitId {
+  return ordinal > 1 ? `${side}-${unitClass}-${ordinal}` : `${side}-${unitClass}`;
+}
+
+/** Inverse of `deriveUnitId` for the ordinal; `1` for an ID without a numeric suffix. */
+function unitOrdinal(unitId: UnitId): number {
+  const match = /-(\d+)$/.exec(unitId);
+  return match ? Number(match[1]) : 1;
+}
+
+/** Short class tags for badges and chips. */
+const UNIT_CLASS_TAGS: Readonly<Record<UnitClass, string>> = {
+  howitzer: 'HOW',
+  mlrs: 'MLRS',
+};
+
+/** Player-facing Unit name: `Howitzer`, and `Howitzer 2` for a second one in the same Battery. */
+export function unitDisplayName(unitId: UnitId, unitClass: UnitClass): string {
+  const ordinal = unitOrdinal(unitId);
+  const name = UNIT_PROFILES[unitClass].displayName;
+  return ordinal > 1 ? `${name} ${ordinal}` : name;
+}
+
+/** Badge-sized Unit name: `HOW`, `MLRS`, `MLRS 2`. */
+export function unitTag(unitId: UnitId, unitClass: UnitClass): string {
+  const ordinal = unitOrdinal(unitId);
+  const tag = UNIT_CLASS_TAGS[unitClass];
+  return ordinal > 1 ? `${tag} ${ordinal}` : tag;
+}
+
 export const HIT_BAND_CONFIG = {
   /** Splash damage >= 50% of weapon `splashMaxDamage` reports `'heavy'`; below reports `'light'`. */
   heavySplashFractionOfMaxSplash: 0.5,
@@ -839,6 +885,11 @@ export interface MatchConfig {
   /** Which side acts first on Turn 1 (default `'north'`). `turnNumber` increments when `oppositeSide(startingSide)` ends its turn. */
   readonly startingSide?: FactionSide;
   readonly archetype?: BattlefieldArchetype;
+  /**
+   * Units each side fields, 1 to `MAX_BATTERY_UNITS` per side. A side left out gets
+   * `DEFAULT_BATTERY_ROSTER`. `createMatch` throws a `RangeError` for an invalid roster.
+   */
+  readonly rosters?: Partial<Readonly<Record<FactionSide, BatteryRoster>>>;
   /** Optional flat terrain override used by the Phase 0.5 walking skeleton and deterministic test fixtures. */
   readonly flatTerrain?: boolean;
   /**
