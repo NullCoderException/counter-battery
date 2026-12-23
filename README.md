@@ -159,6 +159,7 @@ Key architectural guarantees:
 | `npm run check:seams` | Run only the ADR-0003 / ADR-0004 / ADR-0005 static import-seam test |
 | `npm run build` | Typecheck + production Vite bundle |
 | `npm run test:e2e` | Playwright headless-Chromium WebGL smoke test (separate from Vitest) |
+| `npm run test:e2e:playtest` | Five full rounds in headless Chromium, checking for errors and leaked GPU buffers (a few minutes, not in CI) |
 | `npm run balance` | Headless scripted-player vs. Fair AI balance harness (separate from Vitest) |
 
 ### Dev Fixtures & Audio Soundboard
@@ -173,11 +174,13 @@ Append `?fixture=<name>` to the dev or preview URL to jump straight into a deter
 
 ### Headless Balance Harness
 
-`npm run balance` drives scripted player profiles against the Fair AI through the public `src/sim` seam and reports win/draw/loss rates, match length, contact rates, damage per turn, AI held-fire breakdowns, quiet runs (longest stretch of rounds with no HP loss), no-fire turns, and Fire Actions by Unit class per difficulty.
+`npm run balance` drives scripted player profiles against the Fair AI through the public `src/sim` seam and reports win/draw/loss rates, match length, contact rates, damage per turn, AI held-fire breakdowns, quiet runs (longest stretch of rounds with no HP loss), no-fire turns, and Fire Actions by Unit class per difficulty. A second table gives the shape of the matches: first blood, endgame drag, and what each side did with its turns.
 
 ```sh
 npm run balance -- --list-rulesets
 npm run balance -- --matches 20 --difficulty standard,veteran
+npm run balance -- --mode ai-vs-ai --swap-sides --matches 20   # the Fair AI against itself
+npm run balance -- --matches 20 --audit                        # plus the worst seeds of each cell
 ```
 
 See the option reference at the top of [scripts/balance/main.ts](./scripts/balance/main.ts) and historical balance reports in [docs/balance/](./docs/balance/).
