@@ -24,7 +24,7 @@ Goals that v1 does not meet, all for the scooting profile on Standard:
 | p90 quiet run | 15 rounds | 17 or less | 11 or less |
 | No-fire turns | 17% | 20% or less | 12% or less |
 
-The win rate is a real miss, not bad luck on these seeds: another 5,400 matches on other seeds also gave about 32%. The opening side of a Veteran mirror (goal 45 to 55%) really is close to its edge too: three samples totalling 6,400 other matches gave 45.1 to 46.1%.
+The win rate is a real miss, not bad luck on these seeds: another 5,400 matches on other seeds also gave about 32%, and the first 3,200 nightly matches gave 33.9%. The opening side of a Veteran mirror (goal 45 to 55%) really is close to its edge too: 9,600 other matches gave 45.1 to 47.2% per sample.
 
 ## Changing a target
 

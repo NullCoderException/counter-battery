@@ -145,7 +145,7 @@ const mirrorTargets = (cell: string): Target[] =>
   }));
 
 export const TARGETS: readonly Target[] = [
-  // Win rates of the scooting profile (#75). Standard has sat at 32% since PR #114, under its goal.
+  // Win rates of the scooting profile (#75). Standard has sat at 32 to 34% since PR #114, under its goal.
   { cell: 'Recruit, scooter', metric: 'win rate', band: { min: 0.6 } },
   {
     cell: 'Standard, scooter',
