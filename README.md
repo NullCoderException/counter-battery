@@ -159,8 +159,9 @@ Key architectural guarantees:
 | `npm run check:seams` | Run only the ADR-0003 / ADR-0004 / ADR-0005 static import-seam test |
 | `npm run build` | Typecheck + production Vite bundle |
 | `npm run test:e2e` | Playwright headless-Chromium WebGL smoke test (separate from Vitest) |
-| `npm run test:e2e:playtest` | Five full rounds in headless Chromium, checking for errors and leaked GPU buffers (a few minutes, not in CI) |
+| `npm run test:e2e:playtest` | Five full rounds in headless Chromium, checking for errors and leaked GPU buffers (a few minutes, run nightly) |
 | `npm run balance` | Headless scripted-player vs. Fair AI balance harness (separate from Vitest) |
+| `npm run balance:check` | Balance gate: fails when a number in `scripts/balance/targets.ts` leaves its band (about 2 minutes) |
 
 ### Dev Fixtures & Audio Soundboard
 
@@ -183,13 +184,13 @@ npm run balance -- --mode ai-vs-ai --swap-sides --matches 20   # the Fair AI aga
 npm run balance -- --matches 20 --audit                        # plus the worst seeds of each cell
 ```
 
-See the option reference at the top of [scripts/balance/main.ts](./scripts/balance/main.ts) and historical balance reports in [docs/balance/](./docs/balance/).
+See the option reference at the top of [scripts/balance/main.ts](./scripts/balance/main.ts) and historical balance reports in [docs/balance/](./docs/balance/). [How balance is checked](./docs/balance/README.md) covers the pull-request gate, the nightly playtest and the targets both read.
 
 ### E2E Smoke Test & CI
 
 `npm run test:e2e` builds the app, serves it with `vite preview` on port `5174`, and drives headless Chromium with SwiftShader WebGL: it starts a seeded match from the Match-Start modal, fires a Howitzer shot, resolves an AI turn, mounts every `?fixture=` route, and exercises the `?fixture=audio` soundboard, failing on any `pageerror`, `console.error`, or HTTP `4xx`/`5xx`. Install Chromium once with `npx playwright install --with-deps chromium`, or point `PW_CHROMIUM_PATH` at an existing Chrome/Chromium binary.
 
-GitHub Actions CI ([.github/workflows/ci.yml](./.github/workflows/ci.yml)) runs `typecheck`, `test`, and `build` on every PR and push to `main`, followed by the Playwright `e2e` job; CI must be green before merge.
+GitHub Actions CI ([.github/workflows/ci.yml](./.github/workflows/ci.yml)) runs `typecheck`, `test`, and `build` on every PR and push to `main`, followed by the Playwright `e2e` job, with the balance gate alongside; CI must be green before merge. A second workflow ([playtest-nightly.yml](./.github/workflows/playtest-nightly.yml)) repeats the balance check on other seeds every night and plays five rounds in a real browser.
 
 ### Deployment
 

@@ -13,7 +13,8 @@
     "test:e2e": "playwright test --project=smoke",
     "test:e2e:playtest": "playwright test --project=playtest",
     "check:seams": "vitest run tests/architecture/import-seams.test.ts",
-    "balance": "node scripts/balance/run.mjs"
+    "balance": "node scripts/balance/run.mjs",
+    "balance:check": "node scripts/balance/run-check.mjs"
   },
   "dependencies": {
     "three": "^0.187.0"

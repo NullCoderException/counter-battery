@@ -1,0 +1,86 @@
+name: Nightly playtest
+
+# Plays the balance targets on a larger seed set than the pull-request gate uses, and a few full
+# matches in a real browser. A miss fails the run; nothing is posted anywhere.
+# See docs/balance/README.md.
+
+on:
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  balance:
+    name: Balance targets on the nightly seeds
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check the balance targets and list the worst seeds
+        run: npm run -s balance:check -- --seeds nightly --audit --report balance-report/nightly.md
+
+      - name: Write the report to the job summary
+        if: always()
+        run: |
+          if [ -f balance-report/nightly.md ]; then
+            cat balance-report/nightly.md >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo 'The balance check stopped before it wrote a report. See the log.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload the full report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-balance-report
+          path: balance-report/
+          retention-days: 30
+
+  browser:
+    name: Multi-round browser playtest
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Play five rounds in headless Chromium
+        run: npm run test:e2e:playtest -- --trace off
+
+      - name: Upload Playwright failure context
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-playtest-results
+          path: test-results/
+          retention-days: 7

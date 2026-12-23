@@ -80,9 +80,38 @@ jobs:
         with:
           path: dist/
 
+  balance:
+    name: Balance gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check the balance targets
+        shell: bash # With pipefail, so that tee cannot hide a failed check.
+        run: npm run -s balance:check -- --report balance-report/gate.md | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the full report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: balance-report
+          path: balance-report/
+          retention-days: 30
+
   deploy:
     name: Deploy to GitHub Pages
-    needs: e2e
+    needs: [e2e, balance]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
