@@ -1,0 +1,379 @@
+/*
+ * Phone and touch layout for the HUD. Loaded after hud.css, so these rules only override it.
+ *
+ * Three independent conditions:
+ *  - any small viewport: dialogs scroll inside the screen and the HUD keeps clear of the notch;
+ *  - a coarse pointer (finger): bigger touch targets, no keyboard hints;
+ *  - phone portrait / phone landscape: the top bar wraps and the bottom docks are re-stacked so
+ *    every control is on screen.
+ */
+
+/* Dialogs never grow past the viewport: their content scrolls instead (Start Match stays reachable). */
+.cb-match-start-dialog,
+.cb-match-end-dialog,
+.cb-hotkey-panel {
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Double-tap must not zoom the page while tapping steppers quickly. */
+.cb-hud-root {
+  touch-action: manipulation;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* The touch section of the controls sheet is only useful where there is a touch screen. */
+@media not (any-pointer: coarse) {
+  .cb-hotkey-group[data-touch-only='true'] {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  /* Keyboard key caps mean nothing on a touch screen. */
+  .cb-bookmark-btn__key {
+    display: none;
+  }
+
+  .cb-bookmark-btn {
+    padding: 8px 12px;
+  }
+
+  .cb-hotkey-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .cb-settings__toggle,
+  .cb-settings__row {
+    min-height: 36px;
+  }
+
+  .cb-settings__step {
+    width: 34px;
+    height: 34px;
+  }
+
+  .cb-settings__panel {
+    top: 42px;
+  }
+
+  .cb-hud-difficulty-pill {
+    min-height: 36px;
+  }
+
+  .cb-mode-btn {
+    min-height: 32px;
+  }
+
+  .cb-aim-preset-pill {
+    height: 32px;
+  }
+
+  .cb-aim-field__step {
+    width: 30px;
+    height: 32px;
+    font-size: 16px;
+  }
+
+  .cb-aim-mini-btn,
+  .cb-pin-panel__clear {
+    height: 30px;
+    padding: 0 12px;
+  }
+
+  .cb-btn {
+    height: 42px;
+  }
+
+  .cb-enemy-slot,
+  .cb-intel-chip {
+    min-height: 30px;
+  }
+
+  .cb-reveal__step-button {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+/* ---- Shared phone rules (portrait or landscape) ---- */
+@media (max-width: 760px) and (orientation: portrait), (max-height: 520px) and (orientation: landscape) {
+  .cb-hud-root {
+    padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+
+  /* One wrapping row: the three desktop groups dissolve so their children can be re-ordered. */
+  .cb-hud-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .cb-hud-top-left,
+  .cb-hud-top-center,
+  .cb-hud-top-right {
+    display: contents;
+  }
+
+  .cb-hud-status {
+    order: 1;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+
+  .cb-hud-difficulty-pill {
+    order: 2;
+  }
+
+  .cb-wind-compass {
+    padding: 4px 8px 4px 6px;
+    gap: 6px;
+  }
+
+  .cb-intel-feed {
+    align-items: flex-start;
+  }
+
+  .cb-enemy-slot,
+  .cb-intel-feed__indicators {
+    max-width: none;
+    justify-content: flex-start;
+  }
+
+  .cb-match-start-backdrop,
+  .cb-hotkey-overlay,
+  .cb-match-end-backdrop {
+    padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+      max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+
+  .cb-match-start-dialog {
+    padding: 16px;
+    gap: 10px;
+  }
+
+  .cb-match-end-dialog {
+    padding: 14px 16px;
+    gap: 10px;
+  }
+
+  .cb-match-start__title {
+    font-size: 22px;
+  }
+
+  .cb-match-start__rand-btn {
+    white-space: nowrap;
+  }
+
+  .cb-hotkey-panel {
+    padding: 14px;
+  }
+
+  .cb-fire-dock {
+    gap: 6px;
+    padding: 8px 10px;
+  }
+
+  .cb-unit-card {
+    gap: 5px;
+    padding: 7px 10px;
+  }
+
+  .cb-unit-card__pills:empty {
+    display: none;
+  }
+
+  .cb-settings__panel {
+    max-width: calc(100vw - 16px);
+  }
+}
+
+/* The dock has nothing left to do once the match is over; on a phone it only hides the map. */
+@media (max-width: 760px) and (orientation: portrait), (max-height: 520px) and (orientation: landscape) {
+  .cb-hud-root[data-match-over='true'] .cb-fire-dock {
+    display: none;
+  }
+}
+
+/* ---- Phone portrait: top bar on three short lines, battery cards above a full-width dock ---- */
+@media (max-width: 760px) and (orientation: portrait) {
+  .cb-settings {
+    order: 3;
+    margin-left: auto;
+  }
+
+  .cb-hotkey-btn {
+    order: 4;
+  }
+
+  .cb-bookmark-strip {
+    order: 5;
+  }
+
+  .cb-wind-compass {
+    order: 6;
+    margin-left: auto;
+  }
+
+  .cb-intel-feed {
+    order: 7;
+    flex-basis: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .cb-hud-bottom {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .cb-battery-cards {
+    gap: 6px;
+  }
+
+  .cb-unit-card {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .cb-fire-dock {
+    width: 100%;
+    max-width: none;
+  }
+
+  /* The top bar's height depends on how many intel chips wrap, so toasts and the post-match
+     controls flow under it instead of sitting at a fixed offset. */
+  .cb-hud-root {
+    justify-content: flex-start;
+    gap: 6px;
+  }
+
+  .cb-hud-bottom {
+    margin-top: auto;
+  }
+
+  .cb-hud-toasts {
+    position: static;
+    transform: none;
+    align-self: center;
+    width: auto;
+    max-width: 100%;
+  }
+
+  .cb-hud-toasts:empty {
+    display: none;
+  }
+
+  .cb-hud-toast,
+  .cb-hud-toast--hint {
+    max-width: calc(100vw - 16px);
+    white-space: normal;
+    text-align: center;
+    border-radius: 14px;
+  }
+
+  .cb-hotkey-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* Post-match: the bottom-centre gap is gone, so the two pills and the Reveal panel flow under
+     the top bar instead. */
+  .cb-show-summary-pill,
+  .cb-reveal-toggle {
+    position: static;
+    transform: none;
+    align-self: center;
+    flex-shrink: 0;
+  }
+
+  .cb-reveal-panel {
+    position: static;
+    width: 100%;
+    max-height: 34vh;
+    flex-shrink: 1;
+    min-height: 0;
+  }
+}
+
+/* ---- Phone landscape: one top line, narrow dock on the right, slim cards on the left ---- */
+@media (max-height: 520px) and (orientation: landscape) {
+  .cb-bookmark-strip {
+    order: 3;
+  }
+
+  .cb-wind-compass {
+    order: 4;
+  }
+
+  .cb-intel-feed {
+    order: 7;
+    margin-left: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+  }
+
+  .cb-settings {
+    order: 5;
+    margin-left: auto;
+  }
+
+  .cb-hotkey-btn {
+    order: 6;
+  }
+
+  .cb-wind-compass__delta {
+    display: none;
+  }
+
+  .cb-hud-bottom {
+    gap: 8px;
+  }
+
+  .cb-battery-cards {
+    gap: 6px;
+  }
+
+  .cb-unit-card {
+    width: 138px;
+  }
+
+  .cb-fire-dock {
+    width: 324px;
+  }
+
+  .cb-aim-field__step {
+    width: 24px;
+  }
+
+  .cb-hud-toasts {
+    top: calc(max(8px, env(safe-area-inset-top)) + 50px);
+  }
+
+  .cb-match-start__subtitle {
+    display: none;
+  }
+
+  .cb-match-start__presets {
+    flex-direction: row;
+  }
+
+  .cb-difficulty-card {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .cb-reveal-panel {
+    top: calc(max(8px, env(safe-area-inset-top)) + 50px);
+    max-height: calc(100vh - 150px);
+  }
+}

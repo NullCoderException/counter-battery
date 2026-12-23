@@ -10,12 +10,26 @@ export interface HotkeyOverlayView {
 
 interface HotkeyGroup {
   readonly title: string;
+  /** Shown only where a touch screen is present (hidden by `hud-mobile.css` elsewhere). */
+  readonly touchOnly?: boolean;
   readonly items: ReadonlyArray<{ readonly keys: string; readonly description: string }>;
 }
 
 const CLASS_PROFILES = Object.values(UNIT_PROFILES);
 
 const HOTKEY_GROUPS: readonly HotkeyGroup[] = [
+  {
+    title: 'Touch Screen',
+    touchOnly: true,
+    items: [
+      { keys: 'Tap / Drag on Terrain', description: 'Aim the selected Unit at the ground point' },
+      { keys: 'Tap in Scoot Mode', description: 'Scoot there (drag first to preview the path)' },
+      { keys: 'Tap Card or Hull', description: 'Select a friendly Unit' },
+      { keys: 'Pinch', description: 'Zoom in / out' },
+      { keys: 'Two-Finger Drag / Twist', description: 'Slide the view over the Battlefield / turn it' },
+      { keys: 'Tap during Playback', description: 'Fast-forward the shot' },
+    ],
+  },
   {
     title: 'Camera & Navigation',
     items: [
@@ -122,6 +136,7 @@ export function createHotkeyOverlay(handlers: HudHandlers): HotkeyOverlayView {
   for (const group of HOTKEY_GROUPS) {
     const section = document.createElement('section');
     section.className = 'cb-hotkey-group';
+    if (group.touchOnly) section.dataset.touchOnly = 'true';
 
     const heading = document.createElement('h3');
     heading.className = 'cb-hotkey-group__title';

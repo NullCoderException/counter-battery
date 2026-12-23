@@ -6,6 +6,7 @@
  */
 
 import './hud.css';
+import './hud-mobile.css';
 import type { MountHudFn } from '../contracts/client';
 import { createHudController } from './hud-controller';
 
