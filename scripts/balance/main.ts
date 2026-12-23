@@ -32,6 +32,7 @@ import {
   summarize,
   type CellSummary,
   type FireActionsByClass,
+  type MatchRecord,
   type ShapeSummary,
 } from './harness';
 import { ACTION_MIX, UNIT_CLASSES, type MatchLog } from './match-log';
@@ -97,7 +98,7 @@ export const DEFAULT_OPTIONS: BalanceOptions = {
   customOverrides: null,
 };
 
-function parseList<T extends string>(raw: string, allowed: readonly T[], flag: string): T[] {
+export function parseList<T extends string>(raw: string, allowed: readonly T[], flag: string): T[] {
   const items = raw.split(',').map((s) => s.trim()).filter(Boolean);
   for (const item of items) {
     if (!allowed.includes(item as T)) {
@@ -107,7 +108,7 @@ function parseList<T extends string>(raw: string, allowed: readonly T[], flag: s
   return items as T[];
 }
 
-function parsePositiveInt(raw: string | undefined, flag: string): number {
+export function parsePositiveInt(raw: string | undefined, flag: string): number {
   const n = Number(raw);
   if (!Number.isInteger(n) || n < 1) throw new Error(`${flag} expects a positive integer.`);
   return n;
@@ -293,13 +294,7 @@ function playBotCells(opts: BalanceOptions, seeds: readonly number[]): CellRepor
       cells.push(cell);
       noteRejections(cell.shape.label, records.map((m) => m.log));
       if (opts.audit) {
-        const entries = records.map((m) => ({
-          arrangement: '',
-          result: `player ${m.result}`,
-          log: m.log,
-          shape: m.shape,
-        }));
-        audits.push(formatAudit(cell.shape.label, entries));
+        audits.push(formatAudit(cell.shape.label, records.map(botAuditEntry)));
       }
     }
   }
@@ -313,7 +308,14 @@ function playBotCells(opts: BalanceOptions, seeds: readonly number[]): CellRepor
   };
 }
 
-function toAuditEntry({ matchup, leg, log, shape }: DuelRecord): AuditEntry {
+export const botAuditEntry = ({ result, log, shape }: MatchRecord): AuditEntry => ({
+  arrangement: '',
+  result: `player ${result}`,
+  log,
+  shape,
+});
+
+export function duelAuditEntry({ matchup, leg, log, shape }: DuelRecord): AuditEntry {
   const seats = isMirror(matchup)
     ? ''
     : `${matchup.a} ${leg.aSide}, ${matchup.b} ${leg.aSide === 'north' ? 'south' : 'north'}, `;
@@ -342,7 +344,7 @@ function playDuelCells(opts: BalanceOptions, seeds: readonly number[]): CellRepo
     cells.push(summarizeDuels(matchup, opts.swapSides, records));
     noteRejections(matchupName(matchup), records.map((r) => r.log));
     if (opts.audit) {
-      audits.push(formatAudit(matchupName(matchup), records.map(toAuditEntry)));
+      audits.push(formatAudit(matchupName(matchup), records.map(duelAuditEntry)));
     }
   }
   return {
