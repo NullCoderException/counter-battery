@@ -6,17 +6,24 @@
  * `FactionView('south')` to measure damage. The scripted player only ever sees `'north'`.
  */
 
-import type {
-  AiHoldFireReason,
-  DifficultyPreset,
-  FactionSide,
-  MatchEngine,
+import {
+  UNIT_PROFILES,
+  type AiHoldFireReason,
+  type DifficultyPreset,
+  type FactionSide,
+  type MatchEngine,
+  type UnitClass,
 } from '../../src/contracts/sim';
 import { createAiCommander, createMatch, diagnoseAiHoldFire } from '../../src/sim';
 import { playPlayerTurn, type PlayerProfile } from './player-bot';
 import { createRng, hashSeed } from './rng';
 
 export type MatchResult = 'win' | 'draw' | 'loss' | 'unfinished';
+
+export type FireActionsByClass = Readonly<Record<UnitClass, number>>;
+
+/** Every Unit class in the rules, in report order. */
+export const UNIT_CLASSES = Object.keys(UNIT_PROFILES) as readonly UnitClass[];
 
 export interface MatchRecord {
   readonly seed: number;
@@ -39,6 +46,12 @@ export interface MatchRecord {
   readonly damageToAi: number;
   /** Player HP lost during AI turns. */
   readonly damageToPlayer: number;
+  /** Longest run of consecutive rounds in which neither side lost HP (issue #119). */
+  readonly longestQuietRun: number;
+  /** Turns, both sides, that ended with no Fire Action. */
+  readonly noFireTurns: number;
+  readonly playerFireActionsByClass: FireActionsByClass;
+  readonly aiFireActionsByClass: FireActionsByClass;
 }
 
 export interface MatchSpec {
@@ -54,8 +67,50 @@ function sideHp(engine: MatchEngine, side: FactionSide): number {
   return hp;
 }
 
+/**
+ * Longest run of consecutive quiet rounds, given whether each round (in order) saw any HP loss
+ * on either side. A run still open at the last round counts, whether or not the match finished.
+ */
+export function longestQuietRun(hpLostByRound: readonly boolean[]): number {
+  let longest = 0;
+  let current = 0;
+  for (const hpLost of hpLostByRound) {
+    current = hpLost ? 0 : current + 1;
+    longest = Math.max(longest, current);
+  }
+  return longest;
+}
+
+function zeroByClass(): Record<UnitClass, number> {
+  return Object.fromEntries(UNIT_CLASSES.map((c) => [c, 0])) as Record<UnitClass, number>;
+}
+
+/** Passes everything through to `engine`, counting each accepted Fire Action by side and class. */
+function countFireActions(
+  engine: MatchEngine,
+  counts: Readonly<Record<FactionSide, Record<UnitClass, number>>>,
+): MatchEngine {
+  return {
+    getFactionView: (side) => engine.getFactionView(side),
+    getIncomingTimeline: (viewerSide) => engine.getIncomingTimeline(viewerSide),
+    exportSnapshot: () => engine.exportSnapshot(),
+    isMatchOver: () => engine.isMatchOver(),
+    getRevealedHistory: () => engine.getRevealedHistory(),
+    dispatch: (side, command) => {
+      const result = engine.dispatch(side, command);
+      if (result.ok && command.type === 'fire') {
+        const shooter = result.view.friendlyUnits.find((u) => u.id === command.unitId);
+        if (!shooter) throw new Error(`Fire Action by unknown Unit '${command.unitId}'.`);
+        counts[side][shooter.unitClass] += 1;
+      }
+      return result;
+    },
+  };
+}
+
 export function runMatch(spec: MatchSpec): MatchRecord {
-  const engine = createMatch({ seed: spec.seed });
+  const fireActionsByClass = { north: zeroByClass(), south: zeroByClass() };
+  const engine = countFireActions(createMatch({ seed: spec.seed }), fireActionsByClass);
   const aiCommander = createAiCommander({
     side: 'south',
     difficulty: spec.difficulty,
@@ -80,6 +135,9 @@ export function runMatch(spec: MatchSpec): MatchRecord {
   let damageToAi = 0;
   let damageToPlayer = 0;
   let rounds = 0;
+  let noFireTurns = 0;
+  /** Index 0 is round 1. HP loss on either side counts, including a side's own Splash. */
+  const hpLostByRound: boolean[] = [];
 
   while (engine.isMatchOver() === null) {
     const view = engine.getFactionView('north');
@@ -89,8 +147,14 @@ export function runMatch(spec: MatchSpec): MatchRecord {
       break;
     }
 
+    const northBefore = sideHp(engine, 'north');
+    const southBefore = sideHp(engine, 'south');
+    const noteHpLoss = () => {
+      const lost = sideHp(engine, 'north') < northBefore || sideHp(engine, 'south') < southBefore;
+      hpLostByRound[rounds - 1] = (hpLostByRound[rounds - 1] ?? false) || lost;
+    };
+
     if (view.activeSide === 'north') {
-      const southBefore = sideHp(engine, 'south');
       const report = playPlayerTurn(engine, spec.profile, rng, 'north');
       const dealt = southBefore - sideHp(engine, 'south');
       playerTurns += 1;
@@ -98,12 +162,14 @@ export function runMatch(spec: MatchSpec): MatchRecord {
       if (report.fired) {
         playerFireActions += 1;
         if (dealt > 0) playerContacts += 1;
+      } else {
+        noFireTurns += 1;
       }
       if (report.scooted) playerScoots += 1;
+      noteHpLoss();
       continue;
     }
 
-    const northBefore = sideHp(engine, 'north');
     // The AI plans from exactly this view, so classify it before the turn mutates the match.
     const aiViewBefore = engine.getFactionView('south');
     const summary = aiCommander.playTurn(engine);
@@ -111,12 +177,14 @@ export function runMatch(spec: MatchSpec): MatchRecord {
     aiTurns += 1;
     damageToPlayer += dealt;
     if (!summary.fired) {
+      noFireTurns += 1;
       aiHeldFireTurns += 1;
       aiHeldFireByReason[diagnoseAiHoldFire(aiViewBefore, spec.difficulty)] += 1;
     } else {
       aiFireActions += 1;
       if (dealt > 0) aiContacts += 1;
     }
+    noteHpLoss();
   }
 
   const outcome = engine.isMatchOver();
@@ -141,6 +209,10 @@ export function runMatch(spec: MatchSpec): MatchRecord {
     aiHeldFireByReason,
     damageToAi,
     damageToPlayer,
+    longestQuietRun: longestQuietRun(hpLostByRound),
+    noFireTurns,
+    playerFireActionsByClass: fireActionsByClass.north,
+    aiFireActionsByClass: fireActionsByClass.south,
   };
 }
 
@@ -167,6 +239,17 @@ export interface CellSummary {
   readonly aiHeldNoIntelRate: number;
   readonly aiHeldOutOfReachRate: number;
   readonly aiHeldGuardrailRate: number;
+  /**
+   * Longest quiet run per match, percentiles over all matches. Unfinished matches count with the
+   * run seen up to the round cap, so a cell with many of them understates the true value.
+   */
+  readonly medianLongestQuietRun: number | null;
+  readonly p90LongestQuietRun: number | null;
+  /** Share of all turns, both sides, that ended with no Fire Action. */
+  readonly noFireTurnRate: number;
+  /** Mean Fire Actions per match by Unit class. */
+  readonly playerFireActionsPerMatch: FireActionsByClass;
+  readonly aiFireActionsPerMatch: FireActionsByClass;
 }
 
 /** Nearest-rank percentile; unfinished matches sort last as +Infinity. */
@@ -193,6 +276,12 @@ export function summarize(
     .sort((a, b) => a - b);
   const sum = (f: (m: MatchRecord) => number) => records.reduce((acc, m) => acc + f(m), 0);
   const aiTurns = sum((m) => m.aiTurns);
+  const quietRuns = records.map((m) => m.longestQuietRun).sort((a, b) => a - b);
+  const perMatchByClass = (f: (m: MatchRecord) => FireActionsByClass) => {
+    const out = zeroByClass();
+    for (const c of UNIT_CLASSES) out[c] = ratio(sum((m) => f(m)[c]), n);
+    return out;
+  };
   const held = (reason: AiHoldFireReason) => sum((m) => m.aiHeldFireByReason[reason]);
   return {
     difficulty,
@@ -214,5 +303,10 @@ export function summarize(
     aiHeldNoIntelRate: ratio(held('no_intel'), aiTurns),
     aiHeldOutOfReachRate: ratio(held('out_of_reach'), aiTurns),
     aiHeldGuardrailRate: ratio(held('guardrail'), aiTurns),
+    medianLongestQuietRun: percentile(quietRuns, 0.5),
+    p90LongestQuietRun: percentile(quietRuns, 0.9),
+    noFireTurnRate: ratio(sum((m) => m.noFireTurns), sum((m) => m.playerTurns + m.aiTurns)),
+    playerFireActionsPerMatch: perMatchByClass((m) => m.playerFireActionsByClass),
+    aiFireActionsPerMatch: perMatchByClass((m) => m.aiFireActionsByClass),
   };
 }

@@ -4,7 +4,13 @@ import {
   COUNTER_BATTERY_CONFIG,
   UNIT_PROFILES,
 } from '../../src/contracts/sim';
-import { runMatch, summarize } from '../../scripts/balance/harness';
+import {
+  longestQuietRun,
+  runMatch,
+  summarize,
+  type MatchRecord,
+} from '../../scripts/balance/harness';
+import { formatTable } from '../../scripts/balance/main';
 import { makeProfile } from '../../scripts/balance/player-bot';
 import {
   applyRulesetOverrides,
@@ -155,6 +161,90 @@ describe('balance harness match runner (issue #57)', () => {
     expect(
       summary.aiHeldNoIntelRate + summary.aiHeldOutOfReachRate + summary.aiHeldGuardrailRate,
     ).toBeCloseTo(summary.aiHeldNoShotRate);
+  });
+});
+
+describe('quiet-run and no-fire metrics (issue #119)', () => {
+  const Q = false;
+  const HIT = true;
+
+  it('measures the longest run of rounds without HP loss, including a run still open at the end', () => {
+    expect(longestQuietRun([])).toBe(0);
+    expect(longestQuietRun([HIT, HIT])).toBe(0);
+    expect(longestQuietRun([Q, Q, HIT, Q])).toBe(2);
+    expect(longestQuietRun([Q, HIT, Q, Q, Q])).toBe(3);
+    expect(longestQuietRun([Q, Q, Q])).toBe(3);
+  });
+
+  it('counts Fire Actions and no-fire turns consistently with the existing per-side counts', () => {
+    for (const seed of [1, 2, 3]) {
+      const m = runMatch({
+        seed,
+        difficulty: 'standard',
+        profile: makeProfile('always', true),
+        maxRounds: 12,
+      });
+      const player = m.playerFireActionsByClass;
+      const ai = m.aiFireActionsByClass;
+      expect(player.howitzer + player.mlrs).toBe(m.playerFireActions);
+      expect(ai.howitzer + ai.mlrs).toBe(m.aiFireActions);
+      expect(player.mlrs).toBeGreaterThan(0);
+      expect(m.noFireTurns).toBe(m.playerTurns - m.playerFireActions + m.aiHeldFireTurns);
+    }
+  });
+
+  it('counts a match capped before any HP loss as one quiet run of the capped length', () => {
+    // Splash too small to hurt anything: every round is quiet, so the run ends only at the cap.
+    const harmless = { splashRadiusMeters: 0.001 };
+    const restore = applyRulesetOverrides({ unitProfiles: { howitzer: harmless, mlrs: harmless } });
+    try {
+      const m = runMatch({
+        seed: 5,
+        difficulty: 'standard',
+        profile: makeProfile('always', true),
+        maxRounds: 6,
+      });
+      expect(m.result).toBe('unfinished');
+      expect(m.damageToAi + m.damageToPlayer).toBe(0);
+      expect(m.longestQuietRun).toBe(6);
+    } finally {
+      restore();
+    }
+  });
+
+  it('aggregates a cell and appends the new columns after the existing ones', () => {
+    const base = runMatch({
+      seed: 1,
+      difficulty: 'recruit',
+      profile: makeProfile('never', false),
+      maxRounds: 2,
+    });
+    const record = (over: Partial<MatchRecord>): MatchRecord => ({ ...base, ...over });
+    const records = Array.from({ length: 10 }, (_, i) =>
+      record({
+        longestQuietRun: 10 - i,
+        playerTurns: 5,
+        aiTurns: 5,
+        noFireTurns: i < 5 ? 1 : 2,
+        playerFireActionsByClass: { howitzer: 3, mlrs: i % 2 },
+        aiFireActionsByClass: { howitzer: 0, mlrs: 4 },
+      }),
+    );
+    const cell = summarize('recruit', 'never-scoot', records);
+    expect(cell.medianLongestQuietRun).toBe(5);
+    expect(cell.p90LongestQuietRun).toBe(9);
+    expect(cell.noFireTurnRate).toBeCloseTo(0.15);
+    expect(cell.playerFireActionsPerMatch).toEqual({ howitzer: 3, mlrs: 0.5 });
+    expect(cell.aiFireActionsPerMatch).toEqual({ howitzer: 0, mlrs: 4 });
+
+    const [header, sep, row] = formatTable([cell], 150).split('\n');
+    expect(header).toContain(
+      'guardrail | Median quiet run | p90 quiet run | No-fire turns | Player fires/match: howitzer / mlrs | AI fires/match: howitzer / mlrs |',
+    );
+    expect(row!.endsWith('| 5 | 9 | 15% | 3.0 / 0.5 | 0.0 / 4.0 |')).toBe(true);
+    const columns = (line: string) => line.split('|').length;
+    expect(columns(sep!)).toBe(columns(header!));
+    expect(columns(row!)).toBe(columns(header!));
   });
 });
 

@@ -11,7 +11,13 @@
  */
 
 import type { DifficultyPreset } from '../../src/contracts/sim';
-import { runMatch, summarize, type CellSummary } from './harness';
+import {
+  runMatch,
+  summarize,
+  UNIT_CLASSES,
+  type CellSummary,
+  type FireActionsByClass,
+} from './harness';
 import { makeProfile, SCOOT_POLICIES, type PlayerProfile, type ScootPolicy } from './player-bot';
 import {
   applyRulesetOverrides,
@@ -129,14 +135,19 @@ function profilesFor(opts: BalanceOptions): PlayerProfile[] {
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const fix = (v: number, d = 2) => v.toFixed(d);
 const rounds = (v: number | null, cap: number) => (v === null ? `>${cap}` : String(v));
+const quiet = (v: number | null) => (v === null ? 'n/a' : String(v));
+const byClass = (v: FireActionsByClass) => UNIT_CLASSES.map((c) => fix(v[c], 1)).join(' / ');
 
 export function formatTable(cells: readonly CellSummary[], maxRounds: number): string {
+  const classes = UNIT_CLASSES.join(' / ');
   const header =
-    '| Difficulty | Profile | Win | Draw | Loss | Unfin. | Median rds | p90 rds | Player contact/shot | AI contact/shot | Player dmg/turn | AI dmg/turn | AI held fire | Held: scoot-only | Held: no-shot | No-shot: no intel / out of reach / guardrail |';
-  const sep = '|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|';
+    '| Difficulty | Profile | Win | Draw | Loss | Unfin. | Median rds | p90 rds | Player contact/shot | AI contact/shot | Player dmg/turn | AI dmg/turn | AI held fire | Held: scoot-only | Held: no-shot | No-shot: no intel / out of reach / guardrail |' +
+    ` Median quiet run | p90 quiet run | No-fire turns | Player fires/match: ${classes} | AI fires/match: ${classes} |`;
+  const sep = '|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|';
   const rows = cells.map(
     (c) =>
-      `| ${c.difficulty} | ${c.profile} | ${pct(c.winRate)} | ${pct(c.drawRate)} | ${pct(c.lossRate)} | ${pct(c.unfinishedRate)} | ${rounds(c.medianRounds, maxRounds)} | ${rounds(c.p90Rounds, maxRounds)} | ${pct(c.playerContactRate)} | ${pct(c.aiContactRate)} | ${fix(c.playerDamagePerTurn)} | ${fix(c.aiDamagePerTurn)} | ${pct(c.aiHeldFireRate)} | ${pct(c.aiHeldScootOnlyRate)} | ${pct(c.aiHeldNoShotRate)} | ${pct(c.aiHeldNoIntelRate)} / ${pct(c.aiHeldOutOfReachRate)} / ${pct(c.aiHeldGuardrailRate)} |`,
+      `| ${c.difficulty} | ${c.profile} | ${pct(c.winRate)} | ${pct(c.drawRate)} | ${pct(c.lossRate)} | ${pct(c.unfinishedRate)} | ${rounds(c.medianRounds, maxRounds)} | ${rounds(c.p90Rounds, maxRounds)} | ${pct(c.playerContactRate)} | ${pct(c.aiContactRate)} | ${fix(c.playerDamagePerTurn)} | ${fix(c.aiDamagePerTurn)} | ${pct(c.aiHeldFireRate)} | ${pct(c.aiHeldScootOnlyRate)} | ${pct(c.aiHeldNoShotRate)} | ${pct(c.aiHeldNoIntelRate)} / ${pct(c.aiHeldOutOfReachRate)} / ${pct(c.aiHeldGuardrailRate)} |` +
+      ` ${quiet(c.medianLongestQuietRun)} | ${quiet(c.p90LongestQuietRun)} | ${pct(c.noFireTurnRate)} | ${byClass(c.playerFireActionsPerMatch)} | ${byClass(c.aiFireActionsPerMatch)} |`,
   );
   return [header, sep, ...rows].join('\n');
 }

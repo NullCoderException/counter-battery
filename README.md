@@ -172,7 +172,7 @@ Append `?fixture=<name>` to the dev or preview URL to jump straight into a deter
 
 ### Headless Balance Harness
 
-`npm run balance` drives scripted player profiles against the Fair AI through the public `src/sim` seam and reports win/draw/loss rates, match length, contact rates, damage per turn, and AI held-fire breakdowns per difficulty.
+`npm run balance` drives scripted player profiles against the Fair AI through the public `src/sim` seam and reports win/draw/loss rates, match length, contact rates, damage per turn, AI held-fire breakdowns, quiet runs (longest stretch of rounds with no HP loss), no-fire turns, and Fire Actions by Unit class per difficulty.
 
 ```sh
 npm run balance -- --list-rulesets
