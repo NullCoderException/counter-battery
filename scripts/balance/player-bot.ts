@@ -1,5 +1,6 @@
 /**
- * Scripted player profiles for the balance harness (issue #57).
+ * The scripted scooting bots of the balance harness (issue #57), and the intel, aiming and
+ * Scoot helpers that other bots can reuse. Bots are registered and documented in `bots.ts`.
  *
  * The bot sees only `FactionView(side)` and uses only the public `src/sim` seam
  * (`solveAimForTarget`, `previewAim`, `computeScootField`, `sampleScootPath`), so it plays
@@ -14,10 +15,8 @@ import {
   BALLISTICS_CONFIG,
   UNIT_PROFILES,
   type AimSolution,
-  type FactionSide,
   type FactionView,
   type FriendlyUnitView,
-  type MatchEngine,
   type Vec2,
   type Vec3,
 } from '../../src/contracts/sim';
@@ -27,43 +26,16 @@ import {
   sampleScootPath,
   solveAimForTarget,
 } from '../../src/sim';
+import type { PlaytestBot } from './bots';
 import type { Rng } from './rng';
 
 export type ScootPolicy = 'never' | 'always' | 'half';
 
-export interface PlayerProfile {
-  /** Stable label used in reports, e.g. `always-scoot+wind`. */
-  readonly name: string;
-  readonly scoot: ScootPolicy;
-  /** Fraction of the current wind the bot corrects for when aiming (0 = ignores wind). */
-  readonly windCompensation: number;
-}
-
 export const SCOOT_POLICIES: readonly ScootPolicy[] = ['never', 'always', 'half'];
-
-/** Wind correction used by the `+wind` profiles; matches the Standard AI's 0.85 factor. */
-export const PLAYER_WIND_COMPENSATION = 0.85;
-
-export function makeProfile(scoot: ScootPolicy, windCompensated: boolean): PlayerProfile {
-  return {
-    name: `${scoot}-scoot${windCompensated ? '+wind' : ''}`,
-    scoot,
-    windCompensation: windCompensated ? PLAYER_WIND_COMPENSATION : 0,
-  };
-}
-
-export interface PlayerTurnReport {
-  /** True when the bot dispatched a Fire Action this turn. */
-  readonly fired: boolean;
-  /** True when the bot moved the firing Unit after firing. */
-  readonly scooted: boolean;
-  /** True when that Scoot cleared the lock-reset ring. */
-  readonly clearedLock: boolean;
-}
 
 const ELEVATIONS_DEG = [45, 55, 65, 35, 75] as const;
 
-interface TargetCandidate {
+export interface TargetCandidate {
   readonly center: Vec2;
   readonly radiusMeters: number;
   readonly createdOnTurn: number;
@@ -71,7 +43,7 @@ interface TargetCandidate {
   readonly rank: number;
 }
 
-function sampleHeightBilinear(view: FactionView, x: number, z: number): number {
+export function sampleHeightBilinear(view: FactionView, x: number, z: number): number {
   const t = view.terrain;
   const n = t.gridVertices;
   const half = t.worldSizeMeters / 2;
@@ -89,7 +61,7 @@ function sampleHeightBilinear(view: FactionView, x: number, z: number): number {
   return (h00 * (1 - u) + h10 * u) * (1 - v) + (h01 * (1 - u) + h11 * u) * v;
 }
 
-function collectTargets(view: FactionView): TargetCandidate[] {
+export function collectTargets(view: FactionView): TargetCandidate[] {
   const out: TargetCandidate[] = [];
   for (const c of view.intel.impactContacts) {
     out.push({
@@ -117,7 +89,7 @@ function collectTargets(view: FactionView): TargetCandidate[] {
   return out;
 }
 
-function samplePointInDisc(view: FactionView, rng: Rng, center: Vec2, radius: number): Vec2 {
+export function samplePointInDisc(view: FactionView, rng: Rng, center: Vec2, radius: number): Vec2 {
   const r = radius * Math.sqrt(rng.next());
   const a = rng.next() * Math.PI * 2;
   const lo = view.terrain.playableMinCoord + 1;
@@ -132,7 +104,7 @@ function samplePointInDisc(view: FactionView, rng: Rng, center: Vec2, radius: nu
  * Wind-compensated aim using only the public zero-wind `solveAimForTarget` seam:
  * iteratively shifts a virtual aim point upwind by `0.5 * a * t^2`.
  */
-function solveAim(
+export function solveAim(
   view: FactionView,
   unit: FriendlyUnitView,
   target: Vec3,
@@ -164,7 +136,7 @@ function solveAim(
   return { azimuthDeg: solved.azimuthDeg, elevationDeg, powerPct: solved.powerPct };
 }
 
-function isSafeAim(view: FactionView, unit: FriendlyUnitView, aim: AimSolution): boolean {
+export function isSafeAim(view: FactionView, unit: FriendlyUnitView, aim: AimSolution): boolean {
   const preview = previewAim(view, unit.id, aim);
   if (preview.outOfBounds || preview.landingPoint === null || preview.clipRisk.hasRisk) {
     return false;
@@ -186,7 +158,7 @@ function orderedShooters(view: FactionView): FriendlyUnitView[] {
   return ready.sort((a, b) => (a.unitClass === 'mlrs' ? -1 : 0) - (b.unitClass === 'mlrs' ? -1 : 0));
 }
 
-function chooseShot(
+export function chooseShot(
   view: FactionView,
   rng: Rng,
   windCompensation: number,
@@ -207,7 +179,7 @@ function chooseShot(
 }
 
 /** Picks a reachable Scoot destination past the unit's lock-reset ring, away from the rest of its Battery. */
-function chooseScootDestination(view: FactionView, unit: FriendlyUnitView, rng: Rng): Vec2 | null {
+export function chooseScootDestination(view: FactionView, unit: FriendlyUnitView, rng: Rng): Vec2 | null {
   if (unit.destroyed || unit.isPinned || unit.remainingBudgetMeters < 2) return null;
   const field = computeScootField(view, unit.id);
   if (field.isPinned) return null;
@@ -248,50 +220,25 @@ function chooseScootDestination(view: FactionView, unit: FriendlyUnitView, rng: 
   return null;
 }
 
-/**
- * Plays one full player turn (fire, optional Scoot, end turn). The caller guarantees it is
- * the player's turn and the match is not over.
- */
-export function playPlayerTurn(
-  engine: MatchEngine,
-  profile: PlayerProfile,
-  rng: Rng,
-  side: FactionSide = 'north',
-): PlayerTurnReport {
-  let fired = false;
-  let scooted = false;
-  let clearedLock = false;
-
-  const view = engine.getFactionView(side);
-  const shot = chooseShot(view, rng, profile.windCompensation);
-  if (shot) {
-    const res = engine.dispatch(side, { type: 'fire', unitId: shot.unit.id, aim: shot.aim });
-    fired = res.ok;
-    if (res.ok && engine.isMatchOver() === null) {
-      const wantsScoot =
-        profile.scoot === 'always' || (profile.scoot === 'half' && rng.next() < 0.5);
-      if (wantsScoot) {
-        const unit = res.view.friendlyUnits.find((u) => u.id === shot.unit.id);
-        const dest = unit ? chooseScootDestination(res.view, unit, rng) : null;
-        if (dest) {
-          const moveRes = engine.dispatch(side, {
-            type: 'move',
-            unitId: shot.unit.id,
-            destination: dest,
-          });
-          if (moveRes.ok) {
-            scooted = true;
-            clearedLock =
-              moveRes.view.friendlyUnits.find((u) => u.id === shot.unit.id)?.lockResetCleared ?? false;
-          }
+/** Fires at the freshest intel, then Scoots the firing Unit never, always or half of the time. */
+export function createScootBot(scoot: ScootPolicy): PlaytestBot {
+  return {
+    name: `${scoot}-scoot`,
+    description: `Fires at the freshest intel every turn and Scoots after firing: ${scoot}.`,
+    start: ({ rng, windCompensation }) => ({
+      nextCommand(view, done) {
+        const last = done.at(-1);
+        if (!last) {
+          const shot = chooseShot(view, rng, windCompensation);
+          if (shot) return { type: 'fire', unitId: shot.unit.id, aim: shot.aim };
+        } else if (last.type === 'fire') {
+          const wantsScoot = scoot === 'always' || (scoot === 'half' && rng.next() < 0.5);
+          const unit = view.friendlyUnits.find((u) => u.id === last.unitId);
+          const destination = wantsScoot && unit ? chooseScootDestination(view, unit, rng) : null;
+          if (destination) return { type: 'move', unitId: last.unitId, destination };
         }
-      }
-    }
-  }
-
-  if (engine.isMatchOver() === null) {
-    const end = engine.dispatch(side, { type: 'end_turn' });
-    if (!end.ok) throw new Error(`end_turn rejected: ${end.code} ${end.message}`);
-  }
-  return { fired, scooted, clearedLock };
+        return { type: 'end_turn' };
+      },
+    }),
+  };
 }

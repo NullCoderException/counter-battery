@@ -5,13 +5,13 @@ import {
   UNIT_PROFILES,
 } from '../../src/contracts/sim';
 import {
-  longestQuietRun,
   runMatch,
   summarize,
   type MatchRecord,
 } from '../../scripts/balance/harness';
+import { makeProfile } from '../../scripts/balance/bots';
 import { formatTable } from '../../scripts/balance/main';
-import { makeProfile } from '../../scripts/balance/player-bot';
+import { longestQuietRun } from '../../scripts/balance/match-log';
 import {
   applyRulesetOverrides,
   findRuleset,
@@ -206,7 +206,7 @@ describe('quiet-run and no-fire metrics (issue #119)', () => {
       });
       expect(m.result).toBe('unfinished');
       expect(m.damageToAi + m.damageToPlayer).toBe(0);
-      expect(m.longestQuietRun).toBe(6);
+      expect(m.shape.longestQuietRun).toBe(6);
     } finally {
       restore();
     }
@@ -222,7 +222,7 @@ describe('quiet-run and no-fire metrics (issue #119)', () => {
     const record = (over: Partial<MatchRecord>): MatchRecord => ({ ...base, ...over });
     const records = Array.from({ length: 10 }, (_, i) =>
       record({
-        longestQuietRun: 10 - i,
+        shape: { ...base.shape, longestQuietRun: 10 - i },
         playerTurns: 5,
         aiTurns: 5,
         noFireTurns: i < 5 ? 1 : 2,
