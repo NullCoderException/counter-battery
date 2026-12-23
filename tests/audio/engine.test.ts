@@ -144,12 +144,10 @@ describe('Procedural audio engine (issue #60)', () => {
 
     rig.engine.handleCue(launch('howitzer_shell_155mm'));
     expect(rig.voices.map((v) => v.kind)).toEqual(['howitzer_discharge']);
-    // A thump (oscillator) plus the noise crack and body.
-    expect(rig.fake.sources.map((s) => s.kind).sort()).toEqual([
-      'buffer-source',
-      'buffer-source',
-      'oscillator',
-    ]);
+    // A thump (oscillator) under the noise crack, blast and tail.
+    const kinds = rig.fake.sources.map((s) => s.kind);
+    expect(kinds.filter((k) => k === 'oscillator')).toHaveLength(1);
+    expect(kinds.filter((k) => k === 'buffer-source').length).toBeGreaterThanOrEqual(3);
     for (const source of rig.fake.sources) {
       expect(source.startTime).toBe(0);
       expect(source.stopTime).toBeGreaterThan(0);
@@ -166,6 +164,14 @@ describe('Procedural audio engine (issue #60)', () => {
     rig.engine.handleCue({ type: 'incoming_visible', timeSec: 0, unitClass: 'howitzer' });
     rig.engine.handleCue({ type: 'turn_held_fire', timeSec: 0, durationSec: 1, side: 'south' });
     expect(rig.voices.map((v) => v.kind)).toEqual(['howitzer_discharge', 'mlrs_ignition', 'impact']);
+  });
+
+  it('builds a rocket ignition from noise alone, with no drum-like tone (issue #108)', () => {
+    const rig = createRig();
+    gesture();
+    rig.engine.handleCue(launch('mlrs_rocket'));
+    expect(rig.fake.sources.length).toBeGreaterThan(0);
+    expect(rig.fake.sources.every((s) => s.kind === 'buffer-source')).toBe(true);
   });
 
   it('scales impacts by ordnance type and camera distance only, never by who fired', () => {
