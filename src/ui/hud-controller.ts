@@ -87,6 +87,9 @@ export function createHudController(
       matchEndModal.update(hudState);
       revealPanel.update(hudState);
 
+      // Lets the phone layout drop the spent Fire Control dock once the match is over.
+      root.dataset.matchOver = hudState.matchOutcome !== null ? 'true' : 'false';
+
       const isPlayback = hudState.playbackPhase !== 'idle';
       bottomRow.dataset.playbackActive = isPlayback ? 'true' : 'false';
       const pillText = isPlayback ? hudState.statusPillText : null;

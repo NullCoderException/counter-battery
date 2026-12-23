@@ -643,8 +643,42 @@ export function buildDioramaRenderer(): DioramaRenderer {
 
       let playbackTapStart: { x: number; y: number } | null = null;
 
+      // Touch: a finger commits nothing on contact, so that a second finger can still turn the
+      // gesture into a camera pinch. A tap acts on release (select, aim, Scoot, pin); a drag aims
+      // in Aim mode and only previews the path in Scoot mode, so a Scoot is never spent by a swipe.
+      const TOUCH_TAP_SLOP_PX = 10;
+      const activeTouchIds = new Set<number>();
+      let pendingTouch: { id: number; x: number; y: number; moved: boolean } | null = null;
+
+      const cancelTouchGesture = (): void => {
+        pendingTouch = null;
+        playbackTapStart = null;
+        isTerrainDragging = false;
+        isShiftBending = false;
+      };
+
       const onPointerDown = (event: PointerEvent): void => {
         if (event.button !== 0 || event.altKey) return;
+        if (event.pointerType === 'touch') {
+          activeTouchIds.add(event.pointerId);
+          if (activeTouchIds.size > 1) {
+            cancelTouchGesture();
+            return;
+          }
+          if (timelinePlayer?.isPlaying()) {
+            playbackTapStart = { x: event.clientX, y: event.clientY };
+            return;
+          }
+          pendingTouch = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+          if (latestInteraction?.mode === 'scoot') {
+            callbacks.onTerrainHover(pickTerrain(event));
+          }
+          return;
+        }
+        handlePrimaryPress(event);
+      };
+
+      const handlePrimaryPress = (event: PointerEvent): void => {
         if (timelinePlayer?.isPlaying()) {
           playbackTapStart = { x: event.clientX, y: event.clientY };
           return;
@@ -686,6 +720,24 @@ export function buildDioramaRenderer(): DioramaRenderer {
           isTerrainDragging = false;
           isShiftBending = false;
         }
+        if (event.pointerType === 'touch') {
+          if (!pendingTouch || pendingTouch.id !== event.pointerId) return;
+          if (
+            !pendingTouch.moved &&
+            Math.hypot(event.clientX - pendingTouch.x, event.clientY - pendingTouch.y) <
+              TOUCH_TAP_SLOP_PX
+          ) {
+            return;
+          }
+          pendingTouch.moved = true;
+          const mode = latestInteraction?.mode;
+          if (mode === 'aim') {
+            isTerrainDragging = true;
+          } else {
+            if (mode === 'scoot') callbacks.onTerrainHover(pickTerrain(event));
+            return;
+          }
+        }
         if (isShiftBending) {
           if (!event.shiftKey && isTerrainDragging) {
             isShiftBending = false;
@@ -715,6 +767,17 @@ export function buildDioramaRenderer(): DioramaRenderer {
       };
 
       const onPointerUp = (event: PointerEvent): void => {
+        if (event.pointerType === 'touch') {
+          activeTouchIds.delete(event.pointerId);
+          const touch = pendingTouch;
+          if (touch && touch.id === event.pointerId) {
+            pendingTouch = null;
+            if (event.type === 'pointerup' && !touch.moved) {
+              handlePrimaryPress(event);
+            }
+          }
+          if (event.type !== 'pointerup') playbackTapStart = null;
+        }
         if (playbackTapStart !== null) {
           const dist = Math.hypot(event.clientX - playbackTapStart.x, event.clientY - playbackTapStart.y);
           playbackTapStart = null;
@@ -733,10 +796,12 @@ export function buildDioramaRenderer(): DioramaRenderer {
       domEl.addEventListener('pointerdown', onPointerDown);
       window.addEventListener('pointermove', onPointerMove);
       window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
       disposePointerAim = () => {
         domEl.removeEventListener('pointerdown', onPointerDown);
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
       };
 
       if (typeof ResizeObserver !== 'undefined') {

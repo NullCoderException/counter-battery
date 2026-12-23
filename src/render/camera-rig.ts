@@ -5,9 +5,9 @@ import type { CameraSphericalPose } from './shot-camera';
 
 export interface CameraBookmarkPose {
   readonly target: THREE.Vector3;
-  readonly radius: number;
-  readonly theta: number;
-  readonly phi: number;
+  radius: number;
+  theta: number;
+  phi: number;
 }
 
 export interface CameraRigOptions {
@@ -34,6 +34,8 @@ const MIN_RADIUS = 62;
 const MAX_RADIUS = 360;
 const MIN_PHI = 0.26;
 const MAX_PHI = 1.38;
+/** How far the look-at point may slide from the Battlefield centre (it is 256 m across). */
+const PAN_LIMIT = 140;
 
 /**
  * Default Whole-Valley diorama framing: behind the Player's `-Z` (north) half, swung
@@ -51,6 +53,71 @@ const DEFAULT_VALLEY_PHI = 0.75;
 const DEFAULT_VALLEY_RADIUS = 330;
 const DEFAULT_VALLEY_TARGET_X = -30;
 const DEFAULT_VALLEY_TARGET_Z = -30;
+
+/**
+ * How the Whole-Valley view is framed for a viewport. The HUD covers different parts of a phone
+ * screen than of a desktop one, so the picture is shifted into the part left free and, on a
+ * portrait phone, the Battlefield is seen end-on through a wider lens so it fits the width.
+ * The size limits match the phone media queries in `src/ui/hud-mobile.css`.
+ */
+export interface ViewportFraming {
+  readonly kind: 'desktop' | 'phone-portrait' | 'phone-landscape';
+  readonly fovDeg: number;
+  readonly maxRadius: number;
+  readonly valleyTheta: number;
+  readonly valleyPhi: number;
+  readonly valleyRadius: number;
+  readonly valleyTargetX: number;
+  readonly valleyTargetZ: number;
+  /** Where the middle of the picture sits, as a shift from the screen centre (fraction of its size). */
+  readonly centreShiftX: number;
+  readonly centreShiftY: number;
+}
+
+const DESKTOP_FRAMING: ViewportFraming = {
+  kind: 'desktop',
+  fovDeg: 45,
+  maxRadius: MAX_RADIUS,
+  valleyTheta: DEFAULT_VALLEY_THETA,
+  valleyPhi: DEFAULT_VALLEY_PHI,
+  valleyRadius: DEFAULT_VALLEY_RADIUS,
+  valleyTargetX: DEFAULT_VALLEY_TARGET_X,
+  valleyTargetZ: DEFAULT_VALLEY_TARGET_Z,
+  centreShiftX: 0,
+  centreShiftY: 0,
+};
+
+const PHONE_PORTRAIT_FRAMING: ViewportFraming = {
+  kind: 'phone-portrait',
+  fovDeg: 60,
+  maxRadius: 680,
+  valleyTheta: Math.PI,
+  valleyPhi: 0.62,
+  valleyRadius: 580,
+  valleyTargetX: 0,
+  valleyTargetZ: -18,
+  centreShiftX: 0,
+  centreShiftY: -0.12,
+};
+
+const PHONE_LANDSCAPE_FRAMING: ViewportFraming = {
+  kind: 'phone-landscape',
+  fovDeg: 45,
+  maxRadius: MAX_RADIUS,
+  valleyTheta: DEFAULT_VALLEY_THETA,
+  valleyPhi: DEFAULT_VALLEY_PHI,
+  valleyRadius: DEFAULT_VALLEY_RADIUS,
+  valleyTargetX: DEFAULT_VALLEY_TARGET_X,
+  valleyTargetZ: DEFAULT_VALLEY_TARGET_Z,
+  centreShiftX: -0.17,
+  centreShiftY: 0.04,
+};
+
+export function framingForViewport(width: number, height: number): ViewportFraming {
+  if (height > width && width <= 760) return PHONE_PORTRAIT_FRAMING;
+  if (width > height && height <= 520) return PHONE_LANDSCAPE_FRAMING;
+  return DESKTOP_FRAMING;
+}
 
 function wrapAngleDelta(delta: number): number {
   let d = (delta + Math.PI) % (Math.PI * 2);
@@ -119,6 +186,85 @@ export function createCameraRig(
   };
 
   let latestView: FactionView | null = null;
+  let framing: ViewportFraming = DESKTOP_FRAMING;
+  let meanTerrainY = 10;
+
+  const clampRadius = (value: number): number =>
+    Math.max(MIN_RADIUS, Math.min(framing.maxRadius, value));
+
+  /**
+   * Applies the framing for a viewport size. When the kind of viewport changes (first layout,
+   * or the phone is turned), the camera returns to the Whole-Valley view for the new shape.
+   */
+  const applyViewport = (viewWidth: number, viewHeight: number): void => {
+    const w = Math.max(1, viewWidth);
+    const h = Math.max(1, viewHeight);
+    viewportHeight = h;
+    const next = framingForViewport(w, h);
+    const kindChanged = next.kind !== framing.kind;
+    framing = next;
+    camera.aspect = w / h;
+    camera.fov = next.fovDeg;
+    if (next.centreShiftX !== 0 || next.centreShiftY !== 0) {
+      camera.setViewOffset(w, h, -next.centreShiftX * w, -next.centreShiftY * h, w, h);
+    } else {
+      camera.clearViewOffset();
+    }
+    camera.updateProjectionMatrix();
+
+    const valley = bookmarks.valley;
+    valley.target.set(next.valleyTargetX, meanTerrainY, next.valleyTargetZ);
+    valley.radius = next.valleyRadius;
+    valley.theta = next.valleyTheta;
+    valley.phi = next.valleyPhi;
+    if (kindChanged) {
+      target.copy(valley.target);
+      radius = valley.radius;
+      theta = valley.theta;
+      phi = valley.phi;
+      snapGoalToCurrent();
+      updateCameraTransform();
+    }
+  };
+
+  // Touch: two fingers pinch to zoom, drag to slide the view over the Battlefield and twist to
+  // turn it, as on a map. One finger keeps the mouse rules (off-map drag orbits).
+  interface TwoFingerSample {
+    readonly distance: number;
+    readonly midX: number;
+    readonly midY: number;
+    readonly angle: number;
+  }
+  const touchPoints = new Map<number, { x: number; y: number }>();
+  let lastPinch: TwoFingerSample | null = null;
+  let viewportHeight = Math.max(1, height);
+
+  const readPinch = (): TwoFingerSample | null => {
+    if (touchPoints.size < 2) return null;
+    const [a, b] = [...touchPoints.values()] as [{ x: number; y: number }, { x: number; y: number }];
+    return {
+      distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
+      midX: (a.x + b.x) / 2,
+      midY: (a.y + b.y) / 2,
+      angle: Math.atan2(b.y - a.y, b.x - a.x),
+    };
+  };
+
+  const applyTwoFingerMove = (prev: TwoFingerSample, next: TwoFingerSample): void => {
+    radius = clampRadius((radius * prev.distance) / next.distance);
+    theta += wrapAngleDelta(next.angle - prev.angle);
+
+    // Slide the look-at point so the ground follows the fingers.
+    const metersPerPixel =
+      (2 * radius * Math.tan((camera.fov * Math.PI) / 360)) / viewportHeight;
+    const dx = (next.midX - prev.midX) * metersPerPixel;
+    const dy = ((next.midY - prev.midY) * metersPerPixel) / Math.max(0.35, Math.cos(phi));
+    const sinT = Math.sin(theta);
+    const cosT = Math.cos(theta);
+    target.x = Math.max(-PAN_LIMIT, Math.min(PAN_LIMIT, target.x - cosT * dx - sinT * dy));
+    target.z = Math.max(-PAN_LIMIT, Math.min(PAN_LIMIT, target.z + sinT * dx - cosT * dy));
+  };
+
   let isDragging = false;
   let lastPointerX = 0;
   let lastPointerY = 0;
@@ -149,6 +295,19 @@ export function createCameraRig(
   };
 
   const onPointerDown = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch') {
+      touchPoints.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const pinch = readPinch();
+      if (pinch) {
+        if (options.isCinematicActive?.() === true) {
+          options.onManualOverride?.();
+        }
+        snapGoalToCurrent();
+        isDragging = true;
+        lastPinch = pinch;
+        return;
+      }
+    }
     const cinematicActive = options.isCinematicActive?.() === true;
     const isExplicitOrbit = event.button === 2 || (event.button === 0 && event.altKey);
     const isCinematicDragOrbit = cinematicActive && event.button === 0;
@@ -170,6 +329,21 @@ export function createCameraRig(
   };
 
   const onPointerMove = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch') {
+      const point = touchPoints.get(event.pointerId);
+      if (point) {
+        point.x = event.clientX;
+        point.y = event.clientY;
+      }
+      const pinch = readPinch();
+      if (pinch) {
+        if (lastPinch) applyTwoFingerMove(lastPinch, pinch);
+        lastPinch = pinch;
+        snapGoalToCurrent();
+        updateCameraTransform();
+        return;
+      }
+    }
     if (!isDragging) return;
     const dx = event.clientX - lastPointerX;
     const dy = event.clientY - lastPointerY;
@@ -183,7 +357,11 @@ export function createCameraRig(
     updateCameraTransform();
   };
 
-  const onPointerUp = (): void => {
+  const onPointerUp = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch') {
+      touchPoints.delete(event.pointerId);
+      lastPinch = null;
+    }
     isDragging = false;
   };
 
@@ -193,7 +371,7 @@ export function createCameraRig(
       options.onManualOverride?.();
       snapGoalToCurrent();
     }
-    goalRadius = Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, goalRadius + event.deltaY * 0.18));
+    goalRadius = clampRadius(goalRadius + event.deltaY * 0.18);
     radius = goalRadius;
     updateCameraTransform();
   };
@@ -205,9 +383,11 @@ export function createCameraRig(
   domElement.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('pointermove', onPointerMove);
   window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerUp);
   domElement.addEventListener('wheel', onWheel, { passive: false });
   domElement.addEventListener('contextmenu', onContextMenu);
 
+  applyViewport(width, height);
   updateCameraTransform();
 
   return {
@@ -218,7 +398,8 @@ export function createCameraRig(
       latestView = view;
 
       const meanY = computeMeanTerrainY(view.terrain.heights);
-      bookmarks.valley.target.set(DEFAULT_VALLEY_TARGET_X, meanY, DEFAULT_VALLEY_TARGET_Z);
+      meanTerrainY = meanY;
+      bookmarks.valley.target.set(framing.valleyTargetX, meanY, framing.valleyTargetZ);
 
       const aliveFriendly = view.friendlyUnits.filter((u) => !u.destroyed);
       if (aliveFriendly.length > 0) {
@@ -311,7 +492,7 @@ export function createCameraRig(
 
     setGoalPose(pose: CameraSphericalPose, dampingRate = DAMPING_RATE): void {
       goalTarget.set(pose.target.x, pose.target.y, pose.target.z);
-      goalRadius = Math.max(MIN_RADIUS, Math.min(MAX_RADIUS, pose.radius));
+      goalRadius = clampRadius(pose.radius);
       goalTheta = pose.theta;
       goalPhi = Math.max(MIN_PHI, Math.min(MAX_PHI, pose.phi));
       activeDampingRate = dampingRate;
@@ -348,14 +529,14 @@ export function createCameraRig(
     },
 
     resize(nextWidth: number, nextHeight: number): void {
-      camera.aspect = Math.max(1, nextWidth) / Math.max(1, nextHeight);
-      camera.updateProjectionMatrix();
+      applyViewport(nextWidth, nextHeight);
     },
 
     dispose(): void {
       domElement.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerUp);
       domElement.removeEventListener('wheel', onWheel);
       domElement.removeEventListener('contextmenu', onContextMenu);
     },
