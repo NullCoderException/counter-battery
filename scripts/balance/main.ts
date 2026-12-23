@@ -2,23 +2,40 @@
  * `npm run balance` entry point (issue #57). Loaded through Vite's module runner by
  * `scripts/balance/run.mjs` so it can import the TypeScript sources directly.
  *
- * Usage: npm run balance -- [--matches N] [--seed S] [--max-rounds R]
- *          [--difficulty recruit,standard,veteran] [--scoot never,always,half]
- *          [--wind on|off|both] [--ruleset baseline,candidate-a,...] [--list-rulesets]
- *          [--overrides '<RulesetOverrides JSON>']
+ * Usage: npm run balance -- [--mode bot-vs-ai|ai-vs-ai] [--matches N] [--seed S] [--max-rounds R]
+ *          [--audit] [--ruleset baseline,candidate-a,...] [--overrides '<RulesetOverrides JSON>']
+ *   bot-vs-ai (default): [--difficulty recruit,standard,veteran] [--wind on|off|both]
+ *          [--bot always-scoot,...] or its older form [--scoot never,always,half]
+ *   ai-vs-ai: [--matchup standard:standard,veteran:standard,...] [--swap-sides]
+ *   npm run balance -- --list-rulesets | --list-bots
+ *
+ * `--matches` counts seeds. With `--swap-sides` each seed is played 2 or 4 times (see `duel.ts`).
  *
  * Stdout is deterministic for a given argument set; timing goes to stderr.
  */
 
 import type { DifficultyPreset } from '../../src/contracts/sim';
+import { formatAudit, type AuditEntry } from './audit';
+import { BOTS, findBot, makeBotProfile, REFERENCE_BOTS, type PlayerProfile } from './bots';
+import {
+  duelLegs,
+  isMirror,
+  matchupName,
+  runDuel,
+  summarizeDuels,
+  type DuelRecord,
+  type DuelSummary,
+  type Matchup,
+} from './duel';
 import {
   runMatch,
   summarize,
-  UNIT_CLASSES,
   type CellSummary,
   type FireActionsByClass,
+  type ShapeSummary,
 } from './harness';
-import { makeProfile, SCOOT_POLICIES, type PlayerProfile, type ScootPolicy } from './player-bot';
+import { ACTION_MIX, UNIT_CLASSES, type MatchLog } from './match-log';
+import { SCOOT_POLICIES } from './player-bot';
 import {
   applyRulesetOverrides,
   findRuleset,
@@ -29,25 +46,53 @@ import {
 
 const DIFFICULTIES: readonly DifficultyPreset[] = ['recruit', 'standard', 'veteran'];
 
+const MODES = ['bot-vs-ai', 'ai-vs-ai'] as const;
+
+/** Flags that only mean something in one mode; using one in the other is an error. */
+const MODE_FLAGS: Readonly<Record<(typeof MODES)[number], readonly string[]>> = {
+  'bot-vs-ai': ['--difficulty', '--scoot', '--bot', '--wind'],
+  'ai-vs-ai': ['--matchup', '--swap-sides'],
+};
+
+/** The three mirrors, then each preset against every one below it. */
+export const DEFAULT_MATCHUPS: readonly Matchup[] = [
+  { a: 'recruit', b: 'recruit' },
+  { a: 'standard', b: 'standard' },
+  { a: 'veteran', b: 'veteran' },
+  { a: 'standard', b: 'recruit' },
+  { a: 'veteran', b: 'standard' },
+  { a: 'veteran', b: 'recruit' },
+];
+
 export interface BalanceOptions {
+  readonly mode: (typeof MODES)[number];
   readonly matches: number;
   readonly seed: number;
   readonly maxRounds: number;
   readonly difficulties: readonly DifficultyPreset[];
-  readonly scoot: readonly ScootPolicy[];
+  /** Registered bot names (`bot-vs-ai`). */
+  readonly bots: readonly string[];
   readonly wind: 'on' | 'off' | 'both';
+  readonly matchups: readonly Matchup[];
+  readonly swapSides: boolean;
+  /** Also print the worst seeds of every cell. */
+  readonly audit: boolean;
   readonly rulesets: readonly string[];
   /** Ad-hoc overrides from `--overrides <json>`, run as an extra `custom` ruleset. */
   readonly customOverrides: RulesetOverrides | null;
 }
 
 export const DEFAULT_OPTIONS: BalanceOptions = {
+  mode: 'bot-vs-ai',
   matches: 10,
   seed: 1,
   maxRounds: 100,
   difficulties: DIFFICULTIES,
-  scoot: SCOOT_POLICIES,
+  bots: REFERENCE_BOTS.map((b) => b.name),
   wind: 'on',
+  matchups: DEFAULT_MATCHUPS,
+  swapSides: false,
+  audit: false,
   rulesets: ['baseline'],
   customOverrides: null,
 };
@@ -68,14 +113,47 @@ function parsePositiveInt(raw: string | undefined, flag: string): number {
   return n;
 }
 
-export function parseArgs(argv: readonly string[]): BalanceOptions | 'list' {
+function parseMatchup(raw: string): Matchup {
+  const [a, b, ...rest] = parseList(raw.replaceAll(':', ','), DIFFICULTIES, '--matchup');
+  if (!a || !b || rest.length > 0) {
+    throw new Error(`--matchup expects pairs such as veteran:standard, got '${raw}'.`);
+  }
+  return { a, b };
+}
+
+export function parseArgs(
+  argv: readonly string[],
+): BalanceOptions | 'list-rulesets' | 'list-bots' {
   let opts: BalanceOptions = { ...DEFAULT_OPTIONS };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i]!;
     const value = argv[i + 1];
     switch (flag) {
       case '--list-rulesets':
-        return 'list';
+        return 'list-rulesets';
+      case '--list-bots':
+        return 'list-bots';
+      case '--mode': {
+        const [mode] = parseList(value ?? '', MODES, flag);
+        if (!mode) throw new Error(`--mode expects ${MODES.join(' or ')}.`);
+        opts = { ...opts, mode };
+        i += 1;
+        break;
+      }
+      case '--matchup':
+        opts = { ...opts, matchups: (value ?? '').split(',').map(parseMatchup) };
+        i += 1;
+        break;
+      case '--swap-sides':
+        opts = { ...opts, swapSides: true };
+        break;
+      case '--audit':
+        opts = { ...opts, audit: true };
+        break;
+      case '--bot':
+        opts = { ...opts, bots: parseList(value ?? '', BOTS.map((b) => b.name), flag) };
+        i += 1;
+        break;
       case '--matches':
         opts = { ...opts, matches: parsePositiveInt(value, flag) };
         i += 1;
@@ -93,7 +171,10 @@ export function parseArgs(argv: readonly string[]): BalanceOptions | 'list' {
         i += 1;
         break;
       case '--scoot':
-        opts = { ...opts, scoot: parseList(value ?? '', SCOOT_POLICIES, flag) };
+        opts = {
+          ...opts,
+          bots: parseList(value ?? '', SCOOT_POLICIES, flag).map((p) => `${p}-scoot`),
+        };
         i += 1;
         break;
       case '--wind': {
@@ -122,17 +203,23 @@ export function parseArgs(argv: readonly string[]): BalanceOptions | 'list' {
         throw new Error(`Unknown argument '${flag}'.`);
     }
   }
+  for (const mode of MODES) {
+    const stray = mode === opts.mode ? undefined : MODE_FLAGS[mode].find((f) => argv.includes(f));
+    if (stray) throw new Error(`${stray} only applies to --mode ${mode}.`);
+  }
   return opts;
 }
 
 function profilesFor(opts: BalanceOptions): PlayerProfile[] {
   const winds = opts.wind === 'both' ? [false, true] : [opts.wind === 'on'];
   const out: PlayerProfile[] = [];
-  for (const scoot of opts.scoot) for (const w of winds) out.push(makeProfile(scoot, w));
+  for (const name of opts.bots) for (const w of winds) out.push(makeBotProfile(findBot(name), w));
   return out;
 }
 
 const pct = (v: number) => `${Math.round(v * 100)}%`;
+/** Win rates in duels are read against bands a few points wide, so they keep a decimal. */
+const pct1 = (v: number) => `${(v * 100).toFixed(1)}%`;
 const fix = (v: number, d = 2) => v.toFixed(d);
 const rounds = (v: number | null, cap: number) => (v === null ? `>${cap}` : String(v));
 const quiet = (v: number | null) => (v === null ? 'n/a' : String(v));
@@ -152,11 +239,129 @@ export function formatTable(cells: readonly CellSummary[], maxRounds: number): s
   return [header, sep, ...rows].join('\n');
 }
 
+export function formatDuelTable(cells: readonly DuelSummary[], maxRounds: number): string {
+  const header =
+    '| A vs B | Matches | A win | B win | Draw | Unfin. | North win | South win | Opening side win | Median rds | p90 rds | A contact/shot | B contact/shot | A dmg/turn | B dmg/turn | Median quiet run | p90 quiet run | No-fire turns |';
+  const sep = '|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|';
+  const rows = cells.map((c) => {
+    // In a mirror A and B are the same AI, and without a swap the opener is always North.
+    const vs = (v: number) => (isMirror(c.matchup) ? 'n/a' : pct1(v));
+    const opener = c.swapSides ? pct1(c.openerWinRate) : 'n/a';
+    return (
+      `| ${matchupName(c.matchup)} | ${c.matches} | ${vs(c.aWinRate)} | ${vs(c.bWinRate)} | ${pct1(c.drawRate)} | ${pct1(c.unfinishedRate)} |` +
+      ` ${pct1(c.northWinRate)} | ${pct1(c.southWinRate)} | ${opener} | ${rounds(c.medianRounds, maxRounds)} | ${rounds(c.p90Rounds, maxRounds)} |` +
+      ` ${pct(c.aContactRate)} | ${pct(c.bContactRate)} | ${fix(c.aDamagePerTurn)} | ${fix(c.bDamagePerTurn)} |` +
+      ` ${quiet(c.medianQuietRun)} | ${quiet(c.p90QuietRun)} | ${pct(c.noFireTurnRate)} |`
+    );
+  });
+  return [header, sep, ...rows].join('\n');
+}
+
+export function formatShapeTable(cells: readonly ShapeSummary[], maxRounds: number): string {
+  const mix = ACTION_MIX.map((m) => m.label).join(' / ');
+  const header = `| Match shape | First blood, median rd | First blood, p90 rd | Endgame drag, median rds | Endgame drag, p90 rds | Share of turns: ${mix} |`;
+  const sep = '|---|--:|--:|--:|--:|---|';
+  const drag = (v: number | null) => (v === null ? 'unfin.' : String(v));
+  const rows = cells.map((c) => {
+    const shares = c.actionMix.map((m) => `${m.who}: ${m.shares.map(pct).join(' / ')}`);
+    return `| ${c.label} | ${rounds(c.medianFirstBlood, maxRounds)} | ${rounds(c.p90FirstBlood, maxRounds)} | ${drag(c.medianEndgameDrag)} | ${drag(c.p90EndgameDrag)} | ${shares.join('; ')} |`;
+  });
+  return [header, sep, ...rows].join('\n');
+}
+
+/** A few refusals are normal for the reference bots; a pile of them means a bot is broken. */
+function noteRejections(cell: string, logs: readonly MatchLog[]): void {
+  const count = logs.reduce((sum, log) => sum + log.rejectedCommands, 0);
+  if (count > 0) process.stderr.write(`[balance] ${cell}: ${count} commands rejected\n`);
+}
+
+interface CellReport {
+  readonly tables: readonly string[];
+  readonly audits: readonly string[];
+  readonly matches: number;
+}
+
+function playBotCells(opts: BalanceOptions, seeds: readonly number[]): CellReport {
+  const cells: CellSummary[] = [];
+  const audits: string[] = [];
+  for (const difficulty of opts.difficulties) {
+    for (const profile of profilesFor(opts)) {
+      const records = seeds.map((seed) =>
+        runMatch({ seed, difficulty, profile, maxRounds: opts.maxRounds }),
+      );
+      const cell = summarize(difficulty, profile.name, records);
+      cells.push(cell);
+      noteRejections(cell.shape.label, records.map((m) => m.log));
+      if (opts.audit) {
+        const entries = records.map((m) => ({
+          arrangement: '',
+          result: `player ${m.result}`,
+          log: m.log,
+          shape: m.shape,
+        }));
+        audits.push(formatAudit(cell.shape.label, entries));
+      }
+    }
+  }
+  return {
+    tables: [
+      formatTable(cells, opts.maxRounds),
+      formatShapeTable(cells.map((c) => c.shape), opts.maxRounds),
+    ],
+    audits,
+    matches: cells.length * seeds.length,
+  };
+}
+
+function toAuditEntry({ matchup, leg, log, shape }: DuelRecord): AuditEntry {
+  const seats = isMirror(matchup)
+    ? ''
+    : `${matchup.a} ${leg.aSide}, ${matchup.b} ${leg.aSide === 'north' ? 'south' : 'north'}, `;
+  const winner = log.winner === leg.aSide ? matchup.a : matchup.b;
+  return {
+    arrangement: `${seats}${leg.startingSide} opens`,
+    result:
+      log.winner === 'unfinished'
+        ? 'unfinished'
+        : log.winner === null
+          ? 'draw'
+          : `${winner} (${log.winner}) won`,
+    log,
+    shape,
+  };
+}
+
+function playDuelCells(opts: BalanceOptions, seeds: readonly number[]): CellReport {
+  const cells: DuelSummary[] = [];
+  const audits: string[] = [];
+  for (const matchup of opts.matchups) {
+    const legs = duelLegs(matchup, opts.swapSides);
+    const records = seeds.flatMap((seed) =>
+      legs.map((leg) => runDuel(matchup, leg, seed, opts.maxRounds)),
+    );
+    cells.push(summarizeDuels(matchup, opts.swapSides, records));
+    noteRejections(matchupName(matchup), records.map((r) => r.log));
+    if (opts.audit) {
+      audits.push(formatAudit(matchupName(matchup), records.map(toAuditEntry)));
+    }
+  }
+  return {
+    tables: [
+      formatDuelTable(cells, opts.maxRounds),
+      formatShapeTable(cells.map((c) => c.shape), opts.maxRounds),
+    ],
+    audits,
+    matches: cells.reduce((sum, c) => sum + c.matches, 0),
+  };
+}
+
 export function runBalance(opts: BalanceOptions, log: (line: string) => void): void {
-  const profiles = profilesFor(opts);
   const seeds = Array.from({ length: opts.matches }, (_, i) => opts.seed + i);
+  const isDuel = opts.mode === 'ai-vs-ai';
+  const size = `${opts.matches} ${isDuel ? 'seeds' : 'matches'} per cell`;
+  const swap = isDuel && opts.swapSides ? ', sides swapped' : '';
   log(
-    `Counter-Battery balance run: ${opts.matches} matches per cell, seeds ${seeds[0]}..${seeds[seeds.length - 1]}, cap ${opts.maxRounds} rounds.`,
+    `Counter-Battery ${isDuel ? 'AI-vs-AI' : 'balance'} run: ${size}${swap}, seeds ${seeds[0]}..${seeds[seeds.length - 1]}, cap ${opts.maxRounds} rounds.`,
   );
   log('');
   const rulesets: NamedRuleset[] = opts.rulesets.map(findRuleset);
@@ -170,16 +375,9 @@ export function runBalance(opts: BalanceOptions, log: (line: string) => void): v
   for (const ruleset of rulesets) {
     const started = performance.now();
     const restore = applyRulesetOverrides(ruleset.overrides);
-    const cells: CellSummary[] = [];
+    let report: CellReport;
     try {
-      for (const difficulty of opts.difficulties) {
-        for (const profile of profiles) {
-          const records = seeds.map((seed) =>
-            runMatch({ seed, difficulty, profile, maxRounds: opts.maxRounds }),
-          );
-          cells.push(summarize(difficulty, profile.name, records));
-        }
-      }
+      report = isDuel ? playDuelCells(opts, seeds) : playBotCells(opts, seeds);
     } finally {
       restore();
     }
@@ -187,18 +385,24 @@ export function runBalance(opts: BalanceOptions, log: (line: string) => void): v
     log('');
     log(ruleset.description);
     log('');
-    log(formatTable(cells, opts.maxRounds));
-    log('');
+    const intro = opts.audit
+      ? ['Open a worst seed in the browser with `?seed=<seed>`: same Battlefield, spawns and Turn 1 wind.']
+      : [];
+    for (const section of [...report.tables, ...intro, ...report.audits]) {
+      log(section);
+      log('');
+    }
     process.stderr.write(
-      `[balance] ${ruleset.name}: ${cells.length * seeds.length} matches in ${((performance.now() - started) / 1000).toFixed(1)} s\n`,
+      `[balance] ${ruleset.name}: ${report.matches} matches in ${((performance.now() - started) / 1000).toFixed(1)} s\n`,
     );
   }
 }
 
 export function main(argv: readonly string[]): void {
   const parsed = parseArgs(argv);
-  if (parsed === 'list') {
-    for (const r of NAMED_RULESETS) console.log(`${r.name}: ${r.description}`);
+  if (typeof parsed === 'string') {
+    const listed = parsed === 'list-bots' ? BOTS : NAMED_RULESETS;
+    for (const { name, description } of listed) console.log(`${name}: ${description}`);
     return;
   }
   runBalance(parsed, (line) => console.log(line));
