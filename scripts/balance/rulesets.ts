@@ -18,6 +18,7 @@
 
 import {
   AI_DIFFICULTY_PRESETS,
+  BATTERY_COMMAND_CONFIG,
   COUNTER_BATTERY_CONFIG,
   UNIT_PROFILES,
   WIND_CONFIG,
@@ -59,6 +60,8 @@ export interface RulesetOverrides {
     | 'impactContactExpiryTurns'
   >;
   readonly wind?: NumericLeaves<typeof WIND_CONFIG>;
+  /** Command Pips per turn (issue #111). The Fair AI plans for whatever number it is given. */
+  readonly batteryCommand?: NumericLeaves<typeof BATTERY_COMMAND_CONFIG>;
   readonly aiDifficulty?: Partial<Record<DifficultyPreset, AiDifficultyOverride>>;
 }
 
@@ -197,13 +200,12 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'pre-difficulty-2026-12',
     description:
-      'Fair AI presets before the 2026-12 difficulty tuning (issue #75): Recruit 60% wind compensation, 14 m aim spread, 50% MLRS post-fire Scoot; Veteran without scoot prediction or Howitzer focus. Standard is unchanged.',
+      'Fair AI aiming and prediction knobs before the 2026-12 difficulty tuning (issue #75): Recruit 60% wind compensation, 14 m aim spread; Veteran without scoot prediction or Howitzer focus. The post-fire Scoot chances of that tuning went with Single-Unit Activation (issue #111), so the numbers of its report cannot be reproduced any more.',
     overrides: {
       aiDifficulty: {
         recruit: {
           windCompensationFactor: 0.6,
           aimGroundSpreadMeters: 14,
-          mlrsPostFireScootProbability: 0.5,
         },
         veteran: {
           scootPrediction: false,
@@ -216,13 +218,12 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'difficulty-a',
     description:
-      'Difficulty separation for scooting play (issue #75, the shipped default since that change, so the same as baseline): Recruit 40% wind compensation, 26 m aim spread, 30% MLRS post-fire Scoot; Veteran scoot prediction (far bias 0.5) with Howitzer focus. Standard is unchanged.',
+      'Aiming and prediction knobs of the difficulty separation for scooting play (issue #75, still the shipped defaults, so the same as baseline): Recruit 40% wind compensation, 26 m aim spread; Veteran scoot prediction (far bias 0.5) with Howitzer focus.',
     overrides: {
       aiDifficulty: {
         recruit: {
           windCompensationFactor: 0.4,
           aimGroundSpreadMeters: 26,
-          mlrsPostFireScootProbability: 0.3,
         },
         veteran: {
           scootPrediction: true,
@@ -309,6 +310,11 @@ export function applyRulesetOverrides(overrides: RulesetOverrides): () => void {
         'COUNTER_BATTERY_CONFIG',
       ],
       [WIND_CONFIG as unknown as MutableRecord, overrides.wind, 'WIND_CONFIG'],
+      [
+        BATTERY_COMMAND_CONFIG as unknown as MutableRecord,
+        overrides.batteryCommand,
+        'BATTERY_COMMAND_CONFIG',
+      ],
       [
         AI_DIFFICULTY_PRESETS as unknown as MutableRecord,
         overrides.aiDifficulty,

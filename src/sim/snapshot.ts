@@ -34,9 +34,12 @@ export interface InternalUnit {
   x: number;
   z: number;
   hp: number;
+  /** Movement Budget bought with a Command Pip this turn and not yet driven. */
   remainingBudgetMeters: number;
-  reloadCooldownTurns: number;
+  /** Rack empty: needs a Manual Reload before the next Fire Action. */
+  needsReload: boolean;
   isPinned: boolean;
+  /** Fired this turn. */
   fireActionSpent: boolean;
   counterBatteryLockLevel: CounterBatteryLockLevel;
   lastFiredPosition: Vec2 | null;
@@ -71,7 +74,8 @@ export interface InternalMatchState {
   readonly prng: Prng;
   turnNumber: number;
   activeSide: FactionSide;
-  activatedUnitId: UnitId | null;
+  /** Unspent Command Pips of `activeSide`. */
+  remainingCommandPips: number;
   wind: WindVector;
   previousWind: WindVector | null;
   readonly initialHeights: Float32Array;
@@ -86,8 +90,9 @@ export interface InternalMatchState {
   nextProjectileSeq: number;
   nextIntelSeq: number;
   /**
-   * Unfinished opposing-view masked fire recap accumulated during the active turn (ADR-0005).
-   * Persisted in `MatchSnapshot` v2 so mid-turn snapshot/restore never drops a fired salvo.
+   * Unfinished opposing-view masked fire recap accumulated during the active turn (ADR-0005):
+   * every Fire Action of the turn so far, one after the other. Persisted in `MatchSnapshot` so a
+   * mid-turn snapshot/restore never drops a fired salvo.
    */
   pendingIncomingFireTimeline: ResolutionTimeline | null;
   /**
@@ -97,6 +102,16 @@ export interface InternalMatchState {
   lastIncomingTimeline: ResolutionTimeline | null;
   /** Write-only match record (#64); `null` when `MatchConfig.recordHistory` is false. */
   history: InternalHistory | null;
+}
+
+/**
+ * Version 3 (ADR-0006) replaced Single-Unit Activation and Reload Cooldown with the side's
+ * remaining Command Pips and each Unit's rack state, so older snapshots cannot be restored.
+ */
+const SNAPSHOT_VERSION = 3;
+
+function readCommandPips(value: JsonValue | undefined): number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
 }
 
 export const ZERO_WIND: WindVector = { x: 0, z: 0, speed: 0, headingDeg: 0 };
@@ -119,7 +134,7 @@ function serializeUnit(unit: InternalUnit): JsonObject {
     z: unit.z,
     hp: unit.hp,
     remainingBudgetMeters: unit.remainingBudgetMeters,
-    reloadCooldownTurns: unit.reloadCooldownTurns,
+    needsReload: unit.needsReload,
     isPinned: unit.isPinned,
     fireActionSpent: unit.fireActionSpent,
     counterBatteryLockLevel: unit.counterBatteryLockLevel,
@@ -202,7 +217,7 @@ function readUnits(value: JsonValue | undefined): InternalUnit[] {
       z: Number(item.z),
       hp: Number(item.hp),
       remainingBudgetMeters: Number(item.remainingBudgetMeters),
-      reloadCooldownTurns: Number(item.reloadCooldownTurns),
+      needsReload: Boolean(item.needsReload),
       isPinned: Boolean(item.isPinned),
       fireActionSpent: Boolean(item.fireActionSpent),
       counterBatteryLockLevel,
@@ -438,7 +453,16 @@ function readTimelineEvent(value: JsonValue): TimelineEvent | null {
         waypoints: Array.isArray(value.waypoints) ? value.waypoints.map(readVec3) : [],
         costMeters: Number(value.costMeters),
         remainingBudgetMeters: Number(value.remainingBudgetMeters),
+        commandPipCost: Number(value.commandPipCost) === 1 ? 1 : 0,
         lockResetCleared: Boolean(value.lockResetCleared),
+      };
+    case 'unit_reloaded':
+      return {
+        type: 'unit_reloaded',
+        timeSec,
+        durationSec: Number(value.durationSec),
+        side: readSide(value.side),
+        unitId: String(value.unitId),
       };
     case 'projectile_launched': {
       const ordnanceType: OrdnanceType = readOrdnanceType(value.ordnanceType);
@@ -628,7 +652,7 @@ export function cloneResolutionTimeline(timeline: ResolutionTimeline): Resolutio
 
 export function serializeMatchState(state: InternalMatchState): MatchSnapshot {
   return {
-    version: 2,
+    version: SNAPSHOT_VERSION,
     seed: state.seed,
     archetype: state.archetype,
     prngState: state.prng.getState(),
@@ -636,7 +660,7 @@ export function serializeMatchState(state: InternalMatchState): MatchSnapshot {
       startingSide: state.startingSide,
       turnNumber: state.turnNumber,
       activeSide: state.activeSide,
-      activatedUnitId: state.activatedUnitId,
+      remainingCommandPips: state.remainingCommandPips,
       wind: serializeWind(state.wind),
       previousWind: state.previousWind ? serializeWind(state.previousWind) : null,
       initialHeights: Array.from(state.initialHeights),
@@ -673,8 +697,10 @@ export function serializeMatchState(state: InternalMatchState): MatchSnapshot {
 }
 
 export function deserializeMatchState(snapshot: MatchSnapshot): InternalMatchState {
-  if (snapshot.version !== 2) {
-    throw new Error(`Unsupported MatchSnapshot version: ${String((snapshot as { version?: unknown }).version)}. Expected 2.`);
+  if (snapshot.version !== SNAPSHOT_VERSION) {
+    throw new Error(
+      `Unsupported MatchSnapshot version: ${String((snapshot as { version?: unknown }).version)}. Expected ${SNAPSHOT_VERSION}.`,
+    );
   }
   const expectedVertices = GRID_VERTICES * GRID_VERTICES;
   const raw = snapshot.state;
@@ -696,7 +722,7 @@ export function deserializeMatchState(snapshot: MatchSnapshot): InternalMatchSta
     prng: restorePrng(snapshot.prngState),
     turnNumber: typeof raw.turnNumber === 'number' ? raw.turnNumber : 1,
     activeSide: readSide(raw.activeSide, startingSide),
-    activatedUnitId: typeof raw.activatedUnitId === 'string' ? raw.activatedUnitId : null,
+    remainingCommandPips: readCommandPips(raw.remainingCommandPips),
     wind: readWind(raw.wind),
     previousWind,
     initialHeights,

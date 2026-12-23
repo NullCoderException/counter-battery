@@ -54,7 +54,9 @@ const units = (list: readonly LoggedUnit[]) =>
 
 const actions = (turn: TurnLog) =>
   turn.actions.length > 0
-    ? turn.actions.map((a) => (a.type === 'fire' ? `fire ${a.unitClass}` : 'scoot')).join(' + ')
+    ? turn.actions
+        .map((a) => (a.type === 'scoot' ? (a.pipCost > 0 ? 'scoot' : 'scoot (free)') : `${a.type} ${a.unitClass}`))
+        .join(' + ')
     : 'hold';
 
 /** One line per round that cost HP; consecutive quiet rounds are folded into one line. */

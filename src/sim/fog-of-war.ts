@@ -1,5 +1,6 @@
 import {
   BALLISTICS_CONFIG,
+  BATTERY_COMMAND_CONFIG,
   BATTLEFIELD_CONFIG,
   COUNTER_BATTERY_CONFIG,
   HIT_BAND_CONFIG,
@@ -130,7 +131,7 @@ function buildFriendlyUnitView(unit: InternalUnit, heights: Float32Array): Frien
     destroyed: unit.hp <= 0,
     movementBudgetMeters: profile.movementBudgetMeters,
     remainingBudgetMeters: unit.remainingBudgetMeters,
-    reloadCooldownTurns: unit.reloadCooldownTurns,
+    needsReload: unit.needsReload,
     isPinned: unit.isPinned,
     fireActionSpent: unit.fireActionSpent,
     counterBatteryLockLevel: unit.counterBatteryLockLevel,
@@ -143,7 +144,7 @@ function buildFriendlyUnitView(unit: InternalUnit, heights: Float32Array): Frien
 /**
  * Symmetric ADR-0001 Fog of War projection consumed identically by the human player
  * and the Fair AI commander. Never leaks living opposing Unit coordinates, HP,
- * Movement Budget, Reload Cooldown, or hidden activation state.
+ * Movement Budget, rack state, or Command Pips.
  */
 export function projectFactionView(state: InternalMatchState, side: FactionSide): FactionView {
   const friendlyUnits = state.units
@@ -162,7 +163,8 @@ export function projectFactionView(state: InternalMatchState, side: FactionSide)
     viewerSide: side,
     turnNumber: state.turnNumber,
     activeSide: state.activeSide,
-    activatedUnitId: state.activeSide === side ? state.activatedUnitId : null,
+    commandPipsPerTurn: BATTERY_COMMAND_CONFIG.pipsPerTurn,
+    remainingCommandPips: state.activeSide === side ? state.remainingCommandPips : 0,
     archetype: state.archetype,
     seed: state.seed,
     wind: { ...state.wind },
@@ -456,5 +458,33 @@ export function buildMaskedIncomingTimeline(
     viewerSide,
     durationSec,
     events: projectedEvents,
+  };
+}
+
+/**
+ * Joins the masked recaps of two Fire Actions of one turn, in the order they were fired
+ * (ADR-0006). Each recap is already rebased to start with its own pre-fire beat, so playing the
+ * second after the first ends shows the opponent nothing about when either Unit really launched.
+ */
+export function concatMaskedIncomingTimelines(
+  first: ResolutionTimeline,
+  second: ResolutionTimeline,
+): ResolutionTimeline {
+  const shiftSec = first.durationSec;
+  const shifted = second.events.map((evt): TimelineEvent => {
+    if (evt.type === 'projectile_launched' && evt.visibility === 'masked_incoming') {
+      return {
+        ...evt,
+        timeSec: evt.timeSec + shiftSec,
+        visibleFromTimeSec: evt.visibleFromTimeSec + shiftSec,
+        impactTimeSec: evt.impactTimeSec + shiftSec,
+      };
+    }
+    return { ...evt, timeSec: evt.timeSec + shiftSec };
+  });
+  return {
+    viewerSide: first.viewerSide,
+    durationSec: first.durationSec + second.durationSec,
+    events: [...first.events, ...shifted],
   };
 }

@@ -18,7 +18,7 @@
  */
 
 import type { DifficultyPreset } from '../../src/contracts/sim';
-import { BOTS, REFERENCE_BOTS, type PlaytestBot } from './bots';
+import { BALANCED_BOTS, BOTS, REFERENCE_BOTS, type PlaytestBot } from './bots';
 import type { Matchup } from './duel';
 
 interface CellBase {
@@ -88,11 +88,11 @@ const duel = (a: DifficultyPreset, b: DifficultyPreset, seeds: number): DuelCell
 /** Few, because every registered bot adds to the gate's run time. The slack below allows for it. */
 const EXPLOIT_BOT_SEEDS = 200;
 
-/** Seats every bot that is not a reference bot, so registering one is all it takes to gate it. */
+/** Seats every exploit bot (neither reference nor balanced), so registering one is all it takes to gate it. */
 export function exploitCells(bots: readonly PlaytestBot[]): Record<string, BotCell> {
   return Object.fromEntries(
     bots
-      .filter((bot) => !REFERENCE_BOTS.includes(bot))
+      .filter((bot) => !REFERENCE_BOTS.includes(bot) && !BALANCED_BOTS.includes(bot))
       .map((bot) => [
         `Standard, ${bot.name}`,
         { kind: 'bot', difficulty: 'standard', bot: bot.name, seeds: EXPLOIT_BOT_SEEDS },

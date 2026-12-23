@@ -1,4 +1,5 @@
 import {
+  BATTERY_COMMAND_CONFIG,
   TIMELINE_CONFIG,
   UNIT_PROFILES,
   type DispatchResult,
@@ -14,18 +15,20 @@ import {
   type TurnCommand,
   type TurnEndedEvent,
   type TurnHeldFireEvent,
+  type UnitReloadedEvent,
 } from '../contracts/sim';
 import { isValidAim } from './ballistics';
 import { createBatteryUnits, createFlatBatteryUnits, resolveRosters } from './battery';
 import { evaluateMatchOutcome } from './combat';
 import {
   ageObserverIntelOnOpposingTurnEnd,
+  concatMaskedIncomingTimelines,
   oppositeSide,
   projectFactionView,
 } from './fog-of-war';
-import { createHistory, recordTurnUnits, revealHistory } from './history';
+import { createHistory, recordReload, recordTurnUnits, revealHistory } from './history';
 import { createPrng, normalizeSeed } from './prng';
-import { advanceSideReloadCooldownsOnTurnEnd, resolveFireSalvo } from './salvo';
+import { resolveFireSalvo } from './salvo';
 import { refreshPinnedStates, resolveScootMove } from './scoot';
 import {
   cloneResolutionTimeline,
@@ -38,13 +41,28 @@ import { generateFairBattlefield } from './spawn-validator';
 import { createFlatHeightmap } from './terrain';
 import { createInitialWind, shiftWind } from './wind';
 
+/** Seconds the acting side's view holds on a Manual Reload. */
+const RELOAD_BEAT_SEC = 0.6;
+
+/**
+ * Starts `side`'s turn (ADR-0006): a full Battery Command Pool, no Unit has fired, and no
+ * Movement Budget is bought yet. Budget bought and not driven last turn is lost.
+ */
 function resetSideTurnResources(state: InternalMatchState, side: FactionSide): void {
+  state.remainingCommandPips = BATTERY_COMMAND_CONFIG.pipsPerTurn;
   for (const unit of state.units) {
-    if (unit.side !== side || unit.hp <= 0) continue;
-    const profile = UNIT_PROFILES[unit.unitClass];
+    if (unit.side !== side) continue;
     unit.fireActionSpent = false;
-    unit.remainingBudgetMeters = profile.movementBudgetMeters;
+    unit.remainingBudgetMeters = 0;
   }
+}
+
+function rejectNoPips(): DispatchResult {
+  return {
+    ok: false,
+    code: 'insufficient_command_pips',
+    message: 'No Command Pips are left this turn.',
+  };
 }
 
 function buildEngineFromState(state: InternalMatchState): MatchEngine {
@@ -73,14 +91,12 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
       if (command.type === 'end_turn') {
         const nextSide = oppositeSide(side);
         recordTurnUnits(state);
-        advanceSideReloadCooldownsOnTurnEnd(state, side);
         ageObserverIntelOnOpposingTurnEnd(state, side);
         if (side === oppositeSide(state.startingSide)) {
           state.turnNumber += 1;
         }
         resetSideTurnResources(state, nextSide);
         state.activeSide = nextSide;
-        state.activatedUnitId = null;
         state.previousWind = { ...state.wind };
         state.wind = shiftWind(state.wind, state.prng);
 
@@ -153,27 +169,21 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
             message: `Unit '${command.unitId}' is unavailable or destroyed.`,
           };
         }
-        if (state.activatedUnitId !== null && state.activatedUnitId !== unit.id) {
-          return {
-            ok: false,
-            code: 'activation_locked',
-            message: 'Another unit is already activated this turn.',
-          };
-        }
-        if (unit.reloadCooldownTurns > 0) {
-          return {
-            ok: false,
-            code: 'reloading',
-            message: 'Unit is currently on reload cooldown.',
-          };
-        }
         if (unit.fireActionSpent) {
           return {
             ok: false,
-            code: 'fire_spent',
-            message: 'This unit has already spent its Fire Action this turn.',
+            code: 'unit_already_fired',
+            message: 'This unit has already fired this turn.',
           };
         }
+        if (unit.needsReload) {
+          return {
+            ok: false,
+            code: 'needs_reload',
+            message: 'The rack is empty: reload this unit before it fires again.',
+          };
+        }
+        if (state.remainingCommandPips < 1) return rejectNoPips();
         if (!isValidAim(command.aim)) {
           return {
             ok: false,
@@ -185,17 +195,62 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
         const { actorTimeline, opposingTimeline } = resolveFireSalvo(state, unit, command.aim);
         refreshPinnedStates(state);
 
+        // A second Fire Action of the turn plays after the first in the opponent's recap.
+        const recap =
+          state.pendingIncomingFireTimeline === null
+            ? opposingTimeline
+            : concatMaskedIncomingTimelines(state.pendingIncomingFireTimeline, opposingTimeline);
         if (evaluateMatchOutcome(state) !== null) {
           // A match-ending Fire Action concludes the turn immediately (no `end_turn` follows).
-          state.lastIncomingTimeline = opposingTimeline;
+          state.lastIncomingTimeline = recap;
           state.pendingIncomingFireTimeline = null;
         } else {
-          state.pendingIncomingFireTimeline = opposingTimeline;
+          state.pendingIncomingFireTimeline = recap;
         }
 
         return {
           ok: true,
           timeline: actorTimeline,
+          view: projectFactionView(state, side),
+        };
+      }
+
+      if (command.type === 'reload') {
+        const unit = state.units.find((u) => u.id === command.unitId && u.side === side);
+        if (!unit || unit.hp <= 0) {
+          return {
+            ok: false,
+            code: 'unit_destroyed',
+            message: `Unit '${command.unitId}' is unavailable or destroyed.`,
+          };
+        }
+        if (!unit.needsReload) {
+          return {
+            ok: false,
+            code: 'already_loaded',
+            message: UNIT_PROFILES[unit.unitClass].requiresManualReload
+              ? 'This unit is already loaded.'
+              : 'This unit never needs a Manual Reload.',
+          };
+        }
+        if (state.remainingCommandPips < 1) return rejectNoPips();
+
+        // No Radar Signature: nothing is added to the opponent's recap (ADR-0006).
+        unit.needsReload = false;
+        state.remainingCommandPips -= 1;
+        recordReload(state, unit);
+        recordTurnUnits(state);
+
+        const reloaded: UnitReloadedEvent = {
+          type: 'unit_reloaded',
+          timeSec: 0,
+          durationSec: RELOAD_BEAT_SEC,
+          side,
+          unitId: unit.id,
+        };
+        return {
+          ok: true,
+          timeline: { viewerSide: side, durationSec: RELOAD_BEAT_SEC, events: [reloaded] },
           view: projectFactionView(state, side),
         };
       }
@@ -206,13 +261,6 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
           ok: false,
           code: 'unit_destroyed',
           message: `Unit '${command.unitId}' is unavailable or destroyed.`,
-        };
-      }
-      if (state.activatedUnitId !== null && state.activatedUnitId !== moveUnit.id) {
-        return {
-          ok: false,
-          code: 'activation_locked',
-          message: 'Another unit is already activated this turn.',
         };
       }
       const moveRes = resolveScootMove(state, moveUnit, command.destination, side);
@@ -293,7 +341,7 @@ export function createMatchEngine(config: MatchConfig): MatchEngine {
     prng,
     turnNumber: 1,
     activeSide: startingSide,
-    activatedUnitId: null,
+    remainingCommandPips: BATTERY_COMMAND_CONFIG.pipsPerTurn,
     wind: createInitialWind(prng),
     previousWind: null,
     initialHeights,

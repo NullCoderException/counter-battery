@@ -16,7 +16,9 @@
  *   cell. More than a stray one means the bot is broken and its strategy looks weaker than it is.
  *
  * `never-scoot`, `always-scoot` and `half-scoot` are the fixed reference that every balance
- * report is compared against. Do not change how they play; register a new bot instead.
+ * report is compared against. Do not change how they play; register a new bot instead. (Issue
+ * #111 had to teach them the Manual Reload, since without it an MLRS fires once per match. It
+ * changed nothing else: see `player-bot.ts`.)
  */
 
 import type {
@@ -26,6 +28,7 @@ import type {
   TurnCommand,
 } from '../../src/contracts/sim';
 import type { SideActor } from './match-log';
+import { PIP_EXPLOIT_BOTS, SHOOT_AND_SCOOT } from './pip-bots';
 import { createScootBot, SCOOT_POLICIES, type ScootPolicy } from './player-bot';
 import type { Rng } from './rng';
 
@@ -53,8 +56,14 @@ export interface PlaytestBot {
 /** The fixed reference bots, in the order the default grid plays them. */
 export const REFERENCE_BOTS: readonly PlaytestBot[] = SCOOT_POLICIES.map(createScootBot);
 
-/** Every registered bot. Exploit bots go after the reference bots. */
-export const BOTS: readonly PlaytestBot[] = [...REFERENCE_BOTS];
+/**
+ * Bots that play a mechanic the way it is meant to be played. They are reported beside the
+ * reference bots and, unlike exploit bots, are not held to "no better than the scooter".
+ */
+export const BALANCED_BOTS: readonly PlaytestBot[] = [SHOOT_AND_SCOOT];
+
+/** Every registered bot. Exploit bots go last. */
+export const BOTS: readonly PlaytestBot[] = [...REFERENCE_BOTS, ...BALANCED_BOTS, ...PIP_EXPLOIT_BOTS];
 
 export function findBot(name: string): PlaytestBot {
   const bot = BOTS.find((b) => b.name === name);

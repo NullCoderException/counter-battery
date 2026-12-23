@@ -7,8 +7,14 @@
  * under the same Fog of War rules as a human.
  *
  * Every turn it fires at the freshest Battlefield Intel it holds (newest Impact Contact or
- * Origin Zone, else the Deployment Zone), preferring a ready MLRS over the Howitzer. After
+ * Origin Zone, else the Deployment Zone), preferring a loaded MLRS over the Howitzer. After
  * firing it may Scoot the firing Unit past its lock-reset ring, depending on the profile.
+ *
+ * Under Battery Command Pips (issue #111) that is `Fire + Scoot`, which spends both Pips. The
+ * bots know one more thing, because the rules now demand it: a Command Pip they would otherwise
+ * leave unspent goes on the Manual Reload of an empty rack. They still fire only as the first
+ * action of a turn. So `always-scoot` reloads its MLRS only on a turn with nothing to fire, and
+ * `never-scoot` reloads right after every Salvo.
  */
 
 import {
@@ -17,6 +23,7 @@ import {
   type AimSolution,
   type FactionView,
   type FriendlyUnitView,
+  type TurnCommand,
   type Vec2,
   type Vec3,
 } from '../../src/contracts/sim';
@@ -151,20 +158,22 @@ export function isSafeAim(view: FactionView, unit: FriendlyUnitView, aim: AimSol
   );
 }
 
-function orderedShooters(view: FactionView): FriendlyUnitView[] {
+/** Units that can fire right now, a loaded MLRS first. */
+export function orderedShooters(view: FactionView): FriendlyUnitView[] {
   const ready = view.friendlyUnits.filter(
-    (u) => !u.destroyed && u.reloadCooldownTurns === 0 && !u.fireActionSpent,
+    (u) => !u.destroyed && !u.needsReload && !u.fireActionSpent,
   );
   return ready.sort((a, b) => (a.unitClass === 'mlrs' ? -1 : 0) - (b.unitClass === 'mlrs' ? -1 : 0));
 }
 
+/** The first safe shot at the freshest intel, by the first of `shooters` that has one. */
 export function chooseShot(
   view: FactionView,
   rng: Rng,
   windCompensation: number,
+  shooters: readonly FriendlyUnitView[] = orderedShooters(view),
 ): { unit: FriendlyUnitView; aim: AimSolution } | null {
-  const shooters = orderedShooters(view);
-  if (shooters.length === 0) return null;
+  if (shooters.length === 0 || view.remainingCommandPips < 1) return null;
   for (const target of collectTargets(view)) {
     const point = samplePointInDisc(view, rng, target.center, target.radiusMeters);
     const target3: Vec3 = { x: point.x, y: sampleHeightBilinear(view, point.x, point.z), z: point.z };
@@ -178,11 +187,15 @@ export function chooseShot(
   return null;
 }
 
-/** Picks a reachable Scoot destination past the unit's lock-reset ring, away from the rest of its Battery. */
+/**
+ * Picks a reachable Scoot destination past the unit's lock-reset ring, away from the rest of its
+ * Battery. It reaches as far as the Movement Budget already bought plus one top-up, so the move
+ * costs a Command Pip unless budget is left over.
+ */
 export function chooseScootDestination(view: FactionView, unit: FriendlyUnitView, rng: Rng): Vec2 | null {
-  if (unit.destroyed || unit.isPinned || unit.remainingBudgetMeters < 2) return null;
+  if (unit.destroyed || unit.isPinned) return null;
   const field = computeScootField(view, unit.id);
-  if (field.isPinned) return null;
+  if (field.isPinned || field.reachBudgetMeters < 2) return null;
   const anchor = unit.lastFiredPosition ?? { x: unit.position.x, z: unit.position.z };
   const siblings = view.friendlyUnits.filter((u) => u.id !== unit.id && !u.destroyed);
   const n = field.gridCells;
@@ -192,12 +205,12 @@ export function chooseScootDestination(view: FactionView, unit: FriendlyUnitView
   const scored: { dest: Vec2; score: number }[] = [];
   for (let iz = 4; iz < n - 4; iz += 1) {
     const z = -half + (iz + 0.5) * cell;
-    if (Math.abs(z - unit.position.z) > field.remainingBudgetMeters + cell) continue;
+    if (Math.abs(z - unit.position.z) > field.reachBudgetMeters + cell) continue;
     for (let ix = 4; ix < n - 4; ix += 1) {
       const x = -half + (ix + 0.5) * cell;
-      if (Math.abs(x - unit.position.x) > field.remainingBudgetMeters + cell) continue;
+      if (Math.abs(x - unit.position.x) > field.reachBudgetMeters + cell) continue;
       const cost = field.costGrid[iz * n + ix] ?? Number.POSITIVE_INFINITY;
-      if (!(cost <= field.remainingBudgetMeters)) continue;
+      if (!(cost <= field.reachBudgetMeters)) continue;
       const fromAnchor = Math.hypot(x - anchor.x, z - anchor.z);
       if (fromAnchor < unit.scootClearanceRadiusMeters + 0.5) continue;
       let score = Math.min(10, fromAnchor - unit.scootClearanceRadiusMeters);
@@ -220,11 +233,18 @@ export function chooseScootDestination(view: FactionView, unit: FriendlyUnitView
   return null;
 }
 
+/** The Manual Reload of the first empty rack, when a Command Pip is left for it. */
+export function reloadWithSparePip(view: FactionView): TurnCommand | null {
+  if (view.remainingCommandPips < 1) return null;
+  const empty = view.friendlyUnits.find((u) => !u.destroyed && u.needsReload);
+  return empty ? { type: 'reload', unitId: empty.id } : null;
+}
+
 /** Fires at the freshest intel, then Scoots the firing Unit never, always or half of the time. */
 export function createScootBot(scoot: ScootPolicy): PlaytestBot {
   return {
     name: `${scoot}-scoot`,
-    description: `Fires at the freshest intel every turn and Scoots after firing: ${scoot}.`,
+    description: `Fires at the freshest intel every turn and Scoots after firing: ${scoot}. Reloads only with a Command Pip it has left.`,
     start: ({ rng, windCompensation }) => ({
       nextCommand(view, done) {
         const last = done.at(-1);
@@ -237,7 +257,7 @@ export function createScootBot(scoot: ScootPolicy): PlaytestBot {
           const destination = wantsScoot && unit ? chooseScootDestination(view, unit, rng) : null;
           if (destination) return { type: 'move', unitId: last.unitId, destination };
         }
-        return { type: 'end_turn' };
+        return reloadWithSparePip(view) ?? { type: 'end_turn' };
       },
     }),
   };

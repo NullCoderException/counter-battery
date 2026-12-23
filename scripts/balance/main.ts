@@ -35,7 +35,7 @@ import {
   type MatchRecord,
   type ShapeSummary,
 } from './harness';
-import { ACTION_MIX, UNIT_CLASSES, type MatchLog } from './match-log';
+import { ACTION_MIX, PIP_SPENDS, UNIT_CLASSES, type MatchLog } from './match-log';
 import { SCOOT_POLICIES } from './player-bot';
 import {
   applyRulesetOverrides,
@@ -229,12 +229,12 @@ const byClass = (v: FireActionsByClass) => UNIT_CLASSES.map((c) => fix(v[c], 1))
 export function formatTable(cells: readonly CellSummary[], maxRounds: number): string {
   const classes = UNIT_CLASSES.join(' / ');
   const header =
-    '| Difficulty | Profile | Win | Draw | Loss | Unfin. | Median rds | p90 rds | Player contact/shot | AI contact/shot | Player dmg/turn | AI dmg/turn | AI held fire | Held: scoot-only | Held: no-shot | No-shot: no intel / out of reach / guardrail |' +
+    '| Difficulty | Profile | Win | Draw | Loss | Unfin. | Median rds | p90 rds | Player contact/shot | AI contact/shot | Player dmg/turn | AI dmg/turn | AI held fire | Held by choice: reload / scoot | Held: no-shot | No-shot: no intel / out of reach / guardrail |' +
     ` Median quiet run | p90 quiet run | No-fire turns | Player fires/match: ${classes} | AI fires/match: ${classes} |`;
   const sep = '|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|';
   const rows = cells.map(
     (c) =>
-      `| ${c.difficulty} | ${c.profile} | ${pct(c.winRate)} | ${pct(c.drawRate)} | ${pct(c.lossRate)} | ${pct(c.unfinishedRate)} | ${rounds(c.medianRounds, maxRounds)} | ${rounds(c.p90Rounds, maxRounds)} | ${pct(c.playerContactRate)} | ${pct(c.aiContactRate)} | ${fix(c.playerDamagePerTurn)} | ${fix(c.aiDamagePerTurn)} | ${pct(c.aiHeldFireRate)} | ${pct(c.aiHeldScootOnlyRate)} | ${pct(c.aiHeldNoShotRate)} | ${pct(c.aiHeldNoIntelRate)} / ${pct(c.aiHeldOutOfReachRate)} / ${pct(c.aiHeldGuardrailRate)} |` +
+      `| ${c.difficulty} | ${c.profile} | ${pct(c.winRate)} | ${pct(c.drawRate)} | ${pct(c.lossRate)} | ${pct(c.unfinishedRate)} | ${rounds(c.medianRounds, maxRounds)} | ${rounds(c.p90Rounds, maxRounds)} | ${pct(c.playerContactRate)} | ${pct(c.aiContactRate)} | ${fix(c.playerDamagePerTurn)} | ${fix(c.aiDamagePerTurn)} | ${pct(c.aiHeldFireRate)} | ${pct(c.aiHeldChoseReloadRate)} / ${pct(c.aiHeldChoseScootRate)} | ${pct(c.aiHeldNoShotRate)} | ${pct(c.aiHeldNoIntelRate)} / ${pct(c.aiHeldOutOfReachRate)} / ${pct(c.aiHeldGuardrailRate)} |` +
       ` ${quiet(c.medianLongestQuietRun)} | ${quiet(c.p90LongestQuietRun)} | ${pct(c.noFireTurnRate)} | ${byClass(c.playerFireActionsPerMatch)} | ${byClass(c.aiFireActionsPerMatch)} |`,
   );
   return [header, sep, ...rows].join('\n');
@@ -270,6 +270,18 @@ export function formatShapeTable(cells: readonly ShapeSummary[], maxRounds: numb
   return [header, sep, ...rows].join('\n');
 }
 
+/** How each side spent its Command Pips per turn, and how varied that was (issue #111). */
+export function formatPipTable(cells: readonly ShapeSummary[]): string {
+  const header = `| Pip spends per turn | Who | Action entropy, bits | ${PIP_SPENDS.join(' | ')} |`;
+  const sep = `|---|---|--:|${PIP_SPENDS.map(() => '--:').join('|')}|`;
+  const rows = cells.flatMap((c) =>
+    c.pipSpends.map(
+      (m) => `| ${c.label} | ${m.who} | ${fix(m.entropyBits)} | ${m.shares.map(pct).join(' | ')} |`,
+    ),
+  );
+  return [header, sep, ...rows].join('\n');
+}
+
 /** A few refusals are normal for the reference bots; a pile of them means a bot is broken. */
 function noteRejections(cell: string, logs: readonly MatchLog[]): void {
   const count = logs.reduce((sum, log) => sum + log.rejectedCommands, 0);
@@ -302,6 +314,7 @@ function playBotCells(opts: BalanceOptions, seeds: readonly number[]): CellRepor
     tables: [
       formatTable(cells, opts.maxRounds),
       formatShapeTable(cells.map((c) => c.shape), opts.maxRounds),
+      formatPipTable(cells.map((c) => c.shape)),
     ],
     audits,
     matches: cells.length * seeds.length,
@@ -351,6 +364,7 @@ function playDuelCells(opts: BalanceOptions, seeds: readonly number[]): CellRepo
     tables: [
       formatDuelTable(cells, opts.maxRounds),
       formatShapeTable(cells.map((c) => c.shape), opts.maxRounds),
+      formatPipTable(cells.map((c) => c.shape)),
     ],
     audits,
     matches: cells.reduce((sum, c) => sum + c.matches, 0),

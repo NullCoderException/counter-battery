@@ -4,7 +4,6 @@ import {
   UNIT_PROFILES,
   type AimSolution,
   type CraterPatch,
-  type FactionSide,
   type ImpactContactPlottedEvent,
   type IntelId,
   type MatchEndedEvent,
@@ -68,6 +67,7 @@ function eventOrderPriority(event: TimelineEvent): number {
     case 'turn_beat':
       return 0;
     case 'unit_moved':
+    case 'unit_reloaded':
       return 1;
     case 'projectile_launched':
       return 2;
@@ -134,8 +134,9 @@ function sampleDispersedVelocity(
 }
 
 /**
- * Resolves a Unit's Fire Action (single Howitzer shell or 6-rocket MLRS ripple Salvo)
- * synchronously in strict chronological impact order, producing both:
+ * Resolves a Unit's Fire Action (single Howitzer shell or 6-rocket MLRS ripple Salvo), spending
+ * one Command Pip and emptying a rack that needs Manual Reload. The caller has checked both.
+ * Resolves synchronously in strict chronological impact order, producing both:
  * - `actorTimeline`: projected strictly for `unit.side` (unmasked launch, own friendly damage, own Impact Contacts).
  * - `opposingTimeline`: ADR-0001 terminal-masked incoming recap projected strictly for `oppositeSide(unit.side)`
  *   (`turn_beat`, masked terminal descent, impacts with opposing friendly damage, `origin_zone_plotted`, etc.).
@@ -169,10 +170,10 @@ export function resolveFireSalvo(
   }
 
   unit.fireActionSpent = true;
-  if (profile.reloadCooldownTurns > 0) {
-    unit.reloadCooldownTurns = profile.reloadCooldownTurns;
+  if (profile.requiresManualReload) {
+    unit.needsReload = true;
   }
-  state.activatedUnitId = unit.id;
+  state.remainingCommandPips -= 1;
   state.shotsFired[actorSide] += 1;
 
   const recordProjectile = recordFireAction(state, unit, profile.ordnanceType, aim, origin);
@@ -424,23 +425,6 @@ export function resolveFireSalvo(
     actorTimeline,
     opposingTimeline,
   };
-}
-
-/**
- * Passively decrements Reload Cooldown at the end of a friendly turn for Units that
- * did NOT fire on that turn—clearing an MLRS's 1-turn Reload Cooldown at the end of
- * the next friendly turn regardless of which Unit activated.
- */
-export function advanceSideReloadCooldownsOnTurnEnd(
-  state: InternalMatchState,
-  endedSide: FactionSide,
-): void {
-  for (const unit of state.units) {
-    if (unit.side !== endedSide || unit.hp <= 0) continue;
-    if (unit.reloadCooldownTurns > 0 && !unit.fireActionSpent) {
-      unit.reloadCooldownTurns -= 1;
-    }
-  }
 }
 
 /**
