@@ -48,6 +48,20 @@ describe('Match-Start difficulty selector & deterministic seed restart flow (#40
     return { stub, hudRoot };
   }
 
+  it('describes each difficulty in plain English, without sim numbers or rule-specific jargon (#109)', () => {
+    const { hudRoot: root } = setupDefaultApp('');
+
+    const descriptions = [...root.querySelectorAll('.cb-difficulty-card__desc')].map(
+      (el) => el.textContent ?? '',
+    );
+    expect(new Set(descriptions).size).toBe(3);
+    for (const description of descriptions) {
+      expect(description).not.toBe('');
+      expect(description).not.toMatch(/\d|[%±~]/);
+      expect(description).not.toMatch(/wind solve|spread|probe|activation|reload|cooldown|howitzer|mlrs/i);
+    }
+  });
+
   it('opens Match-Start modal by default with Standard selected, lets player pick Recruit/Standard/Veteran + deterministic seed, and locks difficulty for the match', () => {
     const { stub, hudRoot: root } = setupDefaultApp('');
 

@@ -14,13 +14,14 @@ export interface MatchStartModalView {
 
 const PRESET_ORDER: readonly DifficultyPreset[] = ['recruit', 'standard', 'veteran'];
 
+/** Describes each opponent's character, not its rules or tuning, so the copy survives balance changes. */
 const PRESET_SUMMARIES: Readonly<Record<DifficultyPreset, string>> = {
   recruit:
-    '~40% wind solve · ±26 m spread · Loose Scoot discipline · Short probe memory (2 spots)',
+    'A forgiving opponent. Its aim is rough and it lets mistakes slide while you learn the ropes.',
   standard:
-    '~85% wind solve · ±6 m spread · Role-matched Howitzer/MLRS · Reliable Scoot & Activation deduction',
+    'A balanced tactical duel. It shoots well, thinks ahead and makes you earn every hit.',
   veteran:
-    '~98% wind solve · ±2.5 m spread · Predicts your Scoot · Hunts your Howitzer first',
+    'A relentless counter-battery hunter. It reads your moves and punishes any hesitation.',
 };
 
 function parseOptionalSeed(raw: string): number | string | undefined {
