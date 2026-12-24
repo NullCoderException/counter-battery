@@ -28,6 +28,7 @@ import type {
   TurnCommand,
 } from '../../src/contracts/sim';
 import type { SideActor } from './match-log';
+import { CHAFF_BALANCED_BOTS, CHAFF_EXPLOIT_BOTS } from './chaff-bots';
 import { PIP_EXPLOIT_BOTS, SHOOT_AND_SCOOT } from './pip-bots';
 import { RADAR_BALANCED_BOTS, RADAR_EXPLOIT_BOTS } from './radar-bots';
 import { RIDGE_BALANCED_BOTS, RIDGE_EXPLOIT_BOTS } from './ridge-bots';
@@ -66,6 +67,7 @@ export const BALANCED_BOTS: readonly PlaytestBot[] = [
   SHOOT_AND_SCOOT,
   ...RADAR_BALANCED_BOTS,
   ...RIDGE_BALANCED_BOTS,
+  ...CHAFF_BALANCED_BOTS,
 ];
 
 /** Every registered bot. Exploit bots go last. */
@@ -75,6 +77,7 @@ export const BOTS: readonly PlaytestBot[] = [
   ...PIP_EXPLOIT_BOTS,
   ...RADAR_EXPLOIT_BOTS,
   ...RIDGE_EXPLOIT_BOTS,
+  ...CHAFF_EXPLOIT_BOTS,
 ];
 
 export function findBot(name: string): PlaytestBot {

@@ -176,6 +176,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
       reloadBtn.title = bringsScoot
         ? `Manual Reload (R). Before firing it includes ${selectedUnit.movementBudgetMeters} m of free Scoot.`
         : 'Manual Reload (R)';
+      fireBtn.textContent = `${hudState.ordnance === 'chaff' ? 'Fire Chaff' : 'Fire'} · ${formatPipCost(1)}`;
       fireBtn.disabled = !isPlayerIdle || !hudState.canFire;
       fireBtn.dataset.clipRisk = hudState.clipRisk?.hasRisk ? 'true' : 'false';
       endTurnBtn.disabled = !isPlayerIdle;

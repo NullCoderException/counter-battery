@@ -9,8 +9,8 @@ import {
 import {
   createPinnedCardPill,
   formatPipCost,
+  describeCover,
   isCoverDefeated,
-  RADAR_COVER_LABELS,
 } from './scoot-controls';
 
 export interface BatteryCardsView {
@@ -49,21 +49,26 @@ function stateBadgeLabel(state: CardState): string {
   }
 }
 
-/** How well terrain hides a Unit from the enemy radar where it stands (Radar Masking, issue #106). */
+/** How well terrain and Chaff hide a Unit from the enemy radar where it stands (issues #106, #107). */
 function createCoverPill(unitId: UnitId, masking: RadarMaskingReadout): HTMLSpanElement {
-  const defeated = isCoverDefeated(masking);
+  const { label, wider } = describeCover(masking);
+  const defeated = !wider && isCoverDefeated(masking);
   const pill = document.createElement('span');
-  const tone = defeated || masking.cover === 'exposed' ? 'muted' : 'cover';
+  const tone = wider ? 'cover' : 'muted';
   pill.className = `cb-unit-pill cb-unit-pill--${tone}`;
   pill.dataset.unitCover = unitId;
   pill.dataset.cover = masking.cover;
   pill.dataset.defeated = defeated ? 'true' : 'false';
-  pill.textContent = defeated ? 'Cover: No Help' : `Cover: ${RADAR_COVER_LABELS[masking.cover]}`;
+  pill.dataset.chaff = masking.inChaff ? 'true' : 'false';
+  // Three cards share a phone's width, so a Unit in Chaff shows the sum and not its parts.
+  pill.textContent = defeated
+    ? 'Cover: No Help'
+    : `Cover: ${masking.inChaff ? `Chaff ${wider}` : label}`;
   pill.title = defeated
     ? 'The enemy radar is Overclocked and sees past ridges: cover will not help this turn.'
-    : masking.cover === 'exposed'
-      ? 'No high ground between this Unit and the enemy half: its Origin Zone gets no wider.'
-      : `High ground in front of this Unit makes its Origin Zone ${masking.multiplier.toFixed(1)} times wider.`;
+    : wider
+      ? `${masking.inChaff ? `Inside a Chaff Cloud (${label})` : 'High ground in front of this Unit'}: its Origin Zone gets ${wider} wider.`
+      : 'No high ground between this Unit and the enemy half: its Origin Zone gets no wider.';
   return pill;
 }
 

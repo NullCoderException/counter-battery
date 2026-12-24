@@ -101,6 +101,7 @@ function damageRow(entry: RevealDamageEntry, viewerSide: FactionSide): HTMLEleme
 
 const ACTION_NAMES: Readonly<Record<RevealStepAction['type'], string>> = {
   fire: 'Fire',
+  chaff: 'Chaff',
   scoot: 'Scoot',
   reload: 'Reload',
   overclock: 'Overclock',
@@ -128,7 +129,7 @@ function pipSpendRow(spends: RevealPipSpends, viewerSide: FactionSide): HTMLElem
     el(
       'span',
       'cb-reveal__row-value',
-      `Fire ${spends.fire} · Scoot ${spends.scoot} · Reload ${spends.reload} · Overclock ${spends.overclock}`,
+      `Fire ${spends.fire} · ${spends.chaff > 0 ? `Chaff ${spends.chaff} · ` : ''}Scoot ${spends.scoot} · Reload ${spends.reload} · Overclock ${spends.overclock}`,
     ),
   );
   return row;

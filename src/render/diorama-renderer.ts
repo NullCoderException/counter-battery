@@ -12,6 +12,7 @@ import {
 } from '../contracts/client';
 import {
   BALLISTICS_CONFIG,
+  isChaff,
   type CraterPatch,
   type DestroyedWreckView,
   type FactionView,
@@ -33,6 +34,10 @@ import {
   createOriginZoneOverlay,
   type OriginZoneOverlayHandle,
 } from './origin-zone-overlay';
+import {
+  createChaffCloudOverlay,
+  type ChaffCloudOverlayHandle,
+} from './chaff-cloud-overlay';
 import { createCameraShake, type CameraShakeHandle } from './camera-shake';
 import {
   createShockwaveRings,
@@ -84,6 +89,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
   let originZoneOverlay: OriginZoneOverlayHandle | null = null;
   let impactContactOverlay: ImpactContactOverlayHandle | null = null;
   let revealOverlay: RevealOverlayHandle | null = null;
+  let chaffCloudOverlay: ChaffCloudOverlayHandle | null = null;
   let mapPinOverlay: MapPinOverlayHandle | null = null;
   let lastSyncedMapPins: readonly MapPin[] | undefined = undefined;
   let liveOriginZones: FactionView['intel']['originZones'] = [];
@@ -201,6 +207,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
           }
         }
       }
+      chaffCloudOverlay?.tick(dtSec);
       shockwaveRings?.tick(dtSec);
       cameraShake.tick(dtSec);
       particlePool?.tick(dtSec, latestView?.wind);
@@ -374,6 +381,10 @@ export function buildDioramaRenderer(): DioramaRenderer {
       impactContactOverlay = createImpactContactOverlay();
       scene.add(impactContactOverlay.group);
 
+      chaffCloudOverlay = createChaffCloudOverlay();
+      chaffCloudOverlay.setMotion(!clientSettings.reducedMotion);
+      scene.add(chaffCloudOverlay.group);
+
       mapPinOverlay = createMapPinOverlay();
       scene.add(mapPinOverlay.group);
 
@@ -414,6 +425,13 @@ export function buildDioramaRenderer(): DioramaRenderer {
         initialView.terrain,
       );
       impactContactOverlay.sync(initialView.intel.impactContacts, initialView.terrain);
+
+      chaffCloudOverlay.sync(
+        initialView.chaffClouds,
+        initialView.terrain,
+        initialView.turnNumber,
+        initialView.viewerSide,
+      );
 
       projectileGroup = new THREE.Group();
       projectileGroup.name = 'active-projectiles-group';
@@ -489,7 +507,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
         },
         onImpactEffect: (pos, ordnanceType) => {
           // Inputs are the impact position and ordnance type only, never hit/miss (ADR-0001).
-          shockwaveRings?.trigger(pos, ordnanceType);
+          if (!isChaff(ordnanceType)) shockwaveRings?.trigger(pos, ordnanceType);
           if (particlePool) {
             emitImpactParticles(particlePool, pos, ordnanceType, clientSettings.effectsQuality);
           }
@@ -500,6 +518,9 @@ export function buildDioramaRenderer(): DioramaRenderer {
               Math.hypot(pos.x - cam.x, pos.y - cam.y, pos.z - cam.z),
             );
           }
+        },
+        onChaffCloudDeployed: (cloud) => {
+          if (liveTerrain) chaffCloudOverlay?.addLive(cloud, liveTerrain);
         },
         onImpactContactPlotted: (intel) => {
           if (liveTerrain) {
@@ -835,6 +856,12 @@ export function buildDioramaRenderer(): DioramaRenderer {
           view.terrain,
         );
         impactContactOverlay?.sync(view.intel.impactContacts, view.terrain);
+        chaffCloudOverlay?.sync(
+          view.chaffClouds,
+          view.terrain,
+          view.turnNumber,
+          view.viewerSide,
+        );
         cameraRig?.syncFromView(view);
         syncWreckMeshes(view);
         windStreaks?.updateWind(view.wind);
@@ -927,6 +954,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
         handle.setTurretSlewSec(turretSlewSec());
         handle.setDishMotion(!clientSettings.reducedMotion);
       }
+      chaffCloudOverlay?.setMotion(!settings.reducedMotion);
       cameraShake.setEnabled(!settings.reducedMotion);
       if (settings.reducedMotion && shotCamera?.isActive()) {
         shotCamera.overrideToManual();
@@ -986,6 +1014,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
       liveOriginZones = [];
       impactContactOverlay?.dispose();
       impactContactOverlay = null;
+      chaffCloudOverlay?.dispose();
+      chaffCloudOverlay = null;
       mapPinOverlay?.dispose();
       mapPinOverlay = null;
       lastSyncedMapPins = undefined;

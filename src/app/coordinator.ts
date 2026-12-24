@@ -12,10 +12,12 @@ import {
   type RevealOverlayModel,
 } from '../contracts/client';
 import {
+  CHAFF_CONFIG,
   COUNTER_BATTERY_CONFIG,
   DEFAULT_DIFFICULTY_PRESET,
   hasRadar,
   isArmed,
+  isChaff,
   unitDisplayName,
   type AiCommander,
   type AimPreviewResult,
@@ -25,6 +27,7 @@ import {
   type FactionView,
   type MatchConfig,
   type MatchEngine,
+  type OrdnanceType,
   type ResolutionTimeline,
   type RevealedMatchHistory,
 } from '../contracts/sim';
@@ -58,6 +61,7 @@ import {
   projectHudState,
   projectInteractionState,
   readHoveredRadarMasking,
+  resolveOrdnance,
   toggleMapPinAt,
 } from './session-state';
 import { createSettingsStore, type SettingsStore } from './settings-store';
@@ -168,8 +172,12 @@ export function createAppCoordinator(
     if (!unit || !isArmed(unit.unitClass) || !session.selectedUnitId || session.mode !== 'aim') {
       return null;
     }
-    return previewAim(currentView, session.selectedUnitId, session.draftAim);
+    return previewAim(currentView, session.selectedUnitId, session.draftAim, selectedOrdnanceType());
   };
+
+  /** `undefined` is the Unit's own weapon. */
+  const selectedOrdnanceType = (): OrdnanceType | undefined =>
+    resolveOrdnance(currentView, session) === 'chaff' ? 'howitzer_chaff_155mm' : undefined;
 
   const getSelectedLivingUnit = () =>
     currentView.friendlyUnits.find((u) => u.id === session.selectedUnitId && !u.destroyed) ?? null;
@@ -429,6 +437,16 @@ export function createAppCoordinator(
         tone: cue.intel.hitBand === 'light' ? 'info' : 'success',
         durationMs: 3000,
       });
+    } else if (cue.type === 'projectile_impacted' && isChaff(cue.ordnanceType)) {
+      const factor = CHAFF_CONFIG.originZoneMultiplier;
+      const isEnemy = cue.shooterSide !== currentView.viewerSide;
+      hud.pushToast({
+        message: isEnemy
+          ? `Enemy Chaff Cloud — shots from inside it give you Origin Zones ×${factor} wider`
+          : `Chaff Cloud up — shots from inside it give Origin Zones ×${factor} wider`,
+        tone: isEnemy ? 'warning' : 'success',
+        durationMs: 4000,
+      });
     } else if (cue.type === 'origin_zone_plotted') {
       const name = unitDisplayName(cue.intel.sourceUnitId, cue.intel.unitClass);
       hud.pushToast({
@@ -488,7 +506,13 @@ export function createAppCoordinator(
     const unitId = session.selectedUnitId;
     const aim = session.draftAim;
     const viewBeforeFire = currentView;
-    const result = engine.dispatch(HUMAN_SIDE, { type: 'fire', unitId, aim });
+    const ordnanceType = selectedOrdnanceType();
+    const result = engine.dispatch(HUMAN_SIDE, {
+      type: 'fire',
+      unitId,
+      aim,
+      ...(ordnanceType && { ordnanceType }),
+    });
 
     if (!result.ok) {
       hud.pushToast({ message: result.message, tone: 'warning', durationMs: 2500 });
@@ -496,15 +520,19 @@ export function createAppCoordinator(
     }
 
     audio.playInterfaceSound?.('fire_confirm');
-    const preview = previewAim(currentView, unitId, aim);
+    const preview = previewAim(currentView, unitId, aim, ordnanceType);
     session = {
       ...session,
       playbackPhase: 'outgoing_flight',
       confirmingEndTurn: false,
-      lastShotByUnit: {
-        ...session.lastShotByUnit,
-        [unitId]: { aim: { ...aim }, previewPoints: preview.points },
-      },
+      ordnance: 'he',
+      // A Chaff round goes over the player's own guns, so it is no shot to correct from.
+      lastShotByUnit: ordnanceType
+        ? session.lastShotByUnit
+        : {
+            ...session.lastShotByUnit,
+            [unitId]: { aim: { ...aim }, previewPoints: preview.points },
+          },
     };
 
     // Lock HUD during playback; DEFER authoritative renderer.syncView until playTimeline resolves (ADR-0003).
@@ -718,6 +746,7 @@ export function createAppCoordinator(
       session = {
         ...session,
         selectedUnitId: unitId,
+        ordnance: 'he',
         confirmingEndTurn: false,
         cachedScootField: null,
         hoveredScootPath: null,
@@ -811,6 +840,15 @@ export function createAppCoordinator(
     },
     onFire: () => {
       void runFire();
+    },
+    onSelectOrdnance: (ordnance) => {
+      if (!canAdjustSelectedUnitAim()) return;
+      const before = resolveOrdnance(currentView, session);
+      session = { ...session, ordnance, confirmingEndTurn: false };
+      const after = resolveOrdnance(currentView, session);
+      if (after !== before) audio.playInterfaceSound?.('mode_toggle');
+      session = { ...session, ordnance: after };
+      syncAll();
     },
     onReload: () => {
       void runReload();
@@ -966,6 +1004,10 @@ export function createAppCoordinator(
       if (!isMatchInteractionIdle()) return;
       event.preventDefault();
       handlers.onReload();
+    } else if (event.key.toLowerCase() === 'c') {
+      if (!isMatchInteractionIdle() || session.mode !== 'aim') return;
+      event.preventDefault();
+      handlers.onSelectOrdnance?.(resolveOrdnance(currentView, session) === 'chaff' ? 'he' : 'chaff');
     } else if (event.key.toLowerCase() === 'o') {
       if (!isMatchInteractionIdle()) return;
       event.preventDefault();

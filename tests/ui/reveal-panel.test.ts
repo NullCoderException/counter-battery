@@ -26,8 +26,8 @@ const MODEL: RevealOverlayModel = {
   scootTracks: [],
   impacts: [],
   pipSpends: [
-    { side: 'north', fire: 4, scoot: 2, reload: 1, overclock: 1 },
-    { side: 'south', fire: 3, scoot: 1, reload: 1, overclock: 1 },
+    { side: 'north', fire: 4, chaff: 0, scoot: 2, reload: 1, overclock: 1 },
+    { side: 'south', fire: 3, chaff: 0, scoot: 1, reload: 1, overclock: 1 },
   ],
   radarLosses: [{ side: 'south', turnNumber: 3 }],
   closestMisses: [

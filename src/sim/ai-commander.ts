@@ -2,6 +2,7 @@ import {
   AI_DIFFICULTY_PRESETS,
   BALLISTICS_CONFIG,
   BATTLEFIELD_CONFIG,
+  CHAFF_CONFIG,
   COUNTER_BATTERY_CONFIG,
   DEFAULT_DIFFICULTY_PRESET,
   UNIT_PROFILES,
@@ -13,6 +14,7 @@ import {
   type AiHoldFireReason,
   type AiTurnSummary,
   type AimSolution,
+  type ChaffCloudView,
   type CounterBatteryLockLevel,
   type DifficultyPreset,
   type FactionSide,
@@ -35,6 +37,7 @@ import {
   normalizeAzimuthDeg,
   traceBallisticImpact,
 } from './ballistics';
+import { chaffMultiplierAt, isInsideChaff } from './chaff';
 import type { UnitHitboxCylinder } from './combat';
 import { computeOriginZoneRadiusMeters, overclockMultiplierAt } from './origin-zone-radius';
 import { createPrng, normalizeSeed, restorePrng, type Prng } from './prng';
@@ -95,6 +98,7 @@ export interface AiShot {
  */
 export type AiPlanStep =
   | { readonly type: 'fire'; readonly shot: AiShot }
+  | { readonly type: 'chaff'; readonly unitId: UnitId; readonly aim: AimSolution }
   | { readonly type: 'reload'; readonly unitId: UnitId }
   | { readonly type: 'overclock'; readonly unitId: UnitId }
   | { readonly type: 'scoot'; readonly unitId: UnitId };
@@ -682,13 +686,14 @@ const RIDGE_READ_TOLERANCE = 0.12;
 const RIDGE_READ_MIN_WEIGHT = 0.08;
 
 /**
- * What an abnormally wide Origin Zone says about where its Unit fired (issue #106): a weight for any
- * spot, by how well the Radar Masking there explains the width. `null` when the width says nothing.
+ * What an abnormally wide Origin Zone says about where its Unit fired (issues #106 and #107): a
+ * weight for any spot, by how well the Radar Masking there and the Chaff Clouds in the air explain
+ * the width. `null` when the width says nothing.
  *
  * It compares only what the AI's own `FactionView` shows, the zone and the terrain, with the public
  * radius rules. The width of a zone plotted under Acoustic Fallback is divided by that factor first.
  */
-function readRidgeMasking(
+function readZoneWidening(
   view: FactionView,
   zone: OriginZoneIntel,
 ): ((x: number, z: number) => number) | null {
@@ -707,13 +712,31 @@ function readRidgeMasking(
   if (onFallback) widening /= fallback;
   if (widening < RIDGE_READ_MIN_MULTIPLIER) return null;
 
+  // A cloud that has blown away since can still be read from a width that no ridge explains.
+  const clouds = view.chaffClouds.filter((c) => c.createdOnTurn <= zone.createdOnTurn);
+  if (
+    clouds.length === 0 &&
+    (radarStands || onFallback) &&
+    widening > cfg.ridgeMaskingMaxMultiplier + RIDGE_READ_TOLERANCE
+  ) {
+    widening /= CHAFF_CONFIG.originZoneMultiplier;
+    if (widening < RIDGE_READ_MIN_MULTIPLIER) return null;
+  }
+
   const side = view.viewerSide === 'north' ? 'south' : 'north';
   // Under the shared cap a deeper ridge looks the same as one that just reaches it.
-  const most = onFallback ? cfg.maxOriginZoneWideningMultiplier / fallback : Number.POSITIVE_INFINITY;
-  return (x, z) => {
-    const here = Math.min(most, computeRidgeMultiplier(view.terrain.heights, x, z, side));
-    const miss = (here - widening) / RIDGE_READ_TOLERANCE;
+  const most = cfg.maxOriginZoneWideningMultiplier / (onFallback ? fallback : 1);
+  const fit = (multiplier: number): number => {
+    const miss = (Math.min(most, multiplier) - widening) / RIDGE_READ_TOLERANCE;
     return Math.max(RIDGE_READ_MIN_WEIGHT, Math.exp(-0.5 * miss * miss));
+  };
+  return (x, z) => {
+    const ridge = computeRidgeMultiplier(view.terrain.heights, x, z, side);
+    const covering = clouds.filter((c) => isInsideChaff([c], { x, z }));
+    const screened = ridge * chaffMultiplierAt(covering, { x, z });
+    // A cloud from the turn of the shot may have burst just after it, so either reading will do.
+    const mayPredate = covering.every((c) => c.createdOnTurn === zone.createdOnTurn);
+    return mayPredate ? Math.max(fit(ridge), fit(screened)) : fit(screened);
   };
 }
 
@@ -728,7 +751,8 @@ function readRidgeMasking(
  * the AI's own clean misses since the zone appeared. It never reads a
  * hidden position and never combines the zone with a superseded one.
  *
- * With `readsRidgeMasking`, guesses whose firing point explains an unusually wide zone weigh more.
+ * With `readsRidgeMasking`, guesses whose firing point explains an unusually wide zone weigh more,
+ * by a ridge or by a Chaff Cloud.
  *
  * `coverage` is the share of the estimate inside the blast, weighted for Splash falloff (0..1).
  */
@@ -769,7 +793,7 @@ function predictScootedTarget(
       p.turnNumber >= zone.createdOnTurn,
   );
 
-  const ridgeFit = preset.readsRidgeMasking ? readRidgeMasking(view, zone) : null;
+  const ridgeFit = preset.readsRidgeMasking ? readZoneWidening(view, zone) : null;
 
   const xs: number[] = [];
   const zs: number[] = [];
@@ -1080,6 +1104,8 @@ export function chooseAiScootDestination(
   const maxRidgeGain = COUNTER_BATTERY_CONFIG.ridgeMaskingMaxMultiplier - 1;
   const ridgeScorePerMultiplier = maxRidgeGain > 0 ? preset.ridgeCoverWeight / maxRidgeGain : 0;
 
+  const lastingClouds = cloudsNextTurn(view);
+
   // Build quick set of steep-adjacent cells so AI avoids parking right inside a future Pin trap
   const steepCells = new Set<number>();
   for (const edge of field.steepEdges) {
@@ -1144,10 +1170,14 @@ export function chooseAiScootDestination(
         }
       }
 
-      // Standard / Veteran: the next shot from behind a ridge gives the opponent a wider Origin Zone
+      // Standard / Veteran: the next shot from behind a ridge or inside Chaff gives the opponent a wider Origin Zone
       if (ridgeScorePerMultiplier > 0) {
         const ridge = computeRidgeMultiplier(view.terrain.heights, x, z, unit.side);
-        score += (ridge - 1) * ridgeScorePerMultiplier;
+        const cover = Math.min(
+          COUNTER_BATTERY_CONFIG.maxOriginZoneWideningMultiplier,
+          ridge * chaffMultiplierAt(lastingClouds, { x, z }),
+        );
+        score += (cover - 1) * ridgeScorePerMultiplier;
       }
 
       // Veteran: avoid predictable straight-line Scoot tracks
@@ -1358,6 +1388,122 @@ function findMovedShot(
   return null;
 }
 
+/** Clouds, either side's, that still hang over a Unit when its side fires on its next turn. */
+function cloudsNextTurn(view: FactionView): ChaffCloudView[] {
+  return view.chaffClouds.filter((c) => c.lastTurn > view.turnNumber);
+}
+
+/** A Chaff round worth firing: where it goes, and which guns its cloud hides. */
+interface ChaffScreen {
+  readonly unitId: UnitId;
+  readonly aim: AimSolution;
+  readonly worth: number;
+  readonly covered: ReadonlySet<UnitId>;
+}
+
+/** The MLRS has the fewest hit points of the guns and gives off the tightest zone. */
+const CHAFF_CLASS_WEIGHT = { mlrs: 1, howitzer: 0.7 } as const;
+/** A gun the opponent has no recent fix on gains this much of what an exposed one does. */
+const CHAFF_UNEXPOSED_WEIGHT = 0.4;
+/** A gun this close to the rim of a cloud would leave it on its next Scoot. */
+const CHAFF_RIM_MARGIN_METERS = 6;
+/** Bursts are tried over each gun, between two of them, and at this distance around each. */
+const CHAFF_OFFSET_METERS = 24;
+const CHAFF_OFFSET_DIRECTIONS = 8;
+
+/**
+ * The best Chaff round open to the AI (issue #107), or `null`. It screens the Battery's own living
+ * guns for the shots of the next turns, so everything it reads is on the AI's own side of the
+ * `FactionView`. The burst is traced with the full wind, so the AI knows whom its cloud will cover.
+ *
+ * The usual friendly-Splash guardrail does not apply: a Chaff round hurts nobody. Uses no PRNG draw.
+ */
+function planChaffScreen(
+  view: FactionView,
+  difficulty: DifficultyPreset,
+  opposingRadar: OpposingRadar,
+): ChaffScreen | null {
+  const preset = AI_DIFFICULTY_PRESETS[difficulty];
+  if (preset.chaffWorth <= 0) return null;
+  const shooter = view.friendlyUnits.find(
+    (u) => !u.destroyed && !u.fireActionSpent && u.remainingChaffRounds > 0,
+  );
+  if (!shooter) return null;
+
+  const cfg = COUNTER_BATTERY_CONFIG;
+  const fallback = opposingRadar === 'lost' ? cfg.acousticFallbackMultiplier : 1;
+  const lasting = cloudsNextTurn(view);
+  const needs = view.friendlyUnits.flatMap((unit) => {
+    if (unit.destroyed || !isArmed(unit.unitClass) || isInsideChaff(lasting, unit.position)) return [];
+    // Under the shared cap Chaff adds little to a deep ridge or to Acoustic Fallback.
+    const { x, z } = unit.position;
+    const without = Math.min(
+      cfg.maxOriginZoneWideningMultiplier,
+      fallback * computeRidgeMultiplier(view.terrain.heights, x, z, unit.side),
+    );
+    const widened = Math.min(
+      cfg.maxOriginZoneWideningMultiplier,
+      without * CHAFF_CONFIG.originZoneMultiplier,
+    );
+    const gain = (widened / without - 1) / Math.max(1e-6, CHAFF_CONFIG.originZoneMultiplier - 1);
+    const exposed =
+      unit.hp < unit.maxHp || (unit.lastFiredPosition !== null && !unit.lockResetCleared);
+    const classWeight = CHAFF_CLASS_WEIGHT[unit.unitClass === 'mlrs' ? 'mlrs' : 'howitzer'];
+    return [{ id: unit.id, x, z, need: gain * classWeight * (exposed ? 1 : CHAFF_UNEXPOSED_WEIGHT) }];
+  });
+  if (!needs.some((n) => n.need > 0)) return null;
+
+  const spots: Vec2[] = needs.map(({ x, z }) => ({ x, z }));
+  needs.forEach((a, i) => {
+    for (const b of needs.slice(i + 1)) spots.unshift({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
+  });
+  for (const { x, z } of needs) {
+    for (let i = 0; i < CHAFF_OFFSET_DIRECTIONS; i += 1) {
+      const angle = (i / CHAFF_OFFSET_DIRECTIONS) * Math.PI * 2;
+      spots.push({
+        x: x + Math.cos(angle) * CHAFF_OFFSET_METERS,
+        z: z + Math.sin(angle) * CHAFF_OFFSET_METERS,
+      });
+    }
+  }
+
+  const { heights } = view.terrain;
+  const { x: sx, z: sz } = shooter.position;
+  const origin: Vec3 = { x: sx, y: sampleHeight(heights, sx, sz), z: sz };
+  const wind = computeUnitWindAccel(view.wind, shooter.unitClass);
+  let best: ChaffScreen | null = null;
+  for (const spot of spots) {
+    const x = clampPlayable(spot.x);
+    const z = clampPlayable(spot.z);
+    const target: Vec3 = { x, y: sampleHeight(heights, x, z), z };
+    for (const elDeg of AIM_ELEVATIONS_DEG) {
+      const aim = solveWindCompensatedAim(view, shooter, target, elDeg, preset.windCompensationFactor);
+      if (!aim) continue;
+      const speed = computeMuzzleSpeed(UNIT_PROFILES[shooter.unitClass], aim.powerPct);
+      const burst = traceBallisticImpact(
+        origin,
+        computeInitialVelocity(aim, speed),
+        wind,
+        heights,
+        [],
+        shooter.id,
+      );
+      if (burst.outOfBounds) continue;
+      const covered = needs.filter(
+        (n) =>
+          Math.hypot(n.x - burst.position.x, n.z - burst.position.z) <=
+          CHAFF_CONFIG.cloudRadiusMeters - CHAFF_RIM_MARGIN_METERS,
+      );
+      const worth = preset.chaffWorth * covered.reduce((sum, n) => sum + n.need, 0);
+      if (worth > (best?.worth ?? 0)) {
+        best = { unitId: shooter.id, aim, worth, covered: new Set(covered.map((n) => n.id)) };
+      }
+      break;
+    }
+  }
+  return best;
+}
+
 /** Where a plan leaves one Unit. Two plans that leave every Unit alike are the same plan. */
 interface PlannedUnitState {
   /** Fired, or Overclocked if it is a Radar Truck. Either gives off an Origin Zone, once per turn. */
@@ -1372,8 +1518,10 @@ interface PlannedUnitState {
 interface PlanDraft {
   readonly steps: readonly AiPlanStep[];
   readonly units: ReadonlyMap<UnitId, PlannedUnitState>;
-  /** Worth of the plan's Fire Actions and Overclock. */
+  /** Worth of the plan's Fire Actions, Chaff and Overclock. */
   readonly emissionWorth: number;
+  /** The plan opens with the Chaff round, so shots after it are fired from inside the cloud. */
+  readonly screened: boolean;
 }
 
 /**
@@ -1383,9 +1531,10 @@ interface PlanDraft {
  *
  * It lists every way to spend the turn's Command Pips on Fire Actions, Manual Reloads and Scoots
  * (`Fire + Scoot`, `Fire + Fire`, `Fire + Reload`, `Reload + Fire`, `Reload + Scoot`,
- * `Scoot + Scoot`, an Overclock with any of them, and the shorter ones), and takes the one worth
- * most: the worth of its shots and Overclock and of a rack reloaded for next turn, less `exposureAversion` times the exposure of every Unit it
- * leaves inside an Origin Zone, plus up to `planNoise` of misjudgement.
+ * `Scoot + Scoot`, an Overclock with any of them, a Chaff round to open with, and the shorter
+ * ones), and takes the one worth most: the worth of its shots, Chaff and Overclock and of a rack
+ * reloaded for next turn, less `exposureAversion` times the exposure of every Unit it leaves inside
+ * an Origin Zone, plus up to `planNoise` of misjudgement.
  */
 export function planAiTurnFromView(
   aiView: FactionView,
@@ -1412,19 +1561,31 @@ export function planAiTurnFromView(
   const start = new Map<UnitId, PlannedUnitState>(
     livingUnits.map((u) => [u.id, { emitted: false, loaded: !u.needsReload, cleared: false, freeBudget: false }]),
   );
-  const exposureAt = (unit: FriendlyUnitView, state: PlannedUnitState): number =>
-    state.cleared ? 0 : exposureOf(unit, state.emitted, opposingRadar);
+  // A gun that can answer a sure hit has no reason to hide.
+  const hasKillShot =
+    shots.size > 0 &&
+    regions.some((r) => r.kind === 'impact_contact' && r.priorityScore >= HIGH_CONFIDENCE_SHOT * 1000);
+  const screen = hasKillShot ? null : planChaffScreen(aiView, difficulty, opposingRadar);
+  const exposureAt = (unit: FriendlyUnitView, state: PlannedUnitState, screened: boolean): number => {
+    if (state.cleared) return 0;
+    const hidden =
+      screened && state.emitted && unit.id !== screen?.unitId && screen?.covered.has(unit.id);
+    return (
+      exposureOf(unit, state.emitted, opposingRadar) /
+      (hidden ? CHAFF_CONFIG.originZoneMultiplier : 1)
+    );
+  };
   const mayOverclock = !livingUnits.some((u) => u.overclocked);
 
   // Depth-first over the Pips: each draft is extended by every action still open to it.
   const drafts = new Map<string, PlanDraft>();
   const visit = (draft: PlanDraft, pipsLeft: number): void => {
-    const key = livingUnits
+    const key = `${draft.screened ? 's' : ''}${livingUnits
       .map((u) => {
         const st = draft.units.get(u.id)!;
         return `${st.emitted ? 'e' : '-'}${st.loaded ? 'l' : '-'}${st.cleared ? 'c' : '-'}`;
       })
-      .join('|');
+      .join('|')}`;
     if (!drafts.has(key)) drafts.set(key, draft);
     if (pipsLeft < 1) return;
 
@@ -1433,8 +1594,23 @@ export function planAiTurnFromView(
       const extend = (step: AiPlanStep, next: PlannedUnitState, worth = 0): void => {
         const units = new Map(draft.units);
         units.set(unit.id, next);
-        visit({ steps: [...draft.steps, step], units, emissionWorth: draft.emissionWorth + worth }, pipsLeft - 1);
+        visit(
+          {
+            steps: [...draft.steps, step],
+            units,
+            emissionWorth: draft.emissionWorth + worth,
+            screened: draft.screened || step.type === 'chaff',
+          },
+          pipsLeft - 1,
+        );
       };
+      if (screen?.unitId === unit.id && draft.steps.length === 0) {
+        extend(
+          { type: 'chaff', unitId: unit.id, aim: screen.aim },
+          { ...st, emitted: true },
+          screen.worth,
+        );
+      }
       const shot = shots.get(unit.id);
       if (shot && st.loaded && !st.emitted) {
         const emptied = UNIT_PROFILES[unit.unitClass].requiresManualReload;
@@ -1464,12 +1640,12 @@ export function planAiTurnFromView(
           overclockWorth(aiView, difficulty, unit),
         );
       }
-      if (!unit.isPinned && !st.cleared && exposureAt(unit, st) > 0) {
+      if (!unit.isPinned && !st.cleared && exposureAt(unit, st, draft.screened) > 0) {
         extend({ type: 'scoot', unitId: unit.id }, { ...st, cleared: true });
       }
     }
   };
-  visit({ steps: [], units: start, emissionWorth: 0 }, pips);
+  visit({ steps: [], units: start, emissionWorth: 0, screened: false }, pips);
 
   const lastUnitFactor = livingUnits.filter((u) => isArmed(u.unitClass)).length === 1 ? LAST_UNIT_EXPOSURE_FACTOR : 1;
   let best: PlanDraft | null = null;
@@ -1481,7 +1657,7 @@ export function planAiTurnFromView(
     let reloadedRacks = 0;
     for (const unit of livingUnits) {
       const st = draft.units.get(unit.id)!;
-      exposure += exposureAt(unit, st);
+      exposure += exposureAt(unit, st, draft.screened);
       if (isArmed(unit.unitClass) && st.loaded) loadedWeapons += 1;
       if (unit.needsReload && st.loaded) reloadedRacks += 1;
     }
@@ -1564,6 +1740,7 @@ export function recordAiScootDirection(
  *
  * Chose not to (a safe shot was there; an empty rack does not count as unable, since a Manual
  * Reload and a Fire Action fit in one turn):
+ * - `chose_chaff`: the Howitzer fired Chaff and no gun fired at the enemy.
  * - `chose_reload`: the turn went on a Manual Reload, with or without a Scoot.
  * - `chose_overclock`: the turn went on an Overclock, with or without a Scoot.
  * - `chose_scoot`: the turn went on Scoots alone.
@@ -1571,7 +1748,7 @@ export function recordAiScootDirection(
 export function diagnoseAiHoldFire(
   aiView: FactionView,
   difficulty: DifficultyPreset,
-  turn: Pick<AiTurnSummary, 'reloaded' | 'overclocked'>,
+  turn: Pick<AiTurnSummary, 'reloaded' | 'overclocked' | 'firedChaff'>,
 ): AiHoldFireReason {
   const regions = buildPrioritizedTargetRegions(aiView, difficulty);
   if (regions.length === 0) return 'no_intel';
@@ -1597,6 +1774,7 @@ export function diagnoseAiHoldFire(
         if (!aim) continue;
         solvable = true;
         if (isAiAimStrictlySafe(aiView, shooter, aim, { x, z })) {
+          if (turn.firedChaff) return 'chose_chaff';
           if (turn.reloaded) return 'chose_reload';
           return turn.overclocked ? 'chose_overclock' : 'chose_scoot';
         }
@@ -1684,6 +1862,7 @@ function buildAiCommander(
         scooted: false,
         reloaded: false,
         overclocked: false,
+        firedChaff: false,
       };
       if (engine.isMatchOver() !== null) return idle;
       let view = engine.getFactionView(side);
@@ -1695,6 +1874,7 @@ function buildAiCommander(
       let scooted = false;
       let reloaded = false;
       let overclocked = false;
+      let firedChaff = false;
 
       const move = (unitId: UnitId, destination: Vec2): boolean => {
         const before = view.friendlyUnits.find((u) => u.id === unitId);
@@ -1770,6 +1950,18 @@ function buildAiCommander(
         if (engine.isMatchOver() !== null) break;
         if (step.type === 'fire') {
           fire(step.shot);
+        } else if (step.type === 'chaff') {
+          // Lands on the AI's own guns, so unlike a miss it says nothing about where the enemy is not.
+          const res = engine.dispatch(side, {
+            type: 'fire',
+            unitId: step.unitId,
+            aim: step.aim,
+            ordnanceType: 'howitzer_chaff_155mm',
+          });
+          if (res.ok) {
+            firedChaff = true;
+            view = res.view;
+          }
         } else if (step.type === 'reload') {
           const res = engine.dispatch(side, { type: 'reload', unitId: step.unitId });
           if (res.ok) {
@@ -1808,7 +2000,7 @@ function buildAiCommander(
         engine.dispatch(side, { type: 'end_turn' });
       }
 
-      return { acted: true, fired, scooted, reloaded, overclocked };
+      return { acted: true, fired, scooted, reloaded, overclocked, firedChaff };
     },
 
     exportSnapshot(): AiCommanderSnapshot {

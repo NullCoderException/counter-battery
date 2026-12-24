@@ -157,7 +157,7 @@ describe('balance harness match runner (issue #57)', () => {
     expect(summary.winRate + summary.drawRate + summary.lossRate + summary.unfinishedRate).toBeCloseTo(1);
     expect(summary.aiHeldByChoiceRate + summary.aiHeldNoShotRate).toBeCloseTo(summary.aiHeldFireRate);
     expect(
-      summary.aiHeldChoseReloadRate + summary.aiHeldChoseScootRate,
+      summary.aiHeldChoseChaffRate + summary.aiHeldChoseReloadRate + summary.aiHeldChoseScootRate,
     ).toBeCloseTo(summary.aiHeldByChoiceRate);
     expect(
       summary.aiHeldNoIntelRate + summary.aiHeldOutOfReachRate + summary.aiHeldGuardrailRate,

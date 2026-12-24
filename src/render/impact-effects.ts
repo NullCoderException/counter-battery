@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { EffectsQuality } from '../contracts/client';
-import { UNIT_PROFILES, type OrdnanceType, type Vec3 } from '../contracts/sim';
+import { UNIT_PROFILES, isChaff, type OrdnanceType, type Vec3 } from '../contracts/sim';
 import type { ParticlePoolHandle } from './particle-pool';
 
 /**
@@ -97,6 +97,76 @@ const SMOKE_END: Rgb = [0.56, 0.55, 0.53];
 const CHUNK_START: Rgb = [0.24, 0.18, 0.12];
 const CHUNK_END: Rgb = [0.2, 0.16, 0.12];
 
+const FOIL_START: Rgb = [1, 1, 1];
+const FOIL_END: Rgb = [0.78, 0.86, 0.95];
+const CHAFF_SMOKE_START: Rgb = [0.94, 0.96, 0.99];
+const CHAFF_SMOKE_END: Rgb = [0.8, 0.84, 0.9];
+/** The canister opens this high over the ground, inside the canopy that `chaff-cloud-overlay` draws. */
+const CHAFF_BURST_HEIGHT_METERS = 17;
+
+/** Chaff canister: a small pop in the air, pale smoke rolling outward and foil raining from it. */
+function emitChaffBurst(
+  pool: ParticlePoolHandle,
+  ground: Vec3,
+  quality: EffectsQuality,
+  random: () => number,
+): void {
+  const { flash, smoke, chunks } = IMPACT_EFFECT_PROFILES.howitzer_chaff_155mm.counts[quality];
+  const at = { x: ground.x, y: ground.y + CHAFF_BURST_HEIGHT_METERS, z: ground.z };
+  for (let i = 0; i < flash; i += 1) {
+    pool.emit({
+      position: at,
+      velocity: { x: 0, y: 1, z: 0 },
+      lifetimeSec: 0.14 + i * 0.08,
+      sizeStart: 6 - i * 2,
+      sizeEnd: 2,
+      colorStart: FOIL_START,
+      colorEnd: FOIL_END,
+      alphaStart: 0.9,
+      alphaEnd: 0,
+    });
+  }
+  for (let i = 0; i < smoke; i += 1) {
+    const angle = (i / smoke) * Math.PI * 2 + random() * 0.3;
+    const outward = 14 + random() * 26;
+    pool.emit({
+      position: at,
+      velocity: {
+        x: Math.cos(angle) * outward,
+        y: (random() - 0.4) * 5,
+        z: Math.sin(angle) * outward,
+      },
+      lifetimeSec: 1.5 + random() * 1.3,
+      sizeStart: 2.5,
+      sizeEnd: 9 + random() * 4,
+      colorStart: CHAFF_SMOKE_START,
+      colorEnd: CHAFF_SMOKE_END,
+      alphaStart: 0.5,
+      alphaEnd: 0,
+      windDrift: 1,
+      drag: 1.5,
+    });
+  }
+  for (let i = 0; i < chunks; i += 1) {
+    const angle = random() * Math.PI * 2;
+    const outward = 6 + random() * 24;
+    pool.emit({
+      position: at,
+      velocity: { x: Math.cos(angle) * outward, y: 2 + random() * 6, z: Math.sin(angle) * outward },
+      lifetimeSec: 1.6 + random() * 1.4,
+      sizeStart: 0.9,
+      sizeEnd: 0.5,
+      colorStart: FOIL_START,
+      colorEnd: FOIL_END,
+      alphaStart: 1,
+      alphaEnd: 0.2,
+      gravityScale: 0.25,
+      windDrift: 1.5,
+      drag: 1.2,
+    });
+  }
+}
+
 /**
  * Emits the particle layers of one impact into the shared pool. Never allocates GPU
  * resources; `random` is injectable for tests.
@@ -108,6 +178,10 @@ export function emitImpactParticles(
   quality: EffectsQuality,
   random: () => number = Math.random,
 ): void {
+  if (isChaff(ordnanceType)) {
+    emitChaffBurst(pool, position, quality, random);
+    return;
+  }
   const profile = IMPACT_EFFECT_PROFILES[ordnanceType];
   const counts = profile.counts[quality];
   const s = profile.scale;

@@ -11,6 +11,7 @@ import type {
 import {
   BALLISTICS_CONFIG,
   UNIT_PROFILES,
+  isChaff,
   type DestroyedWreckView,
   type FactionView,
   type RevealedMatchHistory,
@@ -99,7 +100,7 @@ export function buildRevealStepModel(
     const unitClass = units.find((u) => u.unitId === action.unitId)?.unitClass;
     if (unitClass) {
       actions.push({
-        type: action.type,
+        type: action.type === 'fire' && isChaff(action.ordnanceType) ? 'chaff' : action.type,
         unitId: action.unitId,
         unitClass,
         commandPipCost: action.type === 'scoot' ? action.commandPipCost : 1,
@@ -122,7 +123,7 @@ export function buildRevealStepModel(
         side: action.side,
         points: sampleShotArc(projectile),
       });
-      if (projectile.outOfBounds) continue;
+      if (projectile.outOfBounds || isChaff(action.ordnanceType)) continue;
       impacts.push({
         projectileId: projectile.projectileId,
         side: action.side,
@@ -244,7 +245,7 @@ function destroyedOnTurn(history: RevealedMatchHistory, stepIndex: number): Map<
 
 /**
  * The view the renderer draws for a Reveal Step: the finished match's player view with the
- * terrain, the friendly Units and the wrecks put back to that step, and the wind of that turn.
+ * terrain, the friendly Units, the wrecks and the Chaff Clouds put back to that step, and the wind of that turn.
  * The player's live intel is left out, because the step model carries the intel issued then.
  * It is only ever handed to the renderer; the HUD keeps the real final view.
  */
@@ -295,6 +296,9 @@ export function projectRevealStepView(
       };
     }),
     destroyedWrecks,
+    chaffClouds: history.turns[step.stepIndex - 1]?.chaffCloudsAtEnd ?? [],
+    // Clouds thin out in their last turn, so the renderer needs to know which one this is.
+    turnNumber: step.turnNumber,
     intel: { deploymentZone: null, originZones: [], impactContacts: [] },
   };
 }

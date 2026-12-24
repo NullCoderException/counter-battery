@@ -10,6 +10,7 @@ import type {
 } from '../contracts/client';
 import {
   UNIT_PROFILES,
+  isChaff,
   type FactionSide,
   type RevealedMatchHistory,
   type RevealedUnitState,
@@ -36,8 +37,8 @@ export function buildRevealOverlayModel(
   const damageLog: RevealDamageEntry[] = [];
   const closestByUnit = new Map<string, RevealClosestMiss>();
   const spends = {
-    north: { fire: 0, scoot: 0, reload: 0, overclock: 0 },
-    south: { fire: 0, scoot: 0, reload: 0, overclock: 0 },
+    north: { fire: 0, chaff: 0, scoot: 0, reload: 0, overclock: 0 },
+    south: { fire: 0, chaff: 0, scoot: 0, reload: 0, overclock: 0 },
   };
   const radarLosses: RevealRadarLoss[] = [];
 
@@ -47,7 +48,11 @@ export function buildRevealOverlayModel(
     const unitsAtStart = units;
     for (const side of turn.radarLost) radarLosses.push({ side, turnNumber: turn.turnNumber });
     for (const action of turn.actions) {
-      spends[action.side][action.type] += action.type === 'scoot' ? action.commandPipCost : 1;
+      const firesChaff = action.type === 'fire' && isChaff(action.ordnanceType);
+      spends[action.side][firesChaff ? 'chaff' : action.type] +=
+        action.type === 'scoot' ? action.commandPipCost : 1;
+      // Chaff was never aimed at anyone, so it is neither an impact nor a miss.
+      if (firesChaff) continue;
       if (action.type === 'reload' || action.type === 'overclock') continue;
       if (action.type === 'scoot') {
         scootTracks.push({

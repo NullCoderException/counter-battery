@@ -13,12 +13,15 @@
 
 import type { AudioEngine, ClientSettings, InterfaceSound, PlaybackCue } from '../contracts/client';
 import { DEFAULT_CLIENT_SETTINGS } from '../contracts/client';
+import { isChaff } from '../contracts/sim';
 import {
   IMPACT_DEFAULT_DISTANCE_METERS,
   IMPACT_PROFILES,
   LAUNCH_LEVELS,
   QUIET_LEVELS,
   WHISTLE_PROFILES,
+  buildChaffBurst,
+  buildChaffLaunch,
   buildHowitzerDischarge,
   buildImpact,
   buildIncomingWhistle,
@@ -279,6 +282,8 @@ export function createAudioEngine(options: AudioEngineOptions = {}): ProceduralA
           // per projectile, so a Salvo gets one ignition per rocket.
           if (cue.ordnanceType === 'mlrs_rocket') {
             play('mlrs_ignition', LAUNCH_LEVELS.mlrs_ignition, buildMlrsIgnition);
+          } else if (isChaff(cue.ordnanceType)) {
+            play('chaff_launch', LAUNCH_LEVELS.chaff_launch, buildChaffLaunch);
           } else {
             play('howitzer_discharge', LAUNCH_LEVELS.howitzer_discharge, buildHowitzerDischarge);
           }
@@ -320,10 +325,13 @@ export function createAudioEngine(options: AudioEngineOptions = {}): ProceduralA
           const distance = cue.cameraDistanceMeters ?? IMPACT_DEFAULT_DISTANCE_METERS;
           const level = IMPACT_PROFILES[cue.ordnanceType].level * impactDistanceGain(distance);
           const ordnanceType = cue.ordnanceType;
+          const chaff = isChaff(ordnanceType);
           play(
-            'impact',
+            chaff ? 'chaff_burst' : 'impact',
             level,
-            (sc, out, t0) => buildImpact(sc, out, t0, ordnanceType),
+            chaff
+              ? buildChaffBurst
+              : (sc, out, t0) => buildImpact(sc, out, t0, ordnanceType),
             impactDistanceCutoffHz(distance),
           );
           break;

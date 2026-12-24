@@ -210,7 +210,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     const ai = createAiCommander({ side: 'south', difficulty: 'standard', seed: 4040 });
     const southView = engine.getFactionView('south');
     expect(southView.friendlyUnits.some((u) => !u.destroyed && u.needsReload === false)).toBe(true);
-    expect(diagnoseAiHoldFire(southView, 'standard', { reloaded: false, overclocked: false })).toBe('no_intel');
+    expect(diagnoseAiHoldFire(southView, 'standard', { reloaded: false, overclocked: false, firedChaff: false })).toBe('no_intel');
     const summary = ai.playTurn(engine);
     expect(summary.fired).toBe(false);
     expect(
@@ -311,7 +311,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
       });
       const roleEngine = restoreMatch(roleSnap);
       const roleAi = createAiCommander({ side: 'south', difficulty: 'veteran', seed: 4040 });
-      expect(roleAi.playTurn(roleEngine)).toEqual({ acted: true, fired: true, scooted: true, reloaded: false, overclocked: false });
+      expect(roleAi.playTurn(roleEngine)).toEqual({ acted: true, fired: true, scooted: true, reloaded: false, overclocked: false, firedChaff: false });
       const roleIncoming = roleEngine.getIncomingTimeline('north')!;
       const roleLaunches = roleIncoming.events.filter(
         (e): e is MaskedProjectileLaunchedEvent =>
@@ -399,7 +399,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     const soloAi = createAiCommander({ side: 'south', difficulty: 'standard', seed: 4040 });
     const soloView = soloEngine.getFactionView('south');
     const soloSummary = soloAi.playTurn(soloEngine);
-    expect(soloSummary).toEqual({ acted: true, fired: false, scooted: true, reloaded: true, overclocked: false });
+    expect(soloSummary).toEqual({ acted: true, fired: false, scooted: true, reloaded: true, overclocked: false, firedChaff: false });
     expect(diagnoseAiHoldFire(soloView, 'standard', soloSummary)).toBe('no_intel');
     const soloIncoming = soloEngine.getIncomingTimeline('north')!;
     const heldEvt = soloIncoming.events.find(
@@ -457,10 +457,10 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
       }),
     );
     const view = engine.getFactionView('south');
-    expect(diagnoseAiHoldFire(view, 'standard', { reloaded: true, overclocked: false })).toBe('chose_reload');
-    expect(diagnoseAiHoldFire(view, 'standard', { reloaded: false, overclocked: false })).toBe('chose_scoot');
+    expect(diagnoseAiHoldFire(view, 'standard', { reloaded: true, overclocked: false, firedChaff: false })).toBe('chose_reload');
+    expect(diagnoseAiHoldFire(view, 'standard', { reloaded: false, overclocked: false, firedChaff: false })).toBe('chose_scoot');
     const blind = createMatch({ seed: 4040, flatTerrain: true }).getFactionView('south');
-    expect(diagnoseAiHoldFire(blind, 'standard', { reloaded: true, overclocked: false })).toBe('no_intel');
+    expect(diagnoseAiHoldFire(blind, 'standard', { reloaded: true, overclocked: false, firedChaff: false })).toBe('no_intel');
   });
 
   it.each(ALL_PRESETS)(

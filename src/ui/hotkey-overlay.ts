@@ -48,6 +48,7 @@ const HOTKEY_GROUPS: readonly HotkeyGroup[] = [
       { keys: 'P', description: 'Toggle Pin mode (place or remove chalk map pins)' },
       { keys: 'LMB inside Cyan Footprint', description: 'Scoot the selected Unit: 1 ◆ buys a Movement Budget, the rest of it is free' },
       { keys: 'R', description: 'Reload an empty MLRS rack (1 ◆), with a free Scoot if it has not fired this turn' },
+      { keys: 'C', description: 'Howitzer: switch between HE and Chaff. A Chaff Cloud over your guns widens the Origin Zones of shots fired inside it' },
       { keys: 'O', description: 'Overclock the Radar Truck (1 ◆): tighter Origin Zones from the enemy’s next shots, but it reveals the truck’s area' },
       { keys: '◆ ◆', description: 'Command Pips per turn: Fire, Scoot, Reload and Overclock cost 1 each, one Fire Action per Unit' },
     ],

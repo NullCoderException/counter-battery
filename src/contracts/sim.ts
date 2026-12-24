@@ -589,9 +589,14 @@ export interface AiDifficultyConfig {
   readonly ridgeCoverWeight: number;
   /**
    * With `scootPrediction`: when an Origin Zone is wider than its class and Lock Level explain, look
-   * for the firing point where Radar Masking would have made it that wide.
+   * for the firing point where Radar Masking or a visible Chaff Cloud would have made it that wide.
    */
   readonly readsRidgeMasking: boolean;
+  /**
+   * What a Chaff round over an exposed MLRS is worth in a turn plan (issue #107), in the units of a
+   * shot's worth. 0 never fires Chaff.
+   */
+  readonly chaffWorth: number;
 }
 
 /** Side-neutral opposing-turn playback beat timings (ADR-0005). */
@@ -606,12 +611,13 @@ export const TIMELINE_CONFIG = {
  * Why an AI commander ended a turn without firing. Diagnostic only (balance harness, issues #74
  * and #111): derived strictly from the AI's own `FactionView`, `difficulty` and turn summary.
  *
- * The `chose_` reasons are deliberate: a safe shot existed and the AI spent its Command Pips on a
- * Manual Reload (`Reload + Scoot`), on an Overclock without one (`Overclock + Scoot`) or only on
+ * The `chose_` reasons are deliberate: a safe shot existed and the AI spent its Command Pips on
+ * Chaff, on a Manual Reload (`Reload + Scoot`), on an Overclock without one (`Overclock + Scoot`) or only on
  * Scoots (`Scoot + Scoot`) instead.
  * The other three mean it could not shoot.
  */
 export type AiHoldFireReason =
+  | 'chose_chaff'
   | 'chose_reload'
   | 'chose_overclock'
   | 'chose_scoot'
@@ -620,6 +626,7 @@ export type AiHoldFireReason =
   | 'guardrail';
 
 export const AI_HOLD_FIRE_REASONS = [
+  'chose_chaff',
   'chose_reload',
   'chose_overclock',
   'chose_scoot',
@@ -632,7 +639,7 @@ export const AI_HOLD_FIRE_REASONS = [
 export type DiagnoseAiHoldFireFn = (
   view: FactionView,
   difficulty: DifficultyPreset,
-  turn: Pick<AiTurnSummary, 'reloaded' | 'overclocked'>,
+  turn: Pick<AiTurnSummary, 'reloaded' | 'overclocked' | 'firedChaff'>,
 ) => AiHoldFireReason;
 
 export const DEFAULT_DIFFICULTY_PRESET: DifficultyPreset = 'standard';
@@ -666,6 +673,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     emZoneFocus: 0,
     ridgeCoverWeight: 0,
     readsRidgeMasking: false,
+    chaffWorth: 0,
   },
   standard: {
     preset: 'standard',
@@ -688,6 +696,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     emZoneFocus: 40,
     ridgeCoverWeight: 20,
     readsRidgeMasking: false,
+    chaffWorth: 0.7,
   },
   veteran: {
     preset: 'veteran',
@@ -710,6 +719,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     emZoneFocus: 40,
     ridgeCoverWeight: 20,
     readsRidgeMasking: true,
+    chaffWorth: 0.7,
   },
 } as const;
 
@@ -1200,13 +1210,15 @@ export interface AiCommanderConfig {
 
 export interface AiTurnSummary {
   readonly acted: boolean;
-  /** At least one Fire Action resolved. */
+  /** At least one Fire Action at the enemy resolved. Chaff does not count: see `firedChaff`. */
   readonly fired: boolean;
   readonly scooted: boolean;
   /** At least one Manual Reload resolved. */
   readonly reloaded: boolean;
   /** A High-Gain Overclock resolved. */
   readonly overclocked: boolean;
+  /** A Chaff round was fired. */
+  readonly firedChaff: boolean;
 }
 
 export interface AiCommanderSnapshot {

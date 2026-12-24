@@ -1115,9 +1115,37 @@
 }
 
 .cb-aim-presets {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
   gap: 6px;
+}
+
+.cb-aim-presets > .cb-aim-preset-pill {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 2px;
+}
+
+/* HE / Chaff (N) of a Howitzer (#107), set off from the arc presets it shares the line with. */
+.cb-ordnance {
+  display: flex;
+  gap: 4px;
+  padding-left: 7px;
+  border-left: 1px solid rgba(114, 152, 189, 0.3);
+}
+
+.cb-ordnance[hidden] {
+  display: none;
+}
+
+.cb-ordnance .cb-aim-preset-pill {
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.cb-ordnance .cb-aim-preset-pill[data-hud-ordnance-btn='chaff'][data-active='true'] {
+  background: rgba(165, 243, 252, 0.2);
+  border-color: rgba(165, 243, 252, 0.8);
+  color: #cffafe;
 }
 
 .cb-aim-preset-pill {
@@ -1934,6 +1962,7 @@
   display: none;
 }
 
+.cb-scoot-panel__cover[data-chaff='true'],
 .cb-scoot-panel__cover[data-cover='partial'][data-defeated='false'],
 .cb-scoot-panel__cover[data-cover='masked'][data-defeated='false'] {
   color: #bef264;

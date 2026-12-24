@@ -1,6 +1,9 @@
 import type { PlaybackCue } from '../contracts/client';
 import {
   BALLISTICS_CONFIG,
+  isChaff,
+  type ChaffCloudDeployedEvent,
+  type ChaffCloudView,
   type CraterPatch,
   type DeploymentZoneClearedEvent,
   type DestroyedWreckView,
@@ -37,6 +40,7 @@ export interface TimelineVisualHooks {
   onProjectilesFrame?: (active: readonly ActiveProjectileFrame[], elapsedSec: number) => void;
   onApplyCraterPatch(patch: CraterPatch): void;
   onImpactEffect(position: Vec3, ordnanceType: OrdnanceType): void;
+  onChaffCloudDeployed?: (cloud: ChaffCloudView) => void;
   onImpactContactPlotted?: (intel: ImpactContactIntel) => void;
   onOriginZonePlotted?: (intel: OriginZoneIntel, replacedOriginZoneId: IntelId | null) => void;
   onDeploymentZoneCleared?: (deploymentZoneId: IntelId) => void;
@@ -87,6 +91,7 @@ interface ActivePlayback {
   readonly deploymentClears: DeploymentZoneClearedEvent[];
   readonly destroyedEvents: UnitDestroyedEvent[];
   readonly heldFires: TurnHeldFireEvent[];
+  readonly chaffClouds: ChaffCloudDeployedEvent[];
   readonly moves: UnitMovedEvent[];
   readonly appliedImpactIds: Set<string>;
   readonly emittedContactIndices: Set<number>;
@@ -94,6 +99,7 @@ interface ActivePlayback {
   readonly emittedDeployClearIndices: Set<number>;
   readonly emittedDestroyedIndices: Set<number>;
   readonly emittedHeldFireIndices: Set<number>;
+  readonly deployedCloudIds: Set<string>;
   readonly emittedLaunchIds: Set<string>;
   readonly emittedVisibleIds: Set<string>;
   readonly emittedScootStartIndices: Set<number>;
@@ -223,7 +229,8 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
     // Terminal-masked incoming opposing projectiles appear strictly at t >= visibleFromTimeSec (ADR-0001)
     for (const masked of playback.maskedLaunches) {
       if (t >= masked.visibleFromTimeSec) {
-        if (!playback.emittedIncomingCue) {
+        // An enemy Chaff round lands among the enemy's own guns: nothing is coming in.
+        if (!playback.emittedIncomingCue && !isChaff(masked.ordnanceType)) {
           playback.emittedIncomingCue = true;
           playback.onCue({
             type: 'incoming_visible',
@@ -305,6 +312,12 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
           });
         }
       }
+    }
+
+    for (const { timeSec, cloud } of playback.chaffClouds) {
+      if (t < timeSec || playback.deployedCloudIds.has(cloud.id)) continue;
+      playback.deployedCloudIds.add(cloud.id);
+      hooks.onChaffCloudDeployed?.(cloud);
     }
 
     for (let i = 0; i < playback.impactContacts.length; i += 1) {
@@ -408,6 +421,9 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
       const heldFires = timeline.events.filter(
         (e): e is TurnHeldFireEvent => e.type === 'turn_held_fire',
       );
+      const chaffClouds = timeline.events.filter(
+        (e): e is ChaffCloudDeployedEvent => e.type === 'chaff_cloud_deployed',
+      );
       const moves = timeline.events.filter(
         (e): e is UnitMovedEvent => e.type === 'unit_moved',
       );
@@ -425,6 +441,7 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
           deploymentClears,
           destroyedEvents,
           heldFires,
+          chaffClouds,
           moves,
           appliedImpactIds: new Set<string>(),
           emittedContactIndices: new Set<number>(),
@@ -432,6 +449,7 @@ export function createTimelinePlayer(hooks: TimelineVisualHooks): TimelinePlayer
           emittedDeployClearIndices: new Set<number>(),
           emittedDestroyedIndices: new Set<number>(),
           emittedHeldFireIndices: new Set<number>(),
+          deployedCloudIds: new Set<string>(),
           emittedLaunchIds: new Set<string>(),
           emittedVisibleIds: new Set<string>(),
           emittedScootStartIndices: new Set<number>(),
