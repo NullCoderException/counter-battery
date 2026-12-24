@@ -95,7 +95,7 @@ describe('Counter-Battery Radar HUD pills, Enemy Intel click-to-focus & ?/H Hotk
     const clearancePill = root.querySelector<HTMLElement>('[data-unit-clearance="north-howitzer"]')!;
     expect(lockPill).not.toBeNull();
     expect(lockPill.textContent).toBe('Lock Lvl 1');
-    expect(clearancePill.textContent).toBe('Exposed');
+    expect(clearancePill.textContent).toBe('No Lock Reset');
     expect(clearancePill.dataset.unitLockStatus).toBe('exposed');
     expect(root.textContent).not.toContain('Scoot Clear');
 
@@ -201,7 +201,7 @@ describe('Counter-Battery Radar HUD pills, Enemy Intel click-to-focus & ?/H Hotk
 
     // Fixture loaded both Howitzer (L2 Aging) and MLRS (L3 Fresh) Origin Zones + Exposed Lock Lvl 2 friendly Howitzer
     expect(root.querySelector('[data-unit-lock="north-howitzer"]')?.textContent).toBe('Lock Lvl 2');
-    expect(root.querySelector('[data-unit-clearance="north-howitzer"]')?.textContent).toBe('Exposed');
+    expect(root.querySelector('[data-unit-clearance="north-howitzer"]')?.textContent).toBe('No Lock Reset');
     expect(root.querySelector('[data-intel-focus="oz-fixture-how"]')?.textContent).toContain('HOW · L2 · Aging');
     expect(root.querySelector('[data-intel-focus="oz-fixture-mlrs"]')?.textContent).toContain('MLRS · L3 · Fresh');
   });

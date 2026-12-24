@@ -1,10 +1,28 @@
 import type { HudHandlers, HudState, InteractionMode } from '../contracts/client';
-import { isArmed, type CommandPipCost, type FriendlyUnitView, type UnitId } from '../contracts/sim';
+import {
+  isArmed,
+  type CommandPipCost,
+  type FriendlyUnitView,
+  type RadarCover,
+  type RadarMaskingReadout,
+  type UnitId,
+} from '../contracts/sim';
 
 export const PINNED_CARD_PILL_TEXT = 'Pinned · >32°';
 
 /** `0 ◆` / `1 ◆`: how the HUD writes what an action costs (issue #111). */
 export const formatPipCost = (cost: CommandPipCost): string => `${cost} ◆`;
+
+/** The player-facing summary of Radar Masking (issue #106). */
+export const RADAR_COVER_LABELS: Readonly<Record<RadarCover, string>> = {
+  exposed: 'Exposed',
+  partial: 'Partial',
+  masked: 'Masked',
+};
+
+/** Cover that an enemy Overclock sees past this turn. Exposed ground has none to lose. */
+export const isCoverDefeated = (masking: RadarMaskingReadout): boolean =>
+  masking.defeatedByOverclock && masking.cover !== 'exposed';
 
 export type SmartModeTrigger =
   | 'post_fire'
@@ -120,7 +138,13 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
   hoverReadout.className = 'cb-scoot-panel__hover';
   hoverReadout.dataset.hudScootHover = 'true';
 
-  panelEl.append(budgetRow, barTrack, hoverReadout);
+  // Radar Masking where the hovered Scoot ends (issue #106).
+  const coverReadout = document.createElement('div');
+  coverReadout.className = 'cb-scoot-panel__cover';
+  coverReadout.dataset.hudScootCover = 'true';
+  coverReadout.hidden = true;
+
+  panelEl.append(budgetRow, barTrack, hoverReadout, coverReadout);
 
   return {
     modeToggleRow,
@@ -165,6 +189,7 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
 
       panelEl.hidden = !isScootMode;
       if (!selectedUnit) {
+        coverReadout.hidden = true;
         budgetValue.textContent = '0 / 0 m';
         barFill.style.width = '0%';
         hoverReadout.textContent = '';
@@ -181,12 +206,14 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
       barFill.style.width = `${pct}%`;
 
       if (selectedUnit.isPinned) {
+        coverReadout.hidden = true;
         hoverReadout.dataset.state = 'pinned';
         hoverReadout.textContent = `${PINNED_CARD_PILL_TEXT} · Aim & Fire still available`;
         return;
       }
 
       const hover = hudState.hoveredScootPath;
+      coverReadout.hidden = true;
       delete hoverReadout.dataset.pipCost;
       if (hover && hover.valid) {
         hoverReadout.dataset.state = hover.clearsScootLock ? 'lock-clear' : 'valid';
@@ -197,6 +224,17 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
         hoverReadout.textContent = hover.clearsScootLock
           ? `${pipText} · Path ${costText} m · ${leftText} m left · Lock Reset ✓`
           : `${pipText} · Path ${costText} m · ${leftText} m left`;
+        const masking = hudState.hoveredRadarMasking;
+        if (masking) {
+          coverReadout.hidden = false;
+          coverReadout.dataset.cover = masking.cover;
+          coverReadout.dataset.defeated = isCoverDefeated(masking) ? 'true' : 'false';
+          coverReadout.textContent = isCoverDefeated(masking)
+            ? `Cover: ${RADAR_COVER_LABELS[masking.cover]} · no help this turn, enemy radar Overclocked`
+            : masking.cover === 'exposed'
+              ? `Cover: ${RADAR_COVER_LABELS.exposed}`
+              : `Cover: ${RADAR_COVER_LABELS[masking.cover]} · Origin Zone ×${masking.multiplier.toFixed(1)} wider`;
+        }
       } else if (hover && !hover.valid) {
         hoverReadout.dataset.state = 'invalid';
         hoverReadout.textContent = 'Unreachable · Over budget or >32° slope';

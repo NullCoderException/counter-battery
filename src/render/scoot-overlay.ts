@@ -5,6 +5,7 @@ import {
   type FactionView,
   type FriendlyUnitView,
   type ScootField,
+  type RadarMaskingReadout,
   type ScootPathSample,
   type SteepEdge,
   type TerrainView,
@@ -354,11 +355,19 @@ export function buildScootPathPositions(
   return out;
 }
 
-/** What the hovered Scoot costs in Command Pips and the Movement Budget it leaves. */
-export function formatRemainingBudgetLabel(sample: ScootPathSample): string {
+/**
+ * What the hovered Scoot costs in Command Pips, the Movement Budget it leaves, and the Radar Masking
+ * where it ends, if there is any that the enemy radar does not see past this turn (issue #106).
+ */
+export function formatRemainingBudgetLabel(
+  sample: ScootPathSample,
+  masking: RadarMaskingReadout | null = null,
+): string {
   const left = Math.max(0, Math.round(sample.remainingBudgetMeters));
   const text = `${sample.commandPipCost} ◆ · ${left}m left`;
-  return sample.clearsScootLock ? `${text} · ✓` : text;
+  const label = sample.clearsScootLock ? `${text} · ✓` : text;
+  if (!masking || masking.cover === 'exposed' || masking.defeatedByOverclock) return label;
+  return `${label} · ${masking.cover === 'masked' ? 'Masked' : 'Partial cover'}`;
 }
 
 /**
@@ -843,7 +852,9 @@ export function createScootOverlay(): ScootOverlayHandle {
         destinationRing.position.set(dest.x, destY + 0.34, dest.z);
         destinationRing.visible = true;
 
-        const label = formatRemainingBudgetLabel(sample);
+        const label = formatRemainingBudgetLabel(sample, interactionState.hoveredRadarMasking ?? null);
+        // The plain readout is at most 21 characters; cover needs a longer pill.
+        const pillWidth = label.length > 21 ? 430 : 280;
         if (label !== lastBudgetLabel) {
           lastBudgetLabel = label;
           budgetTexture?.dispose();
@@ -851,12 +862,13 @@ export function createScootOverlay(): ScootOverlayHandle {
             label,
             sample.clearsScootLock ? 'rgba(52, 211, 153, 0.92)' : 'rgba(56, 189, 248, 0.92)',
             sample.clearsScootLock ? '#a7f3d0' : '#bae6fd',
-            280,
+            pillWidth,
             68,
           );
           budgetSpriteMat.map = budgetTexture;
           budgetSpriteMat.needsUpdate = true;
         }
+        budgetReadoutSprite.scale.set((8.6 * pillWidth) / 280, 2.3, 1);
         budgetReadoutSprite.userData.label = label;
         budgetReadoutSprite.position.set(dest.x, destY + 3.4, dest.z);
         budgetReadoutSprite.visible = true;

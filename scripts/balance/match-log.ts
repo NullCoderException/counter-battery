@@ -17,6 +17,7 @@ import {
   type CommandPipCost,
   type FactionSide,
   type MatchEngine,
+  type TerrainArchetype,
   type UnitClass,
 } from '../../src/contracts/sim';
 import { createMatch } from '../../src/sim';
@@ -61,6 +62,8 @@ export interface TurnLog {
 
 export interface MatchLog {
   readonly seed: number;
+  /** Picked by the seed. */
+  readonly archetype: TerrainArchetype;
   readonly startingSide: FactionSide;
   readonly initialUnits: LoggedUnits;
   readonly turns: readonly TurnLog[];
@@ -185,6 +188,7 @@ export function playLoggedMatch(spec: LoggedMatchSpec): MatchLog {
   return {
     seed: spec.seed,
     startingSide,
+    archetype: engine.getFactionView(startingSide).archetype,
     initialUnits,
     turns,
     winner: outcome ? outcome.winner : 'unfinished',

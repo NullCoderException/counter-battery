@@ -65,6 +65,7 @@ function logOf(
   });
   return {
     seed,
+    archetype: 'rolling_highlands',
     startingSide: 'north',
     initialUnits: { north: units([100, 70]), south: units([100, 70]) },
     turns,
