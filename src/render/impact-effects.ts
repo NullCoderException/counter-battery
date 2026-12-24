@@ -41,6 +41,13 @@ export const IMPACT_EFFECT_PROFILES: Readonly<Record<OrdnanceType, ImpactEffectP
       low: { flash: 1, dirt: 3, smoke: 3, chunks: 2 },
     },
   },
+  howitzer_chaff_155mm: {
+    scale: 0.8,
+    counts: {
+      high: { flash: 2, dirt: 0, smoke: 22, chunks: 16 },
+      low: { flash: 1, dirt: 0, smoke: 8, chunks: 5 },
+    },
+  },
 };
 
 /** Longest particle lifetime any layer can spawn; used to size the pool. */

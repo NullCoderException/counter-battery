@@ -41,6 +41,7 @@ const WHITE_NOISE_RMS = 1 / Math.sqrt(3);
 export const IMPACT_PROFILES: Readonly<Record<OrdnanceType, { readonly size: number; readonly level: number }>> = {
   howitzer_shell_155mm: { size: 1, level: 1 },
   mlrs_rocket: { size: 0.55, level: 0.6 },
+  howitzer_chaff_155mm: { size: 0.3, level: 0.5 },
 };
 
 /** Bus levels for the launch sounds (impacts use `IMPACT_PROFILES[...].level`). */
@@ -360,6 +361,7 @@ export const WHISTLE_PROFILES: Readonly<
 > = {
   howitzer_shell_155mm: { fromHz: 2400, toHz: 480, level: 0.6, tearHz: 26 },
   mlrs_rocket: { fromHz: 4200, toHz: 1100, level: 0.34, tearHz: 60 },
+  howitzer_chaff_155mm: { fromHz: 2400, toHz: 480, level: 0.6, tearHz: 26 },
 };
 
 /** Used when a `projectile_visible` cue carries no window length (test doubles). */

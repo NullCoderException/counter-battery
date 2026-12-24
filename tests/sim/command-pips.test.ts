@@ -302,7 +302,7 @@ describe('Battery Command Pips (ADR-0006, issue #111)', () => {
     drive(engine, 'north-mlrs', 8);
     order(engine, fire('north-mlrs'));
     const snapshot = JSON.parse(JSON.stringify(engine.exportSnapshot())) as MatchSnapshot;
-    expect(snapshot.version).toBe(4);
+    expect(snapshot.version).toBe(5);
     const restored = restoreMatch(snapshot);
     expect(restored.getFactionView('north')).toEqual(engine.getFactionView('north'));
     for (const e of [engine, restored]) {

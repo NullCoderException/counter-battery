@@ -2,7 +2,9 @@ import {
   BATTERY_COMMAND_CONFIG,
   TIMELINE_CONFIG,
   UNIT_PROFILES,
+  carriesChaff,
   hasRadar,
+  isChaff,
   type DispatchResult,
   type FactionSide,
   type FactionView,
@@ -21,6 +23,7 @@ import {
 } from '../contracts/sim';
 import { isValidAim } from './ballistics';
 import { createBatteryUnits, createFlatBatteryUnits, resolveRosters } from './battery';
+import { expireChaffClouds } from './chaff';
 import { evaluateMatchOutcome } from './combat';
 import { recordOverclockOriginZone } from './counter-battery';
 import {
@@ -107,6 +110,7 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
         const nextSide = oppositeSide(side);
         recordTurnUnits(state);
         ageObserverIntelOnOpposingTurnEnd(state, side);
+        expireChaffClouds(state, side);
         if (side === oppositeSide(state.startingSide)) {
           state.turnNumber += 1;
         }
@@ -189,12 +193,28 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
             message: `Unit '${command.unitId}' is unavailable or destroyed.`,
           };
         }
-        const { ordnanceType } = UNIT_PROFILES[unit.unitClass];
-        if (ordnanceType === null) {
+        const primary = UNIT_PROFILES[unit.unitClass].ordnanceType;
+        if (primary === null) {
           return {
             ok: false,
             code: 'unit_unarmed',
             message: 'This unit carries no weapon.',
+          };
+        }
+        const ordnanceType = command.ordnanceType ?? primary;
+        const firesChaff = isChaff(ordnanceType);
+        if (ordnanceType !== primary && !(firesChaff && carriesChaff(unit.unitClass))) {
+          return {
+            ok: false,
+            code: 'ordnance_unavailable',
+            message: 'This unit cannot fire that ordnance.',
+          };
+        }
+        if (firesChaff && unit.remainingChaffRounds < 1) {
+          return {
+            ok: false,
+            code: 'chaff_depleted',
+            message: 'No Chaff rounds are left.',
           };
         }
         if (unit.fireActionSpent) {
@@ -450,6 +470,7 @@ export function createMatchEngine(config: MatchConfig): MatchEngine {
       south: 0,
     },
     cratersCarved: 0,
+    chaffClouds: [],
     nextProjectileSeq: 1,
     nextIntelSeq: 1,
     pendingIncomingFireTimeline: null,

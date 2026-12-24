@@ -1,10 +1,12 @@
 import {
   BALLISTICS_CONFIG,
   UNIT_PROFILES,
+  isChaff,
   type AimPreviewResult,
   type AimSolution,
   type ClipRiskInfo,
   type FactionView,
+  type OrdnanceType,
   type UnitId,
   type UnitProfile,
   type Vec2,
@@ -450,6 +452,7 @@ export function computeAimPreview(
   view: FactionView,
   unitId: UnitId,
   aim: AimSolution,
+  ordnanceType?: OrdnanceType,
 ): AimPreviewResult {
   const unit = view.friendlyUnits.find((u) => u.id === unitId);
   const noRisk: ClipRiskInfo = {
@@ -489,7 +492,14 @@ export function computeAimPreview(
     points.push(i === sampleCount ? impact.position : evaluateParabola(origin, v0, accel, t));
   }
 
-  const clipRisk = evaluatePreviewClipRisk(view, unit, origin, v0, impact);
+  const clipRisk = evaluatePreviewClipRisk(
+    view,
+    unit,
+    origin,
+    v0,
+    impact,
+    ordnanceType === undefined || !isChaff(ordnanceType),
+  );
 
   const landingPoint = impact.outOfBounds ? null : impact.position;
   return {

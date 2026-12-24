@@ -8,6 +8,7 @@ import {
   type UnitId,
   type Vec2,
 } from '../contracts/sim';
+import { chaffMultiplierAt, isInsideChaff } from './chaff';
 import { HALF_WORLD, isWithinWorldBounds, sampleHeight } from './terrain';
 
 /** First sample along a ray, and how much further each next one is. Near ground hides the most. */
@@ -95,9 +96,21 @@ export function readRadarMaskingImpl(
   if (!unit || unit.destroyed) return null;
   const { x, z } = at ?? unit.position;
   const multiplier = computeRidgeMultiplier(view.terrain.heights, x, z, unit.side);
+  const defeatedByOverclock = seesOpposingOverclock(view);
+  const chaff = chaffMultiplierAt(view.chaffClouds, { x, z });
+  // Against an opponent on Acoustic Fallback part of the shared cap is already used up.
+  const fallback = view.opposingUnits.some(
+    (u) => hasRadar(u.unitClass) && u.visibility !== 'destroyed',
+  )
+    ? 1
+    : COUNTER_BATTERY_CONFIG.acousticFallbackMultiplier;
+  const widening = fallback * (defeatedByOverclock ? 1 : multiplier) * chaff;
   return {
     cover: coverOf(multiplier),
     multiplier,
-    defeatedByOverclock: seesOpposingOverclock(view),
+    defeatedByOverclock,
+    inChaff: isInsideChaff(view.chaffClouds, { x, z }),
+    totalMultiplier:
+      Math.min(COUNTER_BATTERY_CONFIG.maxOriginZoneWideningMultiplier, widening) / fallback,
   };
 }

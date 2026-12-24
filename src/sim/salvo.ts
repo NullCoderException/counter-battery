@@ -3,7 +3,9 @@ import {
   TIMELINE_CONFIG,
   UNIT_PROFILES,
   hasRadar,
+  isChaff,
   type AimSolution,
+  type ChaffCloudView,
   type CraterPatch,
   type ImpactContactPlottedEvent,
   type IntelId,
@@ -31,6 +33,7 @@ import {
   evaluateMatchOutcome,
   resolveImpactDamage,
 } from './combat';
+import { cloneChaffCloud, deployChaffCloud } from './chaff';
 import { carveCrater } from './crater';
 import {
   clearOriginZoneForDestroyedUnit,
@@ -78,6 +81,7 @@ function eventOrderPriority(event: TimelineEvent): number {
     case 'projectile_impacted':
       return 3;
     case 'impact_contact_plotted':
+    case 'chaff_cloud_deployed':
       return 4;
     case 'unit_destroyed':
       return 5;
@@ -139,8 +143,13 @@ function sampleDispersedVelocity(
 
 /**
  * Resolves a Unit's Fire Action (single Howitzer shell or 6-rocket MLRS ripple Salvo), spending
- * one Command Pip and emptying a rack that needs Manual Reload. The caller has checked both, and
- * that the Unit is armed (`ordnanceType`).
+ * one Command Pip and emptying a rack that needs Manual Reload. The caller has checked both, that
+ * the Unit is armed, and that it carries `ordnanceType`.
+ *
+ * A Chaff round flies like any other shell and plots an Origin Zone like any other shot, but bursts
+ * into a Chaff Cloud. It flies past Units instead of hitting them, so where it bursts can never tell
+ * its side that a hidden Unit is there (ADR-0001).
+ *
  * Resolves synchronously in strict chronological impact order, producing both:
  * - `actorTimeline`: projected strictly for `unit.side` (unmasked launch, own friendly damage, own Impact Contacts).
  * - `opposingTimeline`: ADR-0001 terminal-masked incoming recap projected strictly for `oppositeSide(unit.side)`
@@ -180,7 +189,12 @@ export function resolveFireSalvo(
     unit.needsReload = true;
   }
   state.remainingCommandPips -= 1;
-  state.shotsFired[actorSide] += 1;
+  const firesChaff = isChaff(ordnanceType);
+  if (firesChaff) {
+    unit.remainingChaffRounds -= 1;
+  } else {
+    state.shotsFired[actorSide] += 1;
+  }
 
   const recordProjectile = recordFireAction(state, unit, ordnanceType, aim, origin);
 
@@ -199,7 +213,7 @@ export function resolveFireSalvo(
   }
 
   while (pending.length > 0) {
-    const hitboxes = buildLivingUnitHitboxes(state.units, state.heights);
+    const hitboxes = firesChaff ? [] : buildLivingUnitHitboxes(state.units, state.heights);
 
     let bestPos = 0;
     let bestImpact: BallisticImpactResult | null = null;
@@ -250,13 +264,18 @@ export function resolveFireSalvo(
     let actorFriendlyDamage: ProjectileImpactedEvent['friendlyDamage'] = [];
     let opposingFriendlyDamage: ProjectileImpactedEvent['friendlyDamage'] = [];
     let destroyedUnits: readonly InternalUnit[] = [];
+    let chaffCloud: ChaffCloudView | null = null;
     let plottedImpactContact: ImpactContactPlottedEvent['intel'] | null = null;
     const actorClearedContactsByUnit = new Map<UnitId, readonly IntelId[]>();
     const opposingClearedContactsByUnit = new Map<UnitId, readonly IntelId[]>();
     const actorClearedOriginZoneByUnit = new Map<UnitId, IntelId>();
     const opposingClearedOriginZoneByUnit = new Map<UnitId, IntelId>();
 
-    if (!impact.outOfBounds) {
+    if (firesChaff) {
+      if (!impact.outOfBounds) {
+        chaffCloud = deployChaffCloud(state, resolved.projectileId, impact.position);
+      }
+    } else if (!impact.outOfBounds) {
       // Resolve direct/Splash damage against pre-crater Unit ground-base coordinates,
       // then carve Crater so living Units and Destroyed wrecks settle into it immediately.
       const combatRes = resolveImpactDamage(
@@ -375,6 +394,11 @@ export function resolveFireSalvo(
         timeSec: bestAbsTime,
         intel: plottedImpactContact,
       });
+    }
+    if (chaffCloud) {
+      const deployed = { type: 'chaff_cloud_deployed', timeSec: bestAbsTime } as const;
+      actorEvents.push({ ...deployed, cloud: chaffCloud });
+      opposingRawEvents.push({ ...deployed, cloud: cloneChaffCloud(chaffCloud) });
     }
     if (destroyedUnits.length > 0) {
       actorEvents.push(

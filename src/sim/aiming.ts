@@ -100,7 +100,7 @@ export function solveAimForTargetImpl(
 
 /**
  * Evaluates intervening ridge clip and friendly/self Splash hazards for a wind-uncorrected
- * gravity parabola preview.
+ * gravity parabola preview. `hasSplash` is false for Chaff, which may burst right over a friendly.
  */
 export function evaluatePreviewClipRisk(
   view: FactionView,
@@ -108,6 +108,7 @@ export function evaluatePreviewClipRisk(
   origin: Vec3,
   v0: Vec3,
   impact: BallisticImpactResult,
+  hasSplash = true,
 ): ClipRiskInfo {
   const profile = UNIT_PROFILES[unit.unitClass];
   const g = BALLISTICS_CONFIG.gravityMetersPerSecSq;
@@ -179,7 +180,7 @@ export function evaluatePreviewClipRisk(
   }
 
   let friendlySplash = false;
-  if (!impact.outOfBounds) {
+  if (hasSplash && !impact.outOfBounds) {
     for (const friendly of view.friendlyUnits) {
       if (friendly.destroyed) continue;
       const dist = Math.hypot(

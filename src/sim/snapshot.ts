@@ -1,5 +1,6 @@
 import {
   ORDNANCE_SPECS,
+  type ChaffCloudView,
   type CounterBatteryLockLevel,
   type CraterPatch,
   type DeploymentZoneIntel,
@@ -42,6 +43,8 @@ export interface InternalUnit {
   isPinned: boolean;
   /** Fired this turn. */
   fireActionSpent: boolean;
+  /** Chaff rounds left for the rest of the match. */
+  remainingChaffRounds: number;
   /** Radar Truck in High-Gain Mode, until its side's next turn starts. */
   overclocked: boolean;
   counterBatteryLockLevel: CounterBatteryLockLevel;
@@ -91,6 +94,8 @@ export interface InternalMatchState {
   readonly shotsFired: Record<FactionSide, number>;
   readonly hits: Record<FactionSide, number>;
   cratersCarved: number;
+  /** Chaff Clouds in the air, of both sides. */
+  readonly chaffClouds: ChaffCloudView[];
   nextProjectileSeq: number;
   nextIntelSeq: number;
   /**
@@ -113,11 +118,12 @@ export interface InternalMatchState {
 /**
  * Version 3 (ADR-0006) replaced Single-Unit Activation and Reload Cooldown with the side's
  * remaining Command Pips and each Unit's rack state. Version 4 (ADR-0007) added the Radar Truck,
- * its Overclock and the EM Origin Zone. Older snapshots cannot be restored.
+ * its Overclock and the EM Origin Zone. Version 5 (issue #107) added Chaff rounds and Chaff Clouds.
+ * Older snapshots cannot be restored.
  */
-const SNAPSHOT_VERSION = 4;
+const SNAPSHOT_VERSION = 5;
 
-function readCommandPips(value: JsonValue | undefined): number {
+function readCount(value: JsonValue | undefined): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
 }
 
@@ -144,6 +150,7 @@ function serializeUnit(unit: InternalUnit): JsonObject {
     needsReload: unit.needsReload,
     isPinned: unit.isPinned,
     fireActionSpent: unit.fireActionSpent,
+    remainingChaffRounds: unit.remainingChaffRounds,
     overclocked: unit.overclocked,
     counterBatteryLockLevel: unit.counterBatteryLockLevel,
     lastFiredPosition: unit.lastFiredPosition
@@ -228,6 +235,7 @@ function readUnits(value: JsonValue | undefined): InternalUnit[] {
       needsReload: Boolean(item.needsReload),
       isPinned: Boolean(item.isPinned),
       fireActionSpent: Boolean(item.fireActionSpent),
+      remainingChaffRounds: readCount(item.remainingChaffRounds),
       overclocked: Boolean(item.overclocked),
       counterBatteryLockLevel,
       lastFiredPosition: lastFired,
@@ -387,6 +395,17 @@ function readCraterPatch(value: JsonValue | undefined): CraterPatch | null {
     heights: Float32Array.from(value.heights.map((h) => Number(h))),
     center: readVec3(value.center),
     bowlRadiusMeters: Number(value.bowlRadiusMeters),
+  };
+}
+
+function readChaffCloud(value: JsonObject): ChaffCloudView {
+  return {
+    id: String(value.id),
+    side: readSide(value.side),
+    center: readVec3(value.center),
+    radiusMeters: Number(value.radiusMeters),
+    createdOnTurn: Number(value.createdOnTurn),
+    lastTurn: Number(value.lastTurn),
   };
 }
 
@@ -565,6 +584,10 @@ function readTimelineEvent(value: JsonValue): TimelineEvent | null {
         },
       };
     }
+    case 'chaff_cloud_deployed':
+      return isJsonObject(value.cloud)
+        ? { type: 'chaff_cloud_deployed', timeSec, cloud: readChaffCloud(value.cloud) }
+        : null;
     case 'unit_destroyed': {
       if (!isJsonObject(value.wreck)) return null;
       const wreck = value.wreck;
@@ -709,6 +732,7 @@ export function serializeMatchState(state: InternalMatchState): MatchSnapshot {
         south: state.hits.south,
       },
       cratersCarved: state.cratersCarved,
+      chaffClouds: toJsonValue(state.chaffClouds),
       nextProjectileSeq: state.nextProjectileSeq,
       nextIntelSeq: state.nextIntelSeq,
       pendingIncomingFireTimeline: serializeTimeline(state.pendingIncomingFireTimeline),
@@ -745,7 +769,7 @@ export function deserializeMatchState(snapshot: MatchSnapshot): InternalMatchSta
     prng: restorePrng(snapshot.prngState),
     turnNumber: typeof raw.turnNumber === 'number' ? raw.turnNumber : 1,
     activeSide: readSide(raw.activeSide, startingSide),
-    remainingCommandPips: readCommandPips(raw.remainingCommandPips),
+    remainingCommandPips: readCount(raw.remainingCommandPips),
     wind: readWind(raw.wind),
     previousWind,
     initialHeights,
@@ -772,6 +796,9 @@ export function deserializeMatchState(snapshot: MatchSnapshot): InternalMatchSta
       south: typeof rawHits?.south === 'number' ? rawHits.south : 0,
     },
     cratersCarved: typeof raw.cratersCarved === 'number' ? raw.cratersCarved : 0,
+    chaffClouds: Array.isArray(raw.chaffClouds)
+      ? raw.chaffClouds.filter(isJsonObject).map(readChaffCloud)
+      : [],
     nextProjectileSeq: typeof raw.nextProjectileSeq === 'number' ? raw.nextProjectileSeq : 1,
     nextIntelSeq: typeof raw.nextIntelSeq === 'number' ? raw.nextIntelSeq : 1,
     pendingIncomingFireTimeline: readTimeline(raw.pendingIncomingFireTimeline),
