@@ -283,7 +283,7 @@ describe('bot registry (issue #121)', () => {
   });
 
   it('keeps the reference bots playing exactly as recorded', () => {
-    // Recorded for the Fair AI that fires Chaff (#107); with `chaff-off` they play as in #106. A change here means the fixed
+    // Recorded for the Fair AI that fires Chaff and the retuned Standard (#107). A change here means the fixed
     // reference moved: fine for a rules or AI change, never for a harness change.
     const seen = (['never', 'always', 'half'] as const).map((scoot) => {
       const m = runMatch({
@@ -295,9 +295,9 @@ describe('bot registry (issue #121)', () => {
       return [m.result, m.rounds, m.playerFireActions, m.playerScoots, m.damageToAi, m.damageToPlayer];
     });
     expect(seen).toEqual([
-      ['loss', 8, 8, 0, 0, 170],
-      ['unfinished', 10, 10, 10, 79, 26],
-      ['unfinished', 10, 10, 7, 0, 49],
+      ['loss', 8, 8, 0, 22, 170],
+      ['unfinished', 10, 10, 10, 54, 0],
+      ['unfinished', 10, 10, 7, 70, 26],
     ]);
   });
 
