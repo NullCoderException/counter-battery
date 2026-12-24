@@ -18,13 +18,15 @@ import type {
   PlaybackCue,
   RendererCallbacks,
 } from '../../src/contracts/client';
-import type {
-  DifficultyPreset,
-  FactionView,
-  FriendlyUnitView,
-  MatchEngine,
-  ResolutionTimeline,
-  Vec2,
+import {
+  hasRadar,
+  isArmed,
+  type DifficultyPreset,
+  type FactionView,
+  type FriendlyUnitView,
+  type MatchEngine,
+  type ResolutionTimeline,
+  type Vec2,
 } from '../../src/contracts/sim';
 import { computeScootField, sampleScootPath } from '../../src/sim';
 import { mountHud } from '../../src/ui';
@@ -164,7 +166,8 @@ function shortLeg(view: FactionView, unit: FriendlyUnitView): Vec2 | null {
 
 /**
  * Works through the ways to spend two Command Pips, one per turn: `Fire + Fire`, a Scoot split
- * around a Fire Action, `Reload + Fire` with the Reload's free Scoot, and `Scoot + Scoot`. A step that is not open is skipped.
+ * around a Fire Action, `Reload + Fire` with the Reload's free Scoot, `Scoot + Scoot`, and `Overclock + Fire`
+ * with the Radar Truck left where it is. A step that is not open is skipped.
  */
 const pipDrill: PlaytestBot = {
   name: 'pip-drill',
@@ -188,11 +191,11 @@ const pipDrill: PlaytestBot = {
       };
       const last = done.at(-1);
       const next = () => {
-        switch (view.turnNumber % 4) {
+        switch (view.turnNumber % 5) {
           case 1:
             return fire() ?? reload();
           case 2: {
-            const gunner = living.find((u) => !u.needsReload && !u.isPinned);
+            const gunner = living.find((u) => isArmed(u.unitClass) && !u.needsReload && !u.isPinned);
             if (!last) {
               const destination = gunner && shortLeg(view, gunner);
               return destination ? ({ type: 'move', unitId: gunner.id, destination } as const) : fire();
@@ -212,6 +215,12 @@ const pipDrill: PlaytestBot = {
             // The Movement Budget that came with the Reload gets the shooter clear afterwards.
             if (last?.type === 'fire' && done.length > 1) return scoot(living.find((u) => u.id === last.unitId));
             return done.length === 0 ? (reload() ?? fire()) : (fire() ?? scoot());
+          case 4: {
+            const truck = living.find((u) => hasRadar(u.unitClass));
+            return truck && !truck.overclocked
+              ? ({ type: 'overclock_radar', unitId: truck.id } as const)
+              : fire();
+          }
           default:
             return view.remainingCommandPips > 0 ? scoot() : null;
         }
@@ -229,7 +238,9 @@ const SOAK: readonly {
 }[] = [
   { difficulty: 'recruit', bot: makeProfile('always', true).bot, seeds: [2, 3] },
   { difficulty: 'veteran', bot: makeProfile('always', true).bot, seeds: [5] },
-  { difficulty: 'recruit', bot: pipDrill, seeds: [7, 8, 9] },
+  { difficulty: 'recruit', bot: pipDrill, seeds: [7, 8] },
+  // Hunts the Radar Truck that pip-drill leaves standing after an Overclock.
+  { difficulty: 'veteran', bot: pipDrill, seeds: [9, 10, 11] },
 ];
 
 describe('full-match playtest soak (#121)', () => {
@@ -307,9 +318,18 @@ describe('full-match playtest soak (#121)', () => {
       expect(selected?.destroyed).toBe(false);
       const hasPip = view.remainingCommandPips > 0;
       const empty = selected!.needsReload;
-      expect(button('fire').hidden).toBe(empty);
+      const isTruck = hasRadar(selected!.unitClass);
+      expect(button('fire').hidden).toBe(empty || isTruck);
+      expect(button('overclock').hidden).toBe(!isTruck);
+      const truck = view.friendlyUnits.find((u) => hasRadar(u.unitClass))!;
+      expect(button('overclock').disabled).toBe(!hasPip || truck.destroyed || truck.overclocked);
+      expect(find('[data-hud-radar-status]').dataset.radarStatus).toBe(
+        truck.destroyed ? 'fallback' : truck.overclocked ? 'overclocked' : 'passive',
+      );
       expect(button('reload').hidden).toBe(!empty);
-      expect(button('fire').disabled).toBe(!hasPip || empty || selected!.fireActionSpent);
+      expect(button('fire').disabled).toBe(
+        !hasPip || empty || isTruck || selected!.fireActionSpent,
+      );
       expect(button('reload').disabled).toBe(!hasPip || !empty);
       expect(find('[data-hud-command-pips]').dataset.pipsLeft).toBe(
         String(view.remainingCommandPips),
@@ -341,6 +361,8 @@ describe('full-match playtest soak (#121)', () => {
         });
       } else if (command.type === 'reload') {
         press(button('reload'));
+      } else if (command.type === 'overclock_radar') {
+        press(button('overclock'));
       } else {
         if (hudState.mode !== 'aim') press(find('[data-hud-mode-btn="aim"]'));
         setAim('azimuth', command.aim.azimuthDeg);
@@ -351,7 +373,19 @@ describe('full-match playtest soak (#121)', () => {
       await afterStep();
     };
 
-    const seen = { victory: 0, defeat: 0, draw: 0, scoots: 0, shots: 0 };
+    const seen = {
+      victory: 0,
+      defeat: 0,
+      draw: 0,
+      scoots: 0,
+      shots: 0,
+      overclocks: 0,
+      /** Turns the player began on Acoustic Fallback. */
+      fallbackTurns: 0,
+      emZones: 0,
+      /** Matches that ended with the loser's Radar Truck still standing. */
+      silencedWithTruck: 0,
+    };
     /** Turns by the actions the player took, such as `move fire move`. */
     const turnShapes = new Map<string, number>();
 
@@ -366,6 +400,8 @@ describe('full-match playtest soak (#121)', () => {
         const turn = renderer.view.turnNumber;
         expect(turn).toBeLessThan(150);
         const done: ActionCommand[] = [];
+        if (hudState.radarStatus === 'fallback') seen.fallbackTurns += 1;
+        if (renderer.view.intel.originZones.some((z) => hasRadar(z.unitClass))) seen.emZones += 1;
         for (;;) {
           const command = session.nextCommand(renderer.view, done);
           if (command.type === 'end_turn') break;
@@ -381,6 +417,10 @@ describe('full-match playtest soak (#121)', () => {
           } else if (command.type === 'reload') {
             expect(spent).toBe(1);
             expect([unitBefore.needsReload, unit.needsReload]).toEqual([true, false]);
+          } else if (command.type === 'overclock_radar') {
+            seen.overclocks += 1;
+            expect(spent).toBe(1);
+            expect(unit.overclocked).toBe(true);
           } else {
             seen.scoots += 1;
             expect(unit.position).not.toEqual(unitBefore.position);
@@ -404,10 +444,12 @@ describe('full-match playtest soak (#121)', () => {
       const result =
         outcome.winner === null ? 'draw' : outcome.winner === 'north' ? 'victory' : 'defeat';
       seen[result] += 1;
-      // Battery Annihilation: every Unit of a losing side is a visible wreck.
+      // Battery Silenced: every gun of a losing side is a visible wreck. Its Radar Truck may stand.
       for (const side of ['north', 'south'] as const) {
         if (side === outcome.winner) continue;
-        expect(renderer.view.destroyedWrecks.filter((w) => w.side === side)).toHaveLength(2);
+        const wrecks = renderer.view.destroyedWrecks.filter((w) => w.side === side);
+        expect(wrecks.filter((w) => isArmed(w.unitClass))).toHaveLength(2);
+        if (!wrecks.some((w) => hasRadar(w.unitClass))) seen.silencedWithTruck += 1;
       }
       const modal = find('[data-match-end-modal]');
       expect(modal.hidden).toBe(false);
@@ -419,7 +461,7 @@ describe('full-match playtest soak (#121)', () => {
     const checkReveal = (): void => {
       press(button('inspect-battlefield'));
       press(button('toggle-reveal'));
-      expect(renderer.interaction.reveal?.enemyUnits).toHaveLength(2);
+      expect(renderer.interaction.reveal?.enemyUnits).toHaveLength(3);
       const slider = find<HTMLInputElement>('[data-reveal-step-slider="true"]');
       const stepCount = liveEngine().getRevealedHistory()!.turns.length;
       expect(slider.max).toBe(String(stepCount));
@@ -479,7 +521,11 @@ describe('full-match playtest soak (#121)', () => {
     expect(seen.defeat).toBeGreaterThan(0);
     expect(seen.shots).toBeGreaterThan(20);
     expect(seen.scoots).toBeGreaterThan(20);
-    for (const shape of ['fire move', 'fire fire', 'move fire move', 'reload fire move', 'move move']) {
+    expect(seen.overclocks).toBeGreaterThan(2);
+    expect(seen.fallbackTurns).toBeGreaterThan(0);
+    expect(seen.emZones).toBeGreaterThan(0);
+    expect(seen.silencedWithTruck).toBeGreaterThan(0);
+    for (const shape of ['fire move', 'fire fire', 'move fire move', 'reload fire move', 'move move', 'overclock_radar fire']) {
       expect(turnShapes.get(shape) ?? 0, `turns played as ${shape}`).toBeGreaterThan(0);
     }
     expect(consoleError.mock.calls).toEqual([]);

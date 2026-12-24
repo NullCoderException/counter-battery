@@ -291,7 +291,7 @@ describe('Side-neutral MatchEngine contract & external AiCommander (ADR-0005, #8
       const viewer = activeSide === 'north' ? 'south' : 'north';
 
       // Calling the inactive AI is always a no-op
-      expect(other.playTurn(engine)).toEqual({ acted: false, fired: false, scooted: false, reloaded: false });
+      expect(other.playTurn(engine)).toEqual({ acted: false, fired: false, scooted: false, reloaded: false, overclocked: false });
 
       const summary = actor.playTurn(engine);
       expect(summary.acted).toBe(true);

@@ -603,7 +603,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPredictionFarBias: 0,
     scootDistanceWeight: 1,
     mlrsFocus: false,
-    overclockWorth: 0.08,
+    overclockWorth: 0.12,
     emZoneFocus: 0,
   },
   standard: {
@@ -631,7 +631,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     label: 'Veteran',
     windCompensationFactor: 0.98,
     aimGroundSpreadMeters: 2.5,
-    exposureAversion: 1,
+    exposureAversion: 1.15,
     planNoise: 0.04,
     avoidPredictableTracks: true,
     maximizeInterUnitSeparation: true,
@@ -643,7 +643,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPredictionFarBias: 0.5,
     scootDistanceWeight: 6,
     mlrsFocus: true,
-    overclockWorth: 0.45,
+    overclockWorth: 0.42,
     emZoneFocus: 40,
   },
 } as const;

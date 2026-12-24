@@ -133,6 +133,7 @@ describe('match-shape metrics (issue #121)', () => {
       'hold fire': 3 / 11,
       scoot: 1 / 11,
       reload: 0,
+      overclock: 0,
     });
     expect(measureActionMix([])).toEqual(ACTION_MIX.map(() => 0));
   });
@@ -280,7 +281,7 @@ describe('bot registry (issue #121)', () => {
   });
 
   it('keeps the reference bots playing exactly as recorded', () => {
-    // Recorded for Battery Command Pips and the retuned Fair AI (#111). A change here means the fixed
+    // Recorded for the Radar Truck and the retuned Fair AI (#112). A change here means the fixed
     // reference moved: fine for a rules or AI change, never for a harness change.
     const seen = (['never', 'always', 'half'] as const).map((scoot) => {
       const m = runMatch({

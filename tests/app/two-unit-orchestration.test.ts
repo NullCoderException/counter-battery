@@ -174,7 +174,11 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     expect(mlrsCard.dataset.unitSelected).toBe('true');
     azInput.blur();
 
-    // 5. Switch back via Tab to Howitzer and Fire -> 1 of 2 Command Pips spent
+    // 5. Tab on past the Radar Truck back to the Howitzer, and Fire -> 1 of 2 Command Pips spent
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+    expect(
+      root.querySelector<HTMLElement>('[data-unit-card="north-radar"]')!.dataset.unitSelected,
+    ).toBe('true');
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
     expect(howitzerCard.dataset.unitSelected).toBe('true');
 
@@ -216,7 +220,7 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     expect(visited).toEqual(['north-howitzer', 'north-mlrs', 'north-mlrs-2', 'north-howitzer']);
   });
 
-  it('annihilates the opposing Battery to open the Match-End modal, toggles Inspect Battlefield / Show Summary pill, and starts a New Match', async () => {
+  it('silences the opposing Battery to open the Match-End modal, toggles Inspect Battlefield / Show Summary pill, and starts a New Match', async () => {
     const engine = createMatch({ seed: 35, flatTerrain: true });
     const { stub, hudRoot: root } = setupApp('?fixture=two-unit-battery', engine);
 
@@ -250,7 +254,7 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     };
 
     // Post-fire Scoot (the HUD auto-enters Scoot mode after firing) so the AI's counter-battery reply
-    // does not destroy the player's Howitzer before the Battery Annihilation shot. Pick the first
+    // does not destroy the player's Howitzer before the Battery Silenced shot. Pick the first
     // reachable spot (per the cached ScootField) just past the lock-reset ring.
     const scootHowitzer = async (): Promise<void> => {
       const latest = stub.syncCalls[stub.syncCalls.length - 1]!;
@@ -296,7 +300,7 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     endTurnBtn.click();
     await drainTimelines(stub);
 
-    // Turn 4: destroy south-howitzer -> Battery Annihilation Victory!
+    // Turn 4: destroy south-howitzer -> Battery Silenced Victory!
     await aimAndFireAtUnit('south-howitzer');
 
     expect(modal.hidden).toBe(false);

@@ -349,9 +349,9 @@ function assertAllBattlefieldInvariants(playerView: FactionView, aiView: Faction
     SPAWN_FAIRNESS_CONFIG.maxSteepPlayableCellFraction,
   );
 
-  // Both sides have Howitzer + MLRS
-  expect(playerView.friendlyUnits).toHaveLength(2);
-  expect(aiView.friendlyUnits).toHaveLength(2);
+  // Both sides have Howitzer + MLRS + Radar Truck
+  expect(playerView.friendlyUnits).toHaveLength(3);
+  expect(aiView.friendlyUnits).toHaveLength(3);
   const pHow = playerView.friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
   const pMlrs = playerView.friendlyUnits.find((u) => u.unitClass === 'mlrs')!;
   const aHow = aiView.friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
@@ -360,6 +360,10 @@ function assertAllBattlefieldInvariants(playerView: FactionView, aiView: Faction
   expect(pMlrs).toBeDefined();
   expect(aHow).toBeDefined();
   expect(aMlrs).toBeDefined();
+  const pRadar = playerView.friendlyUnits.find((u) => u.unitClass === 'radar')!;
+  const aRadar = aiView.friendlyUnits.find((u) => u.unitClass === 'radar')!;
+  expect(pRadar).toBeDefined();
+  expect(aRadar).toBeDefined();
 
   // Canonical -Z (Player) vs +Z (AI) axis
   expect(pHow.position.z).toBeLessThan(0);
@@ -368,8 +372,8 @@ function assertAllBattlefieldInvariants(playerView: FactionView, aiView: Faction
   expect(aMlrs.position.z).toBeGreaterThan(0);
 
   // Battery elevation parity ±8 m
-  const playerMeanY = 0.5 * (pHow.position.y + pMlrs.position.y);
-  const aiMeanY = 0.5 * (aHow.position.y + aMlrs.position.y);
+  const playerMeanY = (pHow.position.y + pMlrs.position.y + pRadar.position.y) / 3;
+  const aiMeanY = (aHow.position.y + aMlrs.position.y + aRadar.position.y) / 3;
   expect(Math.abs(playerMeanY - aiMeanY)).toBeLessThanOrEqual(
     SPAWN_FAIRNESS_CONFIG.maxBatteryMeanElevationDiffMeters + 1e-4,
   );
@@ -377,7 +381,12 @@ function assertAllBattlefieldInvariants(playerView: FactionView, aiView: Faction
   // Wall clearance >= 12 m inside playable bounds ([-108, +108]) and 8 m pad <= 24°
   const minBound = BATTLEFIELD_CONFIG.playableMinCoord + SPAWN_FAIRNESS_CONFIG.playableInsetMeters;
   const maxBound = BATTLEFIELD_CONFIG.playableMaxCoord - SPAWN_FAIRNESS_CONFIG.playableInsetMeters;
-  for (const unit of [pHow, pMlrs, aHow, aMlrs]) {
+  // The unarmed Radar Truck stands behind the Howitzer (issue #112). Only the MLRS can be further
+  // back, when no pad ahead of it is within its range of the enemy.
+  expect(pRadar.position.z).toBeLessThanOrEqual(pHow.position.z);
+  expect(aRadar.position.z).toBeGreaterThanOrEqual(aHow.position.z);
+
+  for (const unit of [pHow, pMlrs, pRadar, aHow, aMlrs, aRadar]) {
     expect(unit.position.x).toBeGreaterThanOrEqual(minBound);
     expect(unit.position.x).toBeLessThanOrEqual(maxBound);
     expect(unit.position.z).toBeGreaterThanOrEqual(minBound);
@@ -392,42 +401,48 @@ function assertAllBattlefieldInvariants(playerView: FactionView, aiView: Faction
     ).toBeLessThanOrEqual(SPAWN_FAIRNESS_CONFIG.spawnPadMaxSlopeDeg + 1e-3);
   }
 
-  // Friendly spacing 45-65 m
-  const pSpacing = Math.hypot(
-    pHow.position.x - pMlrs.position.x,
-    pHow.position.z - pMlrs.position.z,
-  );
-  const aSpacing = Math.hypot(
-    aHow.position.x - aMlrs.position.x,
-    aHow.position.z - aMlrs.position.z,
-  );
-  expect(pSpacing).toBeGreaterThanOrEqual(SPAWN_FAIRNESS_CONFIG.friendlyUnitMinSpacingMeters - 1e-4);
-  expect(pSpacing).toBeLessThanOrEqual(SPAWN_FAIRNESS_CONFIG.friendlyUnitMaxSpacingMeters + 1e-4);
-  expect(aSpacing).toBeGreaterThanOrEqual(SPAWN_FAIRNESS_CONFIG.friendlyUnitMinSpacingMeters - 1e-4);
-  expect(aSpacing).toBeLessThanOrEqual(SPAWN_FAIRNESS_CONFIG.friendlyUnitMaxSpacingMeters + 1e-4);
+  // Friendly spacing: nobody closer than 45 m, and everyone has a neighbour within 65 m
+  for (const battery of [
+    [pHow, pMlrs, pRadar],
+    [aHow, aMlrs, aRadar],
+  ]) {
+    for (const unit of battery) {
+      const nearest = Math.min(
+        ...battery
+          .filter((other) => other !== unit)
+          .map((o) => Math.hypot(o.position.x - unit.position.x, o.position.z - unit.position.z)),
+      );
+      expect(nearest).toBeGreaterThanOrEqual(
+        SPAWN_FAIRNESS_CONFIG.friendlyUnitMinSpacingMeters - 1e-4,
+      );
+      expect(nearest).toBeLessThanOrEqual(
+        SPAWN_FAIRNESS_CONFIG.friendlyUnitMaxSpacingMeters + 1e-4,
+      );
+    }
+  }
 
   // Opposing separation >= 140 m
-  for (const pu of [pHow, pMlrs]) {
-    for (const au of [aHow, aMlrs]) {
+  for (const pu of [pHow, pMlrs, pRadar]) {
+    for (const au of [aHow, aMlrs, aRadar]) {
       const d = Math.hypot(pu.position.x - au.position.x, pu.position.z - au.position.z);
       expect(d).toBeGreaterThanOrEqual(SPAWN_FAIRNESS_CONFIG.opposingUnitMinSeparationMeters - 1e-4);
     }
   }
 
   // Each MLRS has at least one opposing Unit within <= 200 m
-  const pMlrsMinOpp = Math.min(
-    Math.hypot(pMlrs.position.x - aHow.position.x, pMlrs.position.z - aHow.position.z),
-    Math.hypot(pMlrs.position.x - aMlrs.position.x, pMlrs.position.z - aMlrs.position.z),
-  );
-  const aMlrsMinOpp = Math.min(
-    Math.hypot(aMlrs.position.x - pHow.position.x, aMlrs.position.z - pHow.position.z),
-    Math.hypot(aMlrs.position.x - pMlrs.position.x, aMlrs.position.z - pMlrs.position.z),
-  );
+  const nearestOpposing = (mlrs: typeof pMlrs, opposing: readonly (typeof pMlrs)[]) =>
+    Math.min(
+      ...opposing.map((o) =>
+        Math.hypot(mlrs.position.x - o.position.x, mlrs.position.z - o.position.z),
+      ),
+    );
+  const pMlrsMinOpp = nearestOpposing(pMlrs, [aHow, aMlrs, aRadar]);
+  const aMlrsMinOpp = nearestOpposing(aMlrs, [pHow, pMlrs, pRadar]);
   expect(pMlrsMinOpp).toBeLessThanOrEqual(SPAWN_FAIRNESS_CONFIG.mlrsMaxTargetRangeMeters + 1e-4);
   expect(aMlrsMinOpp).toBeLessThanOrEqual(SPAWN_FAIRNESS_CONFIG.mlrsMaxTargetRangeMeters + 1e-4);
 
   // BFS Scoot room + >= 2 lock-reset escape points separated by >= 60°
-  for (const unit of [pHow, pMlrs, aHow, aMlrs]) {
+  for (const unit of [pHow, pMlrs, pRadar, aHow, aMlrs, aRadar]) {
     const profile = UNIT_PROFILES[unit.unitClass];
     const scoot = measureBfsScootRoom(
       heights,
@@ -442,7 +457,7 @@ function assertAllBattlefieldInvariants(playerView: FactionView, aiView: Faction
     expect(scoot.hasSeparatedEscapePair).toBe(true);
   }
 
-  // Turn 1 60m Deployment Zone containing both opposing Units within <= 57m
+  // Turn 1 60m Deployment Zone containing every opposing Unit within <= 57m
   const maxUnitDist =
     COUNTER_BATTERY_CONFIG.deploymentZoneRadiusMeters -
     COUNTER_BATTERY_CONFIG.deploymentZoneInteriorMarginMeters;
@@ -460,12 +475,12 @@ function assertAllBattlefieldInvariants(playerView: FactionView, aiView: Faction
     expect(dz.center.z).toBeGreaterThanOrEqual(BATTLEFIELD_CONFIG.playableMinCoord);
     expect(dz.center.z).toBeLessThanOrEqual(BATTLEFIELD_CONFIG.playableMaxCoord);
   }
-  for (const au of [aHow, aMlrs]) {
+  for (const au of [aHow, aMlrs, aRadar]) {
     expect(Math.hypot(au.position.x - pDz!.center.x, au.position.z - pDz!.center.z)).toBeLessThanOrEqual(
       maxUnitDist + 1e-4,
     );
   }
-  for (const pu of [pHow, pMlrs]) {
+  for (const pu of [pHow, pMlrs, pRadar]) {
     expect(Math.hypot(pu.position.x - aDz!.center.x, pu.position.z - aDz!.center.z)).toBeLessThanOrEqual(
       maxUnitDist + 1e-4,
     );
@@ -559,7 +574,7 @@ describe('Procedural 3D battlefields & fair Battery spawns (public src/sim seam,
     const northView = engine.getFactionView('north');
     const southView = engine.getFactionView('south');
 
-    expect(northView.opposingUnits).toHaveLength(2);
+    expect(northView.opposingUnits).toHaveLength(3);
     for (const opp of northView.opposingUnits) {
       expect(opp.visibility).toBe('hidden');
       expect(Object.keys(opp).sort()).toEqual(['id', 'unitClass', 'visibility']);

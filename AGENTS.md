@@ -6,7 +6,7 @@ Browser-based 3D turn-based artillery duel (Vite + strict TypeScript + vanilla T
 
 - **Spec**: GitHub issue #20 (`Spec: Counter-Battery v1 MVP`), now closed: v1 is complete and all its sub-issues are merged. It stays the reference for v1 behaviour.
 - **Roadmap**: GitHub issue #58 (`Roadmap: Post-v1 gameplay, feel, payoff and design`). Its sub-issues are the current tickets, with native GitHub blocking edges.
-- **Domain language**: `GLOSSARY.md`. **Decisions**: `docs/adr/` (ADR-0001 fog of war, ADR-0002 manual counter-battery, ADR-0003 module seams, ADR-0004 audio module and playback cues, ADR-0005 side-neutral MatchEngine and external AI, ADR-0006 Battery Command Pips and Manual Reload).
+- **Domain language**: `GLOSSARY.md`. **Decisions**: `docs/adr/` (ADR-0001 fog of war, ADR-0002 manual counter-battery, ADR-0003 module seams, ADR-0004 audio module and playback cues, ADR-0005 side-neutral MatchEngine and external AI, ADR-0006 Battery Command Pips and Manual Reload, ADR-0007 physical Counter-Battery Radar and Battery Silenced).
 - `DESIGN.md` is a superseded historical draft. Do not implement from it.
 
 ## Picking up work

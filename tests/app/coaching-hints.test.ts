@@ -121,6 +121,37 @@ function withEmptyRack(view: FactionView): FactionView {
   };
 }
 
+function withRadar(view: FactionView, patch: Partial<FriendlyUnitView>): FactionView {
+  return {
+    ...view,
+    friendlyUnits: view.friendlyUnits.map((u) =>
+      u.unitClass === 'radar' ? { ...u, ...patch } : u,
+    ),
+  };
+}
+
+function withEmOriginZone(view: FactionView): FactionView {
+  return {
+    ...view,
+    intel: {
+      ...view.intel,
+      originZones: [
+        {
+          id: 'oz-em',
+          sourceUnitId: 'south-radar',
+          unitClass: 'radar',
+          center: { x: 0, z: 90 },
+          radiusMeters: 36,
+          lockLevel: 1,
+          createdOnTurn: 1,
+          ageTurns: 0,
+          freshness: 'fresh',
+        },
+      ],
+    },
+  };
+}
+
 /** One step that triggers exactly the named hint. */
 function triggerFor(id: CoachingHintId): CoachingHintInput {
   const start = baseView();
@@ -144,6 +175,12 @@ function triggerFor(id: CoachingHintId): CoachingHintInput {
       return { previous: null, next: start, timeline: null };
     case 'empty_rack':
       return { previous: start, next: withEmptyRack(nextPlayerTurn(start)), timeline: null };
+    case 'overclock':
+      return { previous: start, next: withRadar(start, { overclocked: true }), timeline: null };
+    case 'radar_lost':
+      return { previous: start, next: withRadar(start, { destroyed: true }), timeline: null };
+    case 'em_origin_zone':
+      return { previous: start, next: withEmOriginZone(nextPlayerTurn(start)), timeline: null };
   }
 }
 
@@ -206,6 +243,21 @@ describe('Coaching hint triggers (issue #81)', () => {
     ).toBeNull();
   });
 
+  it('does not take an Overclock for a Fire Action, nor the truck for a gun that stayed put (#112)', () => {
+    const start = baseView();
+    const truck = start.friendlyUnits.find((u) => u.unitClass === 'radar')!;
+    const overclocked = withRadar(start, {
+      overclocked: true,
+      lastFiredPosition: { x: truck.position.x, z: truck.position.z },
+    });
+    const hints = createCoachingHints();
+    const step = { previous: start, next: overclocked, timeline: null };
+    expect(hints.evaluate(step, true)).toBe('overclock');
+    expect(hints.evaluate(step, true)).toBeNull();
+    const hit = { previous: overclocked, next: overclocked, timeline: damageTimeline(truck.id) };
+    expect(hints.evaluate(hit, true)).toBeNull();
+  });
+
   it('opens the match with the Command Pips hint, ahead of strong wind', () => {
     const windy = { ...baseView(), wind: GALE };
     const hints = createCoachingHints();
@@ -225,7 +277,9 @@ describe('Coaching hint triggers (issue #81)', () => {
     // A wreck has no rack to reload.
     const wrecked = {
       ...nextPlayerTurn(fired),
-      friendlyUnits: nextPlayerTurn(fired).friendlyUnits.map((u) => ({ ...u, destroyed: true })),
+      friendlyUnits: nextPlayerTurn(fired).friendlyUnits.map((u) =>
+        u.unitClass === 'mlrs' ? { ...u, destroyed: true } : u,
+      ),
     };
     expect(hints.evaluate({ previous: fired, next: wrecked, timeline: null }, true)).toBeNull();
     expect(hints.evaluate({ previous: fired, next: nextPlayerTurn(fired), timeline: null }, true)).toBe(
@@ -327,8 +381,8 @@ async function settle(): Promise<void> {
 }
 
 /** A seed whose Turn 1 wind is on the given side of the strong-wind threshold. */
-function findSeed(strongWind: boolean): number {
-  for (let seed = 1; seed < 500; seed += 1) {
+function findSeed(strongWind: boolean, from = 1): number {
+  for (let seed = from; seed < 500; seed += 1) {
     const speed = createMatch({ seed }).getFactionView('north').wind.speed;
     if (speed >= STRONG_WIND_MIN_SPEED_METERS_PER_SEC_SQ === strongWind) return seed;
   }
@@ -375,7 +429,8 @@ describe('Coaching hints in the app shell (issue #81)', () => {
   });
 
   it('shows the Origin Zone hint once after the first Fire Action, then the Lock hint on a repeat shot', async () => {
-    const hud = mount({ search: `?seed=${findSeed(false)}` });
+    // From 2: on seed 1 the enemy's first reply destroys the Howitzer that has to fire again.
+    const hud = mount({ search: `?seed=${findSeed(false, 2)}` });
     expect(hintTexts(hud)).toEqual([COACHING_HINT_MESSAGES.command_pips]);
 
     click(hud, 'fire');

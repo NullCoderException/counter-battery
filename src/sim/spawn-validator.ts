@@ -240,8 +240,9 @@ function pickRandomPartner(
   for (let tries = 0; tries < 24; tries += 1) {
     const dist = minS + prng.next() * (maxS - minS);
     const angle = prng.next() * Math.PI * 2;
-    const x = Math.round((lead.x + Math.cos(angle) * dist) / 2) * 2;
-    const z = Math.round((lead.z + Math.sin(angle) * dist) / 2) * 2;
+    // `+ 0` turns -0 into 0, which a snapshot round trip would do anyway.
+    const x = Math.round((lead.x + Math.cos(angle) * dist) / 2) * 2 + 0;
+    const z = Math.round((lead.z + Math.sin(angle) * dist) / 2) * 2 + 0;
     if (x < SPAWN_MIN || x > SPAWN_MAX || z < zMin || z > zMax) continue;
     if (Math.hypot(x - lead.x, z - lead.z) > maxS) continue;
     if (formation.some((p) => Math.hypot(x - p.x, z - p.z) < minS)) continue;
@@ -578,7 +579,8 @@ function sampleDeploymentZonePoints(center: Vec2, radius: number, heights: Float
 /**
  * Gives each roster Unit a pad. Classes with a target-range limit choose first and take the most
  * forward pad within reach of an opposing pad. The other firing Units take the most forward pads
- * left, and unarmed Units (the Radar Truck) the rearmost ones, so the truck starts behind its guns.
+ * left, and unarmed Units (the Radar Truck) the rearmost, so the truck never starts ahead of the
+ * Howitzer. Only an MLRS that has no nearer pad in reach can start behind it.
  * The result is in roster order, or `null` when a range-limited Unit has no pad in reach.
  */
 function assignPads(

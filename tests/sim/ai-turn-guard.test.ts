@@ -13,7 +13,7 @@ describe('AiCommander turn guard & side-neutral dispatch guard (sim seam)', () =
 
     const summary = ai.playTurn(engine);
 
-    expect(summary).toEqual({ acted: false, fired: false, scooted: false, reloaded: false });
+    expect(summary).toEqual({ acted: false, fired: false, scooted: false, reloaded: false, overclocked: false });
     expect(engine.exportSnapshot()).toEqual(before);
     expect(ai.exportSnapshot()).toEqual(aiBefore);
     expect(engine.getFactionView('south')).toEqual(southViewBefore);
@@ -33,7 +33,7 @@ describe('AiCommander turn guard & side-neutral dispatch guard (sim seam)', () =
 
     const midTurn = engine.exportSnapshot();
     const blocked = ai.playTurn(engine);
-    expect(blocked).toEqual({ acted: false, fired: false, scooted: false, reloaded: false });
+    expect(blocked).toEqual({ acted: false, fired: false, scooted: false, reloaded: false, overclocked: false });
     expect(engine.exportSnapshot()).toEqual(midTurn);
     expect(engine.getFactionView('north').activeSide).toBe('north');
 

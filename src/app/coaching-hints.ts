@@ -48,13 +48,13 @@ export const COACHING_HINT_PRIORITY: readonly CoachingHintId[] = [
 /** One line each, in GLOSSARY.md terms. */
 export const COACHING_HINT_MESSAGES: Readonly<Record<CoachingHintId, string>> = {
   command_pips:
-    'You have 2 Command Pips (◆ ◆) each turn. Fire, Scoot, Reload and Overclock cost 1 each, and each Unit can fire once.',
+    'You have 2 Command Pips (◆ ◆) a turn. Fire, Scoot, Reload and Overclock cost 1 each. Each Unit can fire once.',
   radar_lost:
-    'Your Radar Truck is gone. On Acoustic Fallback, enemy Origin Zones are wider and Counter-Battery Lock no longer tightens them.',
+    'Radar Truck lost: on Acoustic Fallback, enemy Origin Zones are wider and Lock no longer tightens them.',
   em_origin_zone:
-    'An EM Origin Zone: the enemy Radar Truck Overclocked in there, so your next shots will be traced more closely. Destroy it and their radar is gone.',
+    'EM Origin Zone: the enemy Radar Truck Overclocked in there, so your next shots will be traced more closely.',
   overclock:
-    "Overclock tightens the Origin Zones of the enemy's next shots, but it hands them an EM Origin Zone around your Radar Truck. Scoot the truck clear.",
+    "Overclock tightens the enemy's next Origin Zones, but it gives them an EM Origin Zone. Scoot the Radar Truck clear.",
   origin_zone:
     'Every Fire Action reveals roughly where you are: the enemy now holds an Origin Zone around this Unit.',
   lock_level:
