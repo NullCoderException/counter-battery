@@ -51,7 +51,10 @@ const ORDNANCE: Readonly<Record<FiringClass, OrdnanceType>> = {
   mlrs: 'mlrs_rocket',
 };
 
-function launchCue(unitClass: FiringClass): PlaybackCue {
+function launchCue(
+  unitClass: FiringClass,
+  ordnanceType: OrdnanceType = ORDNANCE[unitClass],
+): PlaybackCue {
   cueSeq += 1;
   return {
     type: 'projectile_launched',
@@ -59,7 +62,7 @@ function launchCue(unitClass: FiringClass): PlaybackCue {
     projectileId: `soundboard-${cueSeq}`,
     unitId: `soundboard-${unitClass}`,
     unitClass,
-    ordnanceType: ORDNANCE[unitClass],
+    ordnanceType,
     position: ORIGIN,
   };
 }
@@ -177,6 +180,18 @@ const SOUND_BUTTONS: readonly SoundButton[] = [
         later(i * SALVO_INTERVAL_MS, () => emit(impactCue('mlrs_rocket', 150)));
       }
     },
+  },
+  {
+    id: 'chaff-launch',
+    label: 'Chaff launch',
+    hint: 'Canister pop and hiss',
+    play: (emit) => emit(launchCue('howitzer', 'howitzer_chaff_155mm')),
+  },
+  {
+    id: 'chaff-burst',
+    label: 'Chaff burst',
+    hint: 'The cloud opening over the guns',
+    play: (emit) => emit(impactCue('howitzer_chaff_155mm', NEAR_METERS)),
   },
   {
     id: 'whistle-shell',

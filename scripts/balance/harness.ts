@@ -228,8 +228,9 @@ export interface CellSummary {
   readonly playerDamagePerTurn: number;
   readonly aiDamagePerTurn: number;
   readonly aiHeldFireRate: number;
-  /** Share of AI turns held by choice, with a safe shot open: a Manual Reload, an Overclock or Scoots instead. */
+  /** Share of AI turns held by choice, with a safe shot open: Chaff, a Manual Reload, an Overclock or Scoots instead. */
   readonly aiHeldByChoiceRate: number;
+  readonly aiHeldChoseChaffRate: number;
   readonly aiHeldChoseReloadRate: number;
   readonly aiHeldChoseOverclockRate: number;
   readonly aiHeldChoseScootRate: number;
@@ -287,9 +288,10 @@ export function summarize(
     aiDamagePerTurn: ratio(sum((m) => m.damageToPlayer), sum((m) => m.aiTurns)),
     aiHeldFireRate: ratio(sum((m) => m.aiHeldFireTurns), aiTurns),
     aiHeldByChoiceRate: ratio(
-      held('chose_reload') + held('chose_overclock') + held('chose_scoot'),
+      held('chose_chaff') + held('chose_reload') + held('chose_overclock') + held('chose_scoot'),
       aiTurns,
     ),
+    aiHeldChoseChaffRate: ratio(held('chose_chaff'), aiTurns),
     aiHeldChoseReloadRate: ratio(held('chose_reload'), aiTurns),
     aiHeldChoseOverclockRate: ratio(held('chose_overclock'), aiTurns),
     aiHeldChoseScootRate: ratio(held('chose_scoot'), aiTurns),

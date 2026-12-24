@@ -56,6 +56,7 @@ function makeFriendlyUnit(
     overclocked: false,
     isPinned: false,
     fireActionSpent: false,
+    remainingChaffRounds: 0,
     counterBatteryLockLevel: 1,
     lastFiredPosition: null,
     scootClearanceRadiusMeters: profile.scootClearanceDistanceMeters,

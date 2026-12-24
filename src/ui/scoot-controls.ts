@@ -24,6 +24,24 @@ export const RADAR_COVER_LABELS: Readonly<Record<RadarCover, string>> = {
 export const isCoverDefeated = (masking: RadarMaskingReadout): boolean =>
   masking.defeatedByOverclock && masking.cover !== 'exposed';
 
+/**
+ * What a spot's cover does for the next shot fired there, terrain and Chaff together: a short name,
+ * and how much wider it makes the Origin Zone, or `null` when it does not help. An Overclock sees
+ * past ridges and not past Chaff (issue #107).
+ */
+export function describeCover(masking: RadarMaskingReadout): {
+  readonly label: string;
+  readonly wider: string | null;
+} {
+  const ridge = RADAR_COVER_LABELS[masking.cover];
+  const ridgeHelps = masking.cover !== 'exposed' && !masking.defeatedByOverclock;
+  const label = !masking.inChaff ? ridge : ridgeHelps ? `Chaff + ${ridge}` : 'Chaff';
+  return {
+    label,
+    wider: masking.inChaff || ridgeHelps ? `×${masking.totalMultiplier.toFixed(1)}` : null,
+  };
+}
+
 export type SmartModeTrigger =
   | 'post_fire'
   | 'select_unit'
@@ -228,12 +246,14 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
         if (masking) {
           coverReadout.hidden = false;
           coverReadout.dataset.cover = masking.cover;
-          coverReadout.dataset.defeated = isCoverDefeated(masking) ? 'true' : 'false';
-          coverReadout.textContent = isCoverDefeated(masking)
-            ? `Cover: ${RADAR_COVER_LABELS[masking.cover]} · no help this turn, enemy radar Overclocked`
-            : masking.cover === 'exposed'
-              ? `Cover: ${RADAR_COVER_LABELS.exposed}`
-              : `Cover: ${RADAR_COVER_LABELS[masking.cover]} · Origin Zone ×${masking.multiplier.toFixed(1)} wider`;
+          const { label, wider } = describeCover(masking);
+          coverReadout.dataset.chaff = masking.inChaff ? 'true' : 'false';
+          coverReadout.dataset.defeated = !wider && isCoverDefeated(masking) ? 'true' : 'false';
+          coverReadout.textContent = wider
+            ? `Cover: ${label} · Origin Zone ${wider} wider`
+            : isCoverDefeated(masking)
+              ? `Cover: ${label} · no help this turn, enemy radar Overclocked`
+              : `Cover: ${label}`;
         }
       } else if (hover && !hover.valid) {
         hoverReadout.dataset.state = 'invalid';

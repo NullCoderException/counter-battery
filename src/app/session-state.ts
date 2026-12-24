@@ -4,6 +4,7 @@ import {
   type ClientSessionState,
   type ClientSettings,
   type HudState,
+  type OrdnanceChoice,
   type InteractionState,
   type MapPin,
   type HudRevealScrubberState,
@@ -106,6 +107,7 @@ export function createInitialSessionState(
     mode: 'aim',
     draftAim: { ...initialAim },
     arcPreset: 'standard',
+    ordnance: 'he',
     lastShotByUnit: {},
     showGhostArc: false,
     cachedScootField: null,
@@ -122,6 +124,12 @@ export function createInitialSessionState(
     activeBookmark: 'valley',
     mapPins: [],
   };
+}
+
+/** What the Fire button fires: Chaff only while the selected Unit is picked for it and has some left. */
+export function resolveOrdnance(view: FactionView, session: ClientSessionState): OrdnanceChoice {
+  const unit = view.friendlyUnits.find((u) => u.id === session.selectedUnitId && !u.destroyed);
+  return session.ordnance === 'chaff' && unit && unit.remainingChaffRounds > 0 ? 'chaff' : 'he';
 }
 
 /** Radar Masking where the hovered Scoot would end (issue #106), from the player's own view. */
@@ -278,6 +286,7 @@ export function projectHudState(
     draftAim: session.draftAim,
     arcPreset: session.arcPreset,
     clipRisk: aimPreview ? aimPreview.clipRisk : null,
+    ordnance: resolveOrdnance(view, session),
     canFire,
     canScoot,
     canReload,

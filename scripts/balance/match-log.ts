@@ -12,6 +12,7 @@
 import {
   UNIT_PROFILES,
   hasRadar,
+  isChaff,
   isArmed,
   type AiHoldFireReason,
   type CommandPipCost,
@@ -31,7 +32,8 @@ export type ArmedUnitClass = Exclude<UnitClass, 'radar'>;
 export const ARMED_CLASSES = UNIT_CLASSES.filter(isArmed) as readonly ArmedUnitClass[];
 
 export interface LoggedAction {
-  readonly type: 'fire' | 'scoot' | 'reload' | 'overclock';
+  /** `chaff` is a Fire Action too, but nothing is shot at: contact and no-fire rates leave it out. */
+  readonly type: 'fire' | 'chaff' | 'scoot' | 'reload' | 'overclock';
   readonly unitClass: UnitClass;
   /** Command Pips the action spent: 0 only for a Scoot inside Movement Budget already bought. */
   readonly pipCost: CommandPipCost;
@@ -50,7 +52,7 @@ export type LoggedUnits = Readonly<Record<FactionSide, readonly LoggedUnit[]>>;
 export interface TurnLog {
   readonly round: number;
   readonly side: FactionSide;
-  /** Accepted Fire Actions, Scoots, Manual Reloads and Overclocks, in the order they were made. */
+  /** Accepted Fire Actions (Chaff included), Scoots, Manual Reloads and Overclocks, in the order they were made. */
   readonly actions: readonly LoggedAction[];
   /** Why a Fair AI held fire, when the actor can tell. */
   readonly holdReason: AiHoldFireReason | null;
@@ -116,7 +118,10 @@ function observeActions(
         const events = result.timeline.events;
         const moved = events.find((e) => e.type === 'unit_moved');
         onAction({
-          type: LOGGED_ACTION_TYPES[command.type],
+          type:
+            command.type === 'fire' && command.ordnanceType && isChaff(command.ordnanceType)
+              ? 'chaff'
+              : LOGGED_ACTION_TYPES[command.type],
           unitClass: unit.unitClass,
           pipCost: moved?.type === 'unit_moved' ? moved.commandPipCost : 1,
           // Only the shooter's own timeline is read: what it shows is what the shooter may know.
@@ -266,6 +271,7 @@ export const firedBy = (turn: TurnLog, unitClass?: UnitClass): boolean =>
  */
 export const ACTION_MIX: readonly ActionMixEntry[] = [
   ...ARMED_CLASSES.map((c) => ({ label: `fire ${c}`, matches: (t: TurnLog) => firedBy(t, c) })),
+  { label: 'chaff', matches: (t) => t.actions.some((a) => a.type === 'chaff') },
   { label: 'hold fire', matches: (t) => !firedBy(t) },
   { label: 'scoot', matches: (t) => t.actions.some((a) => a.type === 'scoot') },
   { label: 'reload', matches: (t) => t.actions.some((a) => a.type === 'reload') },
@@ -285,6 +291,7 @@ export function measureActionMix(turns: readonly TurnLog[]): number[] {
 
 const PIP_ACTION_NAMES = {
   fire: 'Fire',
+  chaff: 'Chaff',
   scoot: 'Scoot',
   reload: 'Reload',
   overclock: 'Overclock',
@@ -306,7 +313,16 @@ export const PIP_SPENDS = [
   'Scoot + Overclock',
   'Overclock + Reload',
   'Reload + Overclock',
+  'Chaff + Fire',
+  'Fire + Chaff',
+  'Chaff + Scoot',
+  'Scoot + Chaff',
+  'Chaff + Reload',
+  'Reload + Chaff',
+  'Chaff + Overclock',
+  'Overclock + Chaff',
   'Fire',
+  'Chaff',
   'Reload',
   'Scoot',
   'Overclock',
@@ -335,7 +351,7 @@ export interface PipSpendMix {
   readonly shares: readonly number[];
   /**
    * Action entropy: Shannon entropy of `shares` in bits. 0 means every turn was spent the same
-   * way; the more evenly a side mixes its turns, the higher it gets (at most about 4.3).
+   * way; the more evenly a side mixes its turns, the higher it gets (at most about 4.9).
    */
   readonly entropyBits: number;
 }

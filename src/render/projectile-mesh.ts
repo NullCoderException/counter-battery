@@ -3,6 +3,7 @@ import { writeDynamicPositions } from './dynamic-geometry';
 import { createFadingTrail, type FadingTrailHandle } from './thick-line';
 import {
   ORDNANCE_SPECS,
+  isChaff,
   type AimPreviewResult,
   type OrdnanceType,
   type Vec3,
@@ -40,22 +41,25 @@ const VELOCITY_DIR = new THREE.Vector3();
 /**
  * Distinct low-poly 155mm Howitzer artillery shell model oriented along local `+Y`
  * so `quaternion.setFromUnitVectors(UP_AXIS, velocityDir)` aligns the ogive nose
- * strictly along its instantaneous flight velocity vector.
+ * strictly along its instantaneous flight velocity vector. A Chaff round is the same shell in silver.
  */
-export function createHowitzerShellMesh(): HowitzerShellHandle {
+export function createHowitzerShellMesh(
+  ordnanceType: Exclude<OrdnanceType, 'mlrs_rocket'> = 'howitzer_shell_155mm',
+): HowitzerShellHandle {
+  const chaff = isChaff(ordnanceType);
   const group = new THREE.Group();
   group.name = 'howitzer-shell-155mm';
   group.visible = false;
 
   const bodyMat = new THREE.MeshStandardMaterial({
-    color: '#d4a74a',
+    color: chaff ? '#94a3b8' : '#d4a74a',
     flatShading: true,
     roughness: 0.42,
     metalness: 0.55,
   });
   const noseMat = new THREE.MeshStandardMaterial({
-    color: '#f59e0b',
-    emissive: '#92400e',
+    color: chaff ? '#e2e8f0' : '#f59e0b',
+    emissive: chaff ? '#475569' : '#92400e',
     emissiveIntensity: 0.45,
     flatShading: true,
     roughness: 0.35,
@@ -113,7 +117,7 @@ export function createHowitzerShellMesh(): HowitzerShellHandle {
   });
 
   return {
-    ordnanceType: 'howitzer_shell_155mm',
+    ordnanceType,
     group,
     trailObject: trail.object,
 
@@ -308,6 +312,7 @@ export function createMlrsRocketMesh(): ProjectileVisualHandle {
 
 const ORDNANCE_VISUAL_FACTORIES: Readonly<Record<OrdnanceType, () => ProjectileVisualHandle>> = {
   howitzer_shell_155mm: () => createHowitzerShellMesh(),
+  howitzer_chaff_155mm: () => createHowitzerShellMesh('howitzer_chaff_155mm'),
   mlrs_rocket: () => createMlrsRocketMesh(),
 };
 

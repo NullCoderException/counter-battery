@@ -14,7 +14,7 @@ export interface OriginZoneRadiusInput {
   readonly overclockMultiplier: number | null;
   /** Radar Masking of the firing point (`computeRidgeMultiplier`). An Overclock sees past it. */
   readonly ridgeMultiplier?: number;
-  /** Chaff (#107) widens a zone. 1 until that ticket lands. */
+  /** Chaff over the firing point (`chaffMultiplierAt`). An Overclock does not see past it. */
   readonly chaffMultiplier?: number;
 }
 
@@ -25,7 +25,7 @@ export interface OriginZoneRadiusInput {
  *
  * - Without a living Radar Truck the observer is on Acoustic Fallback: no Lock tightening, no
  *   Overclock, and wider zones.
- * - Under Overclock the Lock still counts, and ridge masking does not.
+ * - Under Overclock the Lock and Chaff still count, and ridge masking does not.
  */
 export function computeOriginZoneRadiusMeters(input: OriginZoneRadiusInput): number {
   const cfg = COUNTER_BATTERY_CONFIG;

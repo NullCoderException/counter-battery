@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRng } from '../../scripts/balance/rng';
 import type { ActionCommand, PlaytestBot } from '../../scripts/balance/bots';
-import { makeProfile } from '../../scripts/balance/bots';
+import { findBot, makeProfile } from '../../scripts/balance/bots';
 import { chooseScootDestination, chooseShot } from '../../scripts/balance/player-bot';
 import { bootstrapApp, type AppShellHandle } from '../../src/app';
 import type {
@@ -21,6 +21,7 @@ import type {
 import {
   hasRadar,
   isArmed,
+  isChaff,
   type DifficultyPreset,
   type FactionView,
   type FriendlyUnitView,
@@ -107,9 +108,15 @@ function cuesFor(timeline: ResolutionTimeline): PlaybackCue[] {
     const { timeSec } = e;
     switch (e.type) {
       case 'projectile_launched':
-        return e.visibility === 'masked_incoming'
+        return e.visibility === 'masked_incoming' && !isChaff(e.ordnanceType)
           ? [{ type: 'incoming_visible', timeSec, unitClass: e.unitClass }]
           : [];
+      case 'projectile_impacted': {
+        const { projectileId, shooterSide, ordnanceType, position, outOfBounds } = e;
+        return outOfBounds
+          ? []
+          : [{ type: 'projectile_impacted', timeSec, projectileId, shooterSide, ordnanceType, position }];
+      }
       case 'impact_contact_plotted':
         return [{ type: 'impact_contact', timeSec, intel: e.intel }];
       case 'origin_zone_plotted':
@@ -240,7 +247,8 @@ const SOAK: readonly {
   { difficulty: 'veteran', bot: makeProfile('always', true).bot, seeds: [5] },
   { difficulty: 'recruit', bot: pipDrill, seeds: [12, 14] },
   // Hunts the Radar Truck that pip-drill leaves standing after an Overclock.
-  { difficulty: 'veteran', bot: pipDrill, seeds: [9, 10, 11] },
+  { difficulty: 'veteran', bot: pipDrill, seeds: [10, 11, 13] },
+  { difficulty: 'standard', bot: findBot('chaff-camper'), seeds: [21] },
 ];
 
 describe('full-match playtest soak (#121)', () => {
@@ -368,6 +376,10 @@ describe('full-match playtest soak (#121)', () => {
         setAim('azimuth', command.aim.azimuthDeg);
         setAim('elevation', command.aim.elevationDeg);
         setAim('power', command.aim.powerPct);
+        if (command.ordnanceType) {
+          press(find('[data-hud-ordnance-btn="chaff"]'));
+          expect(hudState.ordnance).toBe('chaff');
+        }
         press(button('fire'));
       }
       await afterStep();
@@ -380,6 +392,8 @@ describe('full-match playtest soak (#121)', () => {
       scoots: 0,
       shots: 0,
       overclocks: 0,
+      chaff: 0,
+      enemyClouds: 0,
       /** Turns the player began on Acoustic Fallback. */
       fallbackTurns: 0,
       emZones: 0,
@@ -403,6 +417,7 @@ describe('full-match playtest soak (#121)', () => {
         if (hudState.radarStatus === 'fallback') seen.fallbackTurns += 1;
         const living = renderer.view.friendlyUnits.filter((u) => !u.destroyed).map((u) => u.id);
         expect(Object.keys(hudState.radarMasking ?? {})).toEqual(living);
+        if (renderer.view.chaffClouds.some((c) => c.side === 'south')) seen.enemyClouds += 1;
         if (renderer.view.intel.originZones.some((z) => hasRadar(z.unitClass))) seen.emZones += 1;
         for (;;) {
           const command = session.nextCommand(renderer.view, done);
@@ -416,6 +431,13 @@ describe('full-match playtest soak (#121)', () => {
           if (command.type === 'fire') {
             seen.shots += 1;
             expect(spent).toBe(1);
+            // The dock goes back to HE, so a second Chaff round is never fired by habit.
+            expect(hudState.ordnance).toBe('he');
+            if (command.ordnanceType) {
+              seen.chaff += 1;
+              expect(unit.remainingChaffRounds).toBe(unitBefore.remainingChaffRounds - 1);
+              expect(renderer.view.chaffClouds.some((c) => c.side === 'north')).toBe(true);
+            }
           } else if (command.type === 'reload') {
             expect(spent).toBe(1);
             expect([unitBefore.needsReload, unit.needsReload]).toEqual([true, false]);
@@ -490,6 +512,7 @@ describe('full-match playtest soak (#121)', () => {
       expect(view.destroyedWrecks).toHaveLength(0);
       expect(view.intel.originZones).toHaveLength(0);
       expect(view.intel.impactContacts).toHaveLength(0);
+      expect(view.chaffClouds).toHaveLength(0);
       expect(view.terrain.heights).toEqual(view.terrain.initialHeights);
       expect(interaction.reveal ?? null).toBeNull();
       expect(interaction.ghostArcPoints).toBeNull();
@@ -524,6 +547,8 @@ describe('full-match playtest soak (#121)', () => {
     expect(seen.shots).toBeGreaterThan(20);
     expect(seen.scoots).toBeGreaterThan(20);
     expect(seen.overclocks).toBeGreaterThan(2);
+    expect(seen.chaff).toBe(2);
+    expect(seen.enemyClouds).toBeGreaterThan(0);
     expect(seen.fallbackTurns).toBeGreaterThan(0);
     expect(seen.emZones).toBeGreaterThan(0);
     expect(seen.silencedWithTruck).toBeGreaterThan(0);

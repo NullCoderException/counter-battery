@@ -1,5 +1,6 @@
 import {
   UNIT_PROFILES,
+  isChaff,
   type AiCommander,
   type FactionSide,
   type MatchConfig,
@@ -23,6 +24,9 @@ export const REVEAL_MATCH_CONFIG: MatchConfig = {
 
 /** Metres the scripted player aims off the enemy Unit: beyond any weapon's splash radius. */
 export const AIM_OFFSET_METERS = 45;
+
+/** The Howitzer fires a Chaff round in place of its shell in this round (issue #107). */
+export const CHAFF_ROUND = 2;
 
 interface TrueUnit {
   readonly id: string;
@@ -62,6 +66,7 @@ function playerRoundCommands(engine: MatchEngine, round: number): TurnCommand[] 
     type: 'fire',
     unitId: shooter.id,
     aim: { azimuthDeg: solved.azimuthDeg, elevationDeg: 45, powerPct: solved.powerPct },
+    ...(round === CHAFF_ROUND && { ordnanceType: 'howitzer_chaff_155mm' }),
   };
   if (engine.dispatch('north', fire).ok) commands.push(fire);
   return commands;
@@ -128,7 +133,7 @@ export function closestMissFromHistory(
     const enemy = before.find((u) => u.unitId === enemyUnitId);
     if (!enemy || enemy.hp <= 0) return;
     for (const action of turn.actions) {
-      if (action.type !== 'fire') continue;
+      if (action.type !== 'fire' || isChaff(action.ordnanceType)) continue;
       for (const projectile of action.projectiles) {
         if (projectile.outOfBounds) continue;
         const dx = projectile.impactPosition.x - enemy.position.x;

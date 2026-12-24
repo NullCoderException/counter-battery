@@ -10,6 +10,7 @@ import {
   type UnitClass,
   type Vec2,
 } from '../contracts/sim';
+import { startingChaffRounds } from './chaff';
 import type { InternalUnit } from './snapshot';
 
 export type SideRosters = Readonly<Record<FactionSide, BatteryRoster>>;
@@ -70,6 +71,7 @@ export function createBatteryUnits(
       needsReload: false,
       isPinned: false,
       fireActionSpent: false,
+      remainingChaffRounds: startingChaffRounds(unitClass),
       overclocked: false,
       counterBatteryLockLevel: 1,
       lastFiredPosition: null,

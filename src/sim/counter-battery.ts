@@ -11,6 +11,7 @@ import {
   type OriginZonePlottedEvent,
   type Vec2,
 } from '../contracts/sim';
+import { chaffMultiplierAt } from './chaff';
 import { recordIssuedOriginZone } from './history';
 import { computeOriginZoneRadiusMeters, overclockMultiplierAt } from './origin-zone-radius';
 import type { Prng } from './prng';
@@ -159,6 +160,7 @@ function plotOriginZone(
     overclockMultiplier: hasRadar(unit.unitClass) ? null : overclock,
     ridgeMultiplier:
       overclock === null ? computeRidgeMultiplier(state.heights, unit.x, unit.z, unit.side) : 1,
+    chaffMultiplier: chaffMultiplierAt(state.chaffClouds, unit),
   });
   const center = sampleOriginZoneCenter({ x: unit.x, z: unit.z }, radiusMeters, state.prng);
 

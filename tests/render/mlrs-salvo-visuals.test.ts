@@ -164,6 +164,7 @@ describe('MLRS rocket ordnance visuals, Salvo dispersion ring, and stowed Reload
       overclocked: false,
       isPinned: false,
       fireActionSpent: false,
+      remainingChaffRounds: 0,
       counterBatteryLockLevel: 1,
       lastFiredPosition: null,
       scootClearanceRadiusMeters: profile.scootClearanceDistanceMeters,

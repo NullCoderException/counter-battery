@@ -17,6 +17,8 @@ import type { OrdnanceType } from '../contracts/sim';
 const BASE_AMPLITUDE_RAD: Readonly<Record<OrdnanceType, number>> = {
   howitzer_shell_155mm: 0.0075,
   mlrs_rocket: 0.0038,
+  // A canister popping shakes nothing.
+  howitzer_chaff_155mm: 0,
 };
 
 /** Distance at which the amplitude has fallen to half. */

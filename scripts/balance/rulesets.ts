@@ -19,6 +19,7 @@
 import {
   AI_DIFFICULTY_PRESETS,
   BATTERY_COMMAND_CONFIG,
+  CHAFF_CONFIG,
   COUNTER_BATTERY_CONFIG,
   DEFAULT_BATTERY_ROSTER,
   UNIT_PROFILES,
@@ -75,6 +76,8 @@ export interface RulesetOverrides {
   readonly wind?: NumericLeaves<typeof WIND_CONFIG>;
   /** Command Pips per turn (issue #111). The Fair AI plans for whatever number it is given. */
   readonly batteryCommand?: NumericLeaves<typeof BATTERY_COMMAND_CONFIG>;
+  /** Chaff rounds and clouds (issue #107). */
+  readonly chaff?: NumericLeaves<typeof CHAFF_CONFIG>;
   readonly aiDifficulty?: Partial<Record<DifficultyPreset, AiDifficultyOverride>>;
   /** Both sides' default Battery. */
   readonly roster?: BatteryRoster;
@@ -121,7 +124,7 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'baseline',
     description:
-      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19), Battery Command Pips and the Fair AI presets re-derived for Radar Masking (issues #111, #112 and #106).',
+      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19), Battery Command Pips and the Fair AI presets re-derived for Radar Masking (issues #111, #112 and #106), with Chaff (issue #107).',
     overrides: {},
   },
   {
@@ -257,6 +260,12 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
     },
   },
   {
+    name: 'chaff-off',
+    description:
+      'Current defaults without Chaff (issue #107): every Howitzer starts with 0 rounds. Plays exactly like the game before Chaff.',
+    overrides: { chaff: { roundsPerHowitzer: 0 } },
+  },
+  {
     name: 'both-trucks-dead',
     description:
       'Current defaults with neither side fielding a Radar Truck (issue #112): both are on Acoustic Fallback from the first shot, as in a late game where both trucks are lost. The guns start where they do in a match without a truck.',
@@ -344,6 +353,7 @@ export function applyRulesetOverrides(overrides: RulesetOverrides): () => void {
         overrides.batteryCommand,
         'BATTERY_COMMAND_CONFIG',
       ],
+      [CHAFF_CONFIG as unknown as MutableRecord, overrides.chaff, 'CHAFF_CONFIG'],
       [
         AI_DIFFICULTY_PRESETS as unknown as MutableRecord,
         overrides.aiDifficulty,

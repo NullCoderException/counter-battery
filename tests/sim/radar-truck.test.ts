@@ -339,11 +339,11 @@ describe('Radar Truck and Counter-Battery Radar (ADR-0007, issue #112)', () => {
     expect(JSON.stringify(engine.getFactionView('north').intel)).not.toMatch(/radar/i);
   });
 
-  it('keeps a running Overclock and the unannounced EM Origin Zone in a v4 snapshot', () => {
+  it('keeps a running Overclock and the unannounced EM Origin Zone in a v5 snapshot', () => {
     const engine = matchWith();
     order(engine, 'north', overclock('north-radar'));
     const snapshot = JSON.parse(JSON.stringify(engine.exportSnapshot())) as MatchSnapshot;
-    expect(snapshot.version).toBe(4);
+    expect(snapshot.version).toBe(5);
     const restored = restoreMatch(snapshot);
     for (const e of [engine, restored]) {
       turn(e, 'north');

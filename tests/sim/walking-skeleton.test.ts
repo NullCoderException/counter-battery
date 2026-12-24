@@ -243,7 +243,7 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     ai.playTurn(engine);
 
     const snap = engine.exportSnapshot();
-    expect(snap.version).toBe(4);
+    expect(snap.version).toBe(5);
     const json = JSON.stringify(snap);
     const parsed = JSON.parse(json) as MatchSnapshot;
     const restored = restoreMatch(parsed);

@@ -26,6 +26,7 @@ import {
   type Vec3,
 } from '../contracts/sim';
 import { evaluateParabola } from './ballistics';
+import { cloneChaffCloud } from './chaff';
 import {
   buildDestroyedWrecks,
   evaluateMatchOutcome,
@@ -135,6 +136,7 @@ function buildFriendlyUnitView(unit: InternalUnit, heights: Float32Array): Frien
     needsReload: unit.needsReload,
     isPinned: unit.isPinned,
     fireActionSpent: unit.fireActionSpent,
+    remainingChaffRounds: unit.remainingChaffRounds,
     overclocked: unit.overclocked,
     counterBatteryLockLevel: unit.counterBatteryLockLevel,
     lastFiredPosition: unit.lastFiredPosition ? { ...unit.lastFiredPosition } : null,
@@ -146,7 +148,7 @@ function buildFriendlyUnitView(unit: InternalUnit, heights: Float32Array): Frien
 /**
  * Symmetric ADR-0001 Fog of War projection consumed identically by the human player
  * and the Fair AI commander. Never leaks living opposing Unit coordinates, HP,
- * Movement Budget, rack state, Overclock, or Command Pips.
+ * Movement Budget, rack state, Chaff stock, Overclock, or Command Pips.
  */
 export function projectFactionView(state: InternalMatchState, side: FactionSide): FactionView {
   const friendlyUnits = state.units
@@ -194,6 +196,7 @@ export function projectFactionView(state: InternalMatchState, side: FactionSide)
       originZones: state.originZones[side].map(projectOriginZone),
       impactContacts: state.impactContacts[side].map(projectImpactContact),
     },
+    chaffClouds: state.chaffClouds.map(cloneChaffCloud),
     matchOutcome: evaluateMatchOutcome(state),
   };
 }

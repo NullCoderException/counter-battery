@@ -73,6 +73,7 @@ Instead, the duel runs on **Battlefield Intel** that visibly ages across opposin
 - **Origin Zone**: Every **Fire Action** emits a **Radar Signature**, plotting a randomly offset circle on the opponent's map that is guaranteed to contain the true launch point and is tagged by Unit class.
 - **Counter-Battery Lock**: Fire again from the same spot without clearing your friendly cyan scoot-clearance ring (`≥ 50%` of Movement Budget) and the enemy's Origin Zone tightens progressively: **`L1` (`100%`) → `L2` (`65%`) → `L3` (`40%`)**, down to a `6 m` radius.
 - **Radar Masking**: Fire from behind high ground and the enemy's Origin Zone comes out up to `1.5×` wider. Your Unit cards and the Scoot preview grade every spot **Exposed**, **Partial** or **Masked**. Cover does not help while the enemy is Overclocking.
+- **Chaff**: The Howitzer carries `2` Chaff rounds a match. Fire one over your own guns (`C` switches between **HE** and **Chaff**) and it leaves a `38 m` **Chaff Cloud** for the rest of the turn and your next two: Origin Zones of shots fired inside it come out `1.5×` wider, even while the enemy is Overclocking. It does no damage, takes the Howitzer's **Fire Action** for the turn, and the enemy sees the cloud too. Cover, Chaff and Acoustic Fallback together never widen a zone beyond `2×`.
 - **Radar Truck**: Your **Counter-Battery Radar** is a real, hidden Unit. It listens for free and in silence while it stands. Spend `1 ◆` on a **High-Gain Overclock** and the enemy's next-turn Origin Zones shrink to `55%` (down to `40%` as the truck stands up to `15 m` above the mean ground), but the enemy gets a magenta **EM Origin Zone** around your truck.
 - **Acoustic Fallback**: Lose the truck and you are down to sound ranging. Every enemy Origin Zone comes out `1.65×` wider and Counter-Battery Lock no longer tightens it.
 - **Impact Contact**: Scoring damage against a hidden Unit pins a static marker to the blast point with a qualitative hit band (**Direct Hit**, **Heavy Splash**, or **Light Splash**) — never exact enemy HP, the class of the Unit you hit, or a hull-snapped icon.
@@ -126,6 +127,7 @@ flowchart LR
 | | `Shift + LMB Drag` | Bend trajectory Elevation vertically |
 | | `A / D` · `W / S` · `Q / E` | Nudge Azimuth / Elevation / Power (hold `Shift` for `0.2` fine steps) |
 | | `L` / `G` | Load previous firing solution / Toggle Ghost Arc |
+| | `C` / **HE**, **Chaff** | Switch what the Howitzer fires |
 | | `Space` / **Fire** | Discharge Howitzer shell or 6-rocket MLRS Salvo (`1 ◆`) |
 | **Interface** | `?` / `H` | Toggle Hotkey Cheat-Sheet |
 
@@ -184,6 +186,7 @@ Append `?fixture=<name>` to the dev or preview URL to jump straight into a deter
 - `?fixture=audio` — Standalone procedural Web Audio soundboard (one button per sound, driven by the same cues, engine, and persisted settings store as a match; tune recipes in `src/audio/sounds.ts`).
 - `?fixture=counter-battery-radar` — Mid-match state with `L2` Howitzer and `L3` MLRS Origin Zones, an EM Origin Zone, an Impact Contact, and a friendly cyan scoot-clearance ring.
 - `?fixture=fog-of-war-contacts` — Multi-contact hit-band showcase (`Direct`, `Heavy`, `Light`).
+- `?fixture=chaff` — A fresh friendly Chaff Cloud over your guns and an enemy one in its last turn (combine with `&seed=42`).
 - `?fixture=three-unit-battery` — Match with three Units a side, including two of one class (combine with `&seed=42`).
 - `?fixture=central-ridge`, `?fixture=twin-ridges`, `?fixture=rolling-highlands` — Specific terrain archetypes (combine with `&seed=42`).
 
@@ -225,5 +228,5 @@ Every push to `main` that passes CI is published to GitHub Pages by the `deploy`
   - [ADR-0007](./docs/adr/0007-physical-counter-battery-radar.md) — Physical Counter-Battery Radar and Battery Silenced
 - **Specs & Roadmap**:
   - [#20 Spec: Counter-Battery v1 MVP](https://github.com/NullCoderException/counter-battery/issues/20) *(complete)*
-  - [#58 Post-v1 Roadmap](https://github.com/NullCoderException/counter-battery/issues/58) — v2 core loop (Battery Command Pips, the Radar Truck and Radar Masking are in; next are Howitzer Chaff rounds, Local Hotseat 2P, and more).
+  - [#58 Post-v1 Roadmap](https://github.com/NullCoderException/counter-battery/issues/58) — v2 core loop (Battery Command Pips, the Radar Truck, Radar Masking and Howitzer Chaff rounds are in; next are Local Hotseat 2P and more).
   - [DESIGN.md](./DESIGN.md) is kept for historical context and superseded by the docs above.

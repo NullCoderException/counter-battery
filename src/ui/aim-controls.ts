@@ -3,8 +3,14 @@ import {
   type ArcPreset,
   type HudHandlers,
   type HudState,
+  type OrdnanceChoice,
 } from '../contracts/client';
-import type { AimSolution, ClipRiskInfo } from '../contracts/sim';
+import {
+  CHAFF_CONFIG,
+  carriesChaff,
+  type AimSolution,
+  type ClipRiskInfo,
+} from '../contracts/sim';
 
 export interface AimControlsView {
   readonly presetsRow: HTMLElement;
@@ -147,6 +153,31 @@ export function createAimControls(handlers: HudHandlers): AimControlsView {
     presetButtons.set(item.preset, btn);
   }
 
+  // HE / Chaff (N): what a Howitzer fires next (issue #107). Shares the preset line, because a phone
+  // has no height left for another one.
+  const ordnanceGroup = document.createElement('div');
+  ordnanceGroup.className = 'cb-ordnance';
+  ordnanceGroup.dataset.hudOrdnance = 'true';
+  ordnanceGroup.setAttribute('role', 'group');
+  ordnanceGroup.setAttribute('aria-label', 'Howitzer ordnance');
+  const createOrdnanceButton = (ordnance: OrdnanceChoice, title: string): HTMLButtonElement => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cb-aim-preset-pill';
+    btn.dataset.hudOrdnanceBtn = ordnance;
+    btn.title = title;
+    btn.addEventListener('click', () => handlers.onSelectOrdnance?.(ordnance));
+    ordnanceGroup.append(btn);
+    return btn;
+  };
+  const heBtn = createOrdnanceButton('he', 'High-explosive shell (C)');
+  heBtn.textContent = 'HE';
+  const chaffBtn = createOrdnanceButton(
+    'chaff',
+    `Chaff round (C): no damage. Its cloud makes the Origin Zones of shots fired inside it ×${CHAFF_CONFIG.originZoneMultiplier} wider, this turn and your next ${CHAFF_CONFIG.cloudDurationTurns}.`,
+  );
+  presetsRow.append(ordnanceGroup);
+
   // 2. Slider-free Az / El / Pow micro-steppers & click-to-type numeric inputs
   const fieldsRow = document.createElement('div');
   fieldsRow.className = 'cb-fire-dock__fields';
@@ -253,6 +284,21 @@ export function createAimControls(handlers: HudHandlers): AimControlsView {
         btn.dataset.active = isActive ? 'true' : 'false';
         btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
         btn.disabled = !aimEnabled;
+      }
+
+      const selected = hudState.friendlyUnits.find((u) => u.id === hudState.selectedUnitId);
+      ordnanceGroup.hidden = !selected || !carriesChaff(selected.unitClass);
+      if (selected && !ordnanceGroup.hidden) {
+        const rounds = selected.remainingChaffRounds;
+        const ordnance = hudState.ordnance ?? 'he';
+        chaffBtn.textContent = `Chaff (${rounds})`;
+        for (const btn of [heBtn, chaffBtn]) {
+          const isActive = btn.dataset.hudOrdnanceBtn === ordnance;
+          btn.dataset.active = isActive ? 'true' : 'false';
+          btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+          btn.disabled = !aimEnabled;
+        }
+        chaffBtn.disabled = !aimEnabled || rounds < 1;
       }
 
       const syncInput = (input: HTMLInputElement, value: number): void => {

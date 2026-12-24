@@ -75,6 +75,7 @@ function makeFriendlyUnit(overrides: Partial<FriendlyUnitView> = {}): FriendlyUn
     overclocked: false,
     isPinned: false,
     fireActionSpent: true,
+    remainingChaffRounds: 0,
     counterBatteryLockLevel: 1,
     lastFiredPosition: { x: -20, z: -70 },
     scootClearanceRadiusMeters: 15,

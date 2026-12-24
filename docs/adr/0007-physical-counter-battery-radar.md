@@ -10,8 +10,9 @@ A Battery's **Counter-Battery Radar** is now a Unit: the **Radar Truck**, unarme
 - **High-Gain Overclock** (`overclock_radar`, one Pip, once per turn): Origin Zones from the opponent's next turn are multiplied by 0.55, easing down to 0.4 as the truck stands up to 15 m above the mean playable ground. What counts is where it stands when the opponent fires, after any Scoot. In return the opponent gets an **EM Origin Zone** around the truck: 36 m, tightening to 23.4 m and 14.4 m if the truck Overclocks again without a **Scoot** of 18 m.
 - **Acoustic Fallback**: once the truck is destroyed, that side's Origin Zones are 1.65 times wider and the **Counter-Battery Lock** no longer tightens them.
 - **Battery Silenced** replaces Battery Annihilation: a side loses when all its armed Units are at 0 HP, whatever its truck is doing. Both at once is a Draw.
-- **One radius formula** (`src/sim/origin-zone-radius.ts`): `max(6 m, signature × lock × overclock × min(2, fallback × ridge × chaff))`. `ridge` is **Radar Masking** (#106, below). #107 (Chaff) fills the last factor, which is 1 until then. Both kinds of zone go through it.
+- **One radius formula** (`src/sim/origin-zone-radius.ts`): `max(6 m, signature × lock × overclock × min(2, fallback × ridge × chaff))`. `ridge` is **Radar Masking** (#106) and `chaff` a **Chaff Cloud** (#107), both below. Both kinds of zone go through it.
 - **Radar Masking** (`src/sim/radar-masking.ts`): seven rays fan out 45° to each side of straight ahead from the muzzle, 2.5 m up, towards the opposing half. Each finds the steepest angle up to the terrain along it. The mean of the seven sets `ridge`: 1 up to 7°, rising smoothly to 1.5 at 15°. It reads the terrain as it is now, Craters included, and nothing else, so it leaks nothing about where the opposing truck stands. An Overclock sees past it. Under the shared cap of 2 a full ridge widens a zone by half against a radar and by a fifth against Acoustic Fallback.
+- **Chaff Cloud** (`src/sim/chaff.ts`): the Howitzer carries two Chaff rounds a match. One is an ordinary **Fire Action** with `ordnanceType: 'howitzer_chaff_155mm'`: it costs a Pip, uses the gun's shot for the turn and plots an Origin Zone, but bursts without damage, Crater or **Impact Contact**. The cloud (38 m) hangs for the rest of that turn and the side's next two, and sets `chaff` to 1.5 for what its own side emits inside it. Clouds do not stack, and the round that makes one is not hidden by it. An Overclock does not see past it.
 
 ## Why
 
@@ -28,6 +29,7 @@ Silencing the guns ends the match because a lone unarmed truck can neither win n
 - **An Overclock that also gives a zone now**: rewards spending the Pip on whatever just happened and makes the opponent's reaction pointless. Working on the next turn gives both sides a decision.
 - **An Overclock that clears the Deployment Zone**: on Turn 1 the opponent would swap a 60 m circle holding the whole Battery for a 36 m one holding the Unit that matters least.
 - **Keeping Battery Annihilation**: see above.
+- **A hidden Chaff Cloud**: foil in the air is plain to see. A public cloud also gives the opponent a fair read: something is worth hiding there, or is meant to look so.
 - **Masking measured from the opposing truck's real position**: more physical, but the shooter's own cover readout would then point at a hidden Unit ([ADR-0001](./0001-symmetric-fog-of-war-and-masked-launches.md)).
 
 ## Consequences
@@ -36,8 +38,9 @@ Silencing the guns ends the match because a lone unarmed truck can neither win n
 - **Fog of War ([ADR-0001](./0001-symmetric-fog-of-war-and-masked-launches.md))**: an Overclock is seen only as its EM Origin Zone. The opponent is not told that its own next zones will be tighter, by how much, or whether high ground helped. On a turn without a shot, the zone is announced next to `turn_held_fire`. An **Impact Contact** on a truck uses the same hit bands as any other and never names the class. The owner's Overclock glow and the faster dish are drawn for friendly Units only.
 - **The truck is worth protecting, so it spawns in the back**: the MLRS takes the most forward pad within its range of the enemy, the Howitzer the most forward one left, and the truck what remains, so it never starts ahead of the Howitzer. Every Unit is 45 to 65 m from its nearest neighbour and inside the Deployment Zone.
 - **Who learns about Radar Masking**: the shooter's side sees its own cover before it fires or Scoots. The other side only gets a wider zone and is never told why, though a player who knows the terrain can work it out, and Veteran does.
-- **`MatchSnapshot` v4**: stores the running Overclock and the EM Origin Zone still to be announced. v3 is refused, as nothing was ever saved with it.
-- **Revealed History** records each Overclock and the turn a side lost its radar.
+- **Who learns about Chaff**: both sides see every cloud, and its center is where the round burst, not where the gun stands. The opponent hears no incoming alarm for it. Veteran reads a wide zone next to a cloud as a shot from under it.
+- **`MatchSnapshot` v4**: stores the running Overclock and the EM Origin Zone still to be announced. v5 adds the Chaff rounds left and the clouds in the air. Older versions are refused, as nothing was ever saved with them.
+- **Revealed History** records each Overclock, each Chaff round with the clouds at the end of the turn, and the turn a side lost its radar.
 - **New rejections**: `unit_unarmed`, `no_radar` and `already_overclocked`.
 - **The Fair AI** plans an Overclock as one more use of a Pip. Its worth is a preset constant (`overclockWorth`), as is how much an EM Origin Zone attracts its fire (`emZoneFocus`).
-- **Balance**: the numbers before and after, and what they say about the guns and the Overclock, are in [`docs/balance/radar-truck-2026-12.md`](../balance/radar-truck-2026-12.md), and those for Radar Masking in [`docs/balance/ridge-masking-2026-12.md`](../balance/ridge-masking-2026-12.md).
+- **Balance**: the numbers before and after, and what they say about the guns and the Overclock, are in [`docs/balance/radar-truck-2026-12.md`](../balance/radar-truck-2026-12.md), those for Radar Masking in [`docs/balance/ridge-masking-2026-12.md`](../balance/ridge-masking-2026-12.md), and those for Chaff in [`docs/balance/chaff-2026-12.md`](../balance/chaff-2026-12.md).

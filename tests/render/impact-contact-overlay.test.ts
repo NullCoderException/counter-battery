@@ -105,7 +105,8 @@ describe('Impact Contact overlay, < 10 m MLRS badge coalescing, terminal-masked 
 
   it('withholds masked incoming projectiles until visibleFromTimeSec, fires incoming_visible / impact_contact / unit_destroyed cues at exact timestamps', async () => {
     const engine = createMatch({ seed: 38, archetype: 'central_ridge_passes' });
-    const southAi = createAiCommander({ side: 'south', seed: 38 });
+    // Recruit never fires Chaff, which brings no `incoming_visible` cue (#107).
+    const southAi = createAiCommander({ side: 'south', seed: 38, difficulty: 'recruit' });
     engine.dispatch('north', { type: 'end_turn' });
     southAi.playTurn(engine);
     const aiTimeline = engine.getIncomingTimeline('north')!;

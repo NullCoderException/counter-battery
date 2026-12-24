@@ -357,7 +357,7 @@ export function buildScootPathPositions(
 
 /**
  * What the hovered Scoot costs in Command Pips, the Movement Budget it leaves, and the Radar Masking
- * where it ends, if there is any that the enemy radar does not see past this turn (issue #106).
+ * where it ends, if there is any that the enemy radar does not see past this turn (issues #106 and #107).
  */
 export function formatRemainingBudgetLabel(
   sample: ScootPathSample,
@@ -366,8 +366,13 @@ export function formatRemainingBudgetLabel(
   const left = Math.max(0, Math.round(sample.remainingBudgetMeters));
   const text = `${sample.commandPipCost} ◆ · ${left}m left`;
   const label = sample.clearsScootLock ? `${text} · ✓` : text;
-  if (!masking || masking.cover === 'exposed' || masking.defeatedByOverclock) return label;
-  return `${label} · ${masking.cover === 'masked' ? 'Masked' : 'Partial cover'}`;
+  if (!masking) return label;
+  const cover = [];
+  if (masking.inChaff) cover.push('Chaff');
+  if (masking.cover !== 'exposed' && !masking.defeatedByOverclock) {
+    cover.push(masking.cover === 'masked' ? 'Masked' : 'Partial cover');
+  }
+  return [label, ...cover].join(' · ');
 }
 
 /**

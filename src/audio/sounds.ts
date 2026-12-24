@@ -14,6 +14,8 @@ export type SoundKind =
   | 'howitzer_discharge'
   | 'mlrs_ignition'
   | 'impact'
+  | 'chaff_launch'
+  | 'chaff_burst'
   | 'incoming_whistle'
   | 'radar_ping'
   | 'radio_click'
@@ -41,12 +43,14 @@ const WHITE_NOISE_RMS = 1 / Math.sqrt(3);
 export const IMPACT_PROFILES: Readonly<Record<OrdnanceType, { readonly size: number; readonly level: number }>> = {
   howitzer_shell_155mm: { size: 1, level: 1 },
   mlrs_rocket: { size: 0.55, level: 0.6 },
+  howitzer_chaff_155mm: { size: 0.3, level: 0.5 },
 };
 
 /** Bus levels for the launch sounds (impacts use `IMPACT_PROFILES[...].level`). */
 export const LAUNCH_LEVELS = {
   howitzer_discharge: 0.75,
   mlrs_ignition: 0.5,
+  chaff_launch: 0.5,
 } as const;
 
 /** Distance at which an impact has lost half its loudness. */
@@ -309,6 +313,42 @@ export function buildMlrsIgnition(sc: SoundContext, out: AudioNode, t0: number):
   return { sources, durationSec: 2.22 };
 }
 
+/** A Chaff round leaving the barrel (issue #107): a hollow canister pop, lighter than a shell, and a hiss. */
+export function buildChaffLaunch(sc: SoundContext, out: AudioNode, t0: number): BuiltSound {
+  const pitch = 0.95 + sc.random() * 0.1;
+  const body = saturate(sc, out);
+  const sources = [
+    tone(sc, body, t0, 'sine', 310 * pitch, 95 * pitch, 0.09, 1.5, 0.002, 0.26),
+    ...noise(sc, body, t0, 'bandpass', 1100 * pitch, 500, 0.12, 0.9, 2.2, 0.002, 0.2),
+    ...noise(sc, body, t0 + 0.05, 'highpass', 3600, 2400, 0.5, 0.7, 0.7, 0.04, 0.6, {
+      rateHz: 30,
+      depth: 0.25,
+    }),
+  ];
+  return { sources, durationSec: 0.67 };
+}
+
+/** The canister opening over the guns: a dry pop, then foil hissing down as the cloud spreads. */
+export function buildChaffBurst(sc: SoundContext, out: AudioNode, t0: number): BuiltSound {
+  const pitch = 0.95 + sc.random() * 0.1;
+  const body = saturate(sc, out);
+  const sources = [
+    tone(sc, body, t0, 'triangle', 520 * pitch, 170 * pitch, 0.06, 1.2, 0.001, 0.14),
+    ...noise(sc, body, t0, 'bandpass', 2200 * pitch, 900, 0.08, 0.8, 2.4, 0.001, 0.12),
+    ...noiseLayer(sc, body, t0, {
+      filterType: 'bandpass',
+      fromHz: 7200 * pitch,
+      toHz: 4200 * pitch,
+      sweepSec: 1.5,
+      q: 0.8,
+      flutter: { rateHz: 22, depth: 0.45 },
+      stopSec: 1.72,
+      shape: (gain) => surge(gain, t0 + 0.03, 1.5, 0.08, 0.4, 0.6, 1.65),
+    }),
+  ];
+  return { sources, durationSec: 1.72 };
+}
+
 /** Impact: crack, saturated blast, falling debris, and a long rumble. `size` comes from the ordnance type only. */
 export function buildImpact(
   sc: SoundContext,
@@ -360,6 +400,7 @@ export const WHISTLE_PROFILES: Readonly<
 > = {
   howitzer_shell_155mm: { fromHz: 2400, toHz: 480, level: 0.6, tearHz: 26 },
   mlrs_rocket: { fromHz: 4200, toHz: 1100, level: 0.34, tearHz: 60 },
+  howitzer_chaff_155mm: { fromHz: 2400, toHz: 480, level: 0.6, tearHz: 26 },
 };
 
 /** Used when a `projectile_visible` cue carries no window length (test doubles). */

@@ -11,6 +11,7 @@ import {
 } from '../../scripts/balance/harness';
 import { makeProfile } from '../../scripts/balance/bots';
 import { formatTable } from '../../scripts/balance/main';
+import { createMatch } from '../../src/sim';
 import { longestQuietRun } from '../../scripts/balance/match-log';
 import {
   applyRulesetOverrides,
@@ -105,6 +106,20 @@ describe('balance harness ruleset overrides (issue #57)', () => {
     expect(AI_DIFFICULTY_PRESETS).toEqual(shipped);
   });
 
+  it('takes Chaff out of the game with chaff-off, and puts it back (issue #107)', () => {
+    const stock = () =>
+      createMatch({ seed: 1 }).getFactionView('north').friendlyUnits[0]!.remainingChaffRounds;
+    const shipped = stock();
+    expect(shipped).toBeGreaterThan(0);
+    const restore = applyRulesetOverrides(findRuleset('chaff-off').overrides);
+    try {
+      expect(stock()).toBe(0);
+    } finally {
+      restore();
+    }
+    expect(stock()).toBe(shipped);
+  });
+
   it('ships a baseline ruleset with no overrides', () => {
     expect(NAMED_RULESETS.find((r) => r.name === 'baseline')?.overrides).toEqual({});
   });
@@ -157,7 +172,7 @@ describe('balance harness match runner (issue #57)', () => {
     expect(summary.winRate + summary.drawRate + summary.lossRate + summary.unfinishedRate).toBeCloseTo(1);
     expect(summary.aiHeldByChoiceRate + summary.aiHeldNoShotRate).toBeCloseTo(summary.aiHeldFireRate);
     expect(
-      summary.aiHeldChoseReloadRate + summary.aiHeldChoseScootRate,
+      summary.aiHeldChoseChaffRate + summary.aiHeldChoseReloadRate + summary.aiHeldChoseScootRate,
     ).toBeCloseTo(summary.aiHeldByChoiceRate);
     expect(
       summary.aiHeldNoIntelRate + summary.aiHeldOutOfReachRate + summary.aiHeldGuardrailRate,

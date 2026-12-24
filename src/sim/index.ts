@@ -39,8 +39,8 @@ export const createAiCommander: CreateAiCommanderFn = (config) => createAiComman
 export const restoreAiCommander: RestoreAiCommanderFn = (snapshot) =>
   restoreAiCommanderImpl(snapshot);
 
-export const previewAim: PreviewAimFn = (view, unitId, aim) =>
-  computeAimPreview(view, unitId, aim);
+export const previewAim: PreviewAimFn = (view, unitId, aim, ordnanceType) =>
+  computeAimPreview(view, unitId, aim, ordnanceType);
 
 export const solveAimForTarget: SolveAimForTargetFn = (
   view,

@@ -56,9 +56,9 @@ export type ProjectileId = string;
 
 /**
  * Projectile ordnance taxonomy supporting distinct visual models (155mm Howitzer shell
- * vs. MLRS rocket) and future post-v1 ammo types without breaking timeline consumers.
+ * vs. MLRS rocket) and the Howitzer's alternate Chaff round (issue #107).
  */
-export type OrdnanceType = 'howitzer_shell_155mm' | 'mlrs_rocket';
+export type OrdnanceType = 'howitzer_shell_155mm' | 'mlrs_rocket' | 'howitzer_chaff_155mm';
 
 export type DifficultyPreset = 'recruit' | 'standard' | 'veteran';
 
@@ -94,6 +94,8 @@ export const COMMAND_REJECTION_CODES = [
   'needs_reload',
   'already_loaded',
   'unit_unarmed',
+  'ordnance_unavailable',
+  'chaff_depleted',
   'no_radar',
   'already_overclocked',
   'unit_pinned',
@@ -215,7 +217,32 @@ export const ORDNANCE_SPECS: Readonly<Record<OrdnanceType, OrdnanceSpec>> = {
     visualCategory: 'rocket',
     hasRocketTrail: true,
   },
+  howitzer_chaff_155mm: {
+    ordnanceType: 'howitzer_chaff_155mm',
+    displayName: '155mm Chaff',
+    visualCategory: 'shell',
+    hasRocketTrail: false,
+  },
 } as const;
+
+/**
+ * Chaff (issue #107): a 155mm round that bursts into a Chaff Cloud instead of exploding. Everything
+ * here is read when it is needed, so the balance harness can change it for a match.
+ */
+export const CHAFF_CONFIG = {
+  /** Rounds each Howitzer starts the match with. They are never replenished. 0 takes Chaff out of the game. */
+  roundsPerHowitzer: 2,
+  cloudRadiusMeters: 38,
+  /** Turns of the deploying side a cloud covers after the one it was fired on. */
+  cloudDurationTurns: 2,
+  /** How many times wider the Origin Zone gets of a Unit that emits from inside a cloud. */
+  originZoneMultiplier: 1.5,
+} as const;
+
+/** Whether a round of this type bursts into a Chaff Cloud: no damage, no Crater, no Impact Contact. */
+export function isChaff(ordnanceType: OrdnanceType): boolean {
+  return ordnanceType === 'howitzer_chaff_155mm';
+}
 
 export interface UnitProfile {
   readonly unitClass: UnitClass;
@@ -349,6 +376,11 @@ export function hasRadar(unitClass: UnitClass): boolean {
   return unitClass === 'radar';
 }
 
+/** Whether the class can load Chaff beside its primary ordnance. */
+export function carriesChaff(unitClass: UnitClass): boolean {
+  return unitClass === 'howitzer';
+}
+
 /** The Units one side fields, in display order. A class may appear more than once. */
 export type BatteryRoster = readonly UnitClass[];
 
@@ -418,7 +450,7 @@ export const COUNTER_BATTERY_CONFIG = {
   originZoneMinRadiusMeters: 6,
   /** Acoustic Fallback: how much wider the zones are that a side without a living Radar Truck gets. */
   acousticFallbackMultiplier: 1.65,
-  /** Cap on everything that widens a zone, taken together: fallback, Radar Masking, and Chaff (#107) later. */
+  /** Cap on everything that widens a zone, taken together: fallback, Radar Masking and Chaff. */
   maxOriginZoneWideningMultiplier: 2.0,
   /**
    * Radar Masking (issue #106): how much wider the Origin Zone gets of a Unit with high ground
@@ -557,9 +589,14 @@ export interface AiDifficultyConfig {
   readonly ridgeCoverWeight: number;
   /**
    * With `scootPrediction`: when an Origin Zone is wider than its class and Lock Level explain, look
-   * for the firing point where Radar Masking would have made it that wide.
+   * for the firing point where Radar Masking or a visible Chaff Cloud would have made it that wide.
    */
   readonly readsRidgeMasking: boolean;
+  /**
+   * What a Chaff round over an exposed MLRS is worth in a turn plan (issue #107), in the units of a
+   * shot's worth. 0 never fires Chaff.
+   */
+  readonly chaffWorth: number;
 }
 
 /** Side-neutral opposing-turn playback beat timings (ADR-0005). */
@@ -574,12 +611,13 @@ export const TIMELINE_CONFIG = {
  * Why an AI commander ended a turn without firing. Diagnostic only (balance harness, issues #74
  * and #111): derived strictly from the AI's own `FactionView`, `difficulty` and turn summary.
  *
- * The `chose_` reasons are deliberate: a safe shot existed and the AI spent its Command Pips on a
- * Manual Reload (`Reload + Scoot`), on an Overclock without one (`Overclock + Scoot`) or only on
+ * The `chose_` reasons are deliberate: a safe shot existed and the AI spent its Command Pips on
+ * Chaff, on a Manual Reload (`Reload + Scoot`), on an Overclock without one (`Overclock + Scoot`) or only on
  * Scoots (`Scoot + Scoot`) instead.
  * The other three mean it could not shoot.
  */
 export type AiHoldFireReason =
+  | 'chose_chaff'
   | 'chose_reload'
   | 'chose_overclock'
   | 'chose_scoot'
@@ -588,6 +626,7 @@ export type AiHoldFireReason =
   | 'guardrail';
 
 export const AI_HOLD_FIRE_REASONS = [
+  'chose_chaff',
   'chose_reload',
   'chose_overclock',
   'chose_scoot',
@@ -600,7 +639,7 @@ export const AI_HOLD_FIRE_REASONS = [
 export type DiagnoseAiHoldFireFn = (
   view: FactionView,
   difficulty: DifficultyPreset,
-  turn: Pick<AiTurnSummary, 'reloaded' | 'overclocked'>,
+  turn: Pick<AiTurnSummary, 'reloaded' | 'overclocked' | 'firedChaff'>,
 ) => AiHoldFireReason;
 
 export const DEFAULT_DIFFICULTY_PRESET: DifficultyPreset = 'standard';
@@ -634,14 +673,15 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     emZoneFocus: 0,
     ridgeCoverWeight: 0,
     readsRidgeMasking: false,
+    chaffWorth: 0,
   },
   standard: {
     preset: 'standard',
     label: 'Standard',
     windCompensationFactor: 0.85,
-    aimGroundSpreadMeters: 12,
+    aimGroundSpreadMeters: 10,
     exposureAversion: 0.63,
-    planNoise: 0.2,
+    planNoise: 0.1,
     avoidPredictableTracks: false,
     maximizeInterUnitSeparation: true,
     maxRememberedEmptyProbes: 8,
@@ -656,6 +696,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     emZoneFocus: 40,
     ridgeCoverWeight: 20,
     readsRidgeMasking: false,
+    chaffWorth: 0.7,
   },
   veteran: {
     preset: 'veteran',
@@ -678,6 +719,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     emZoneFocus: 40,
     ridgeCoverWeight: 20,
     readsRidgeMasking: true,
+    chaffWorth: 0.7,
   },
 } as const;
 
@@ -735,6 +777,8 @@ export interface FriendlyUnitView {
   readonly isPinned: boolean;
   /** True once the Unit has fired this turn (at most one Fire Action per Unit per turn). */
   readonly fireActionSpent: boolean;
+  /** Chaff rounds left for the rest of the match. Always 0 for a class that carries none. */
+  readonly remainingChaffRounds: number;
   /**
    * True while this Radar Truck runs in High-Gain Mode: from its Overclock until the opponent's
    * next turn is over.
@@ -751,7 +795,7 @@ export interface FriendlyUnitView {
 
 /**
  * Opposing Unit roster summary visible under Fog of War (ADR-0001).
- * Intentionally excludes position, HP, Movement Budget, and rack state.
+ * Intentionally excludes position, HP, Movement Budget, rack state, and Chaff stock.
  */
 export interface OpposingUnitSummary {
   readonly id: UnitId;
@@ -798,6 +842,22 @@ export interface ImpactContactIntel {
   readonly createdOnTurn: number;
 }
 
+/**
+ * A Chaff Cloud hanging over the Battlefield (issue #107). Both sides see every cloud, and it widens
+ * the Origin Zone of any Unit that emits from inside it, whoever fired it. Overlapping clouds do not
+ * add up. It does not drift with the wind.
+ */
+export interface ChaffCloudView {
+  readonly id: string;
+  /** Side that fired it. */
+  readonly side: FactionSide;
+  readonly center: Vec3;
+  readonly radiusMeters: number;
+  readonly createdOnTurn: number;
+  /** The cloud disperses when `side` ends its turn with this number. */
+  readonly lastTurn: number;
+}
+
 export interface BattlefieldIntelView {
   readonly deploymentZone: DeploymentZoneIntel | null;
   readonly originZones: readonly OriginZoneIntel[];
@@ -812,6 +872,7 @@ export interface SurvivingUnitSummary {
 }
 
 export interface SideSummaryStats {
+  /** Fire Actions meant to hit something: Chaff does not count. */
   readonly shotsFired: number;
   readonly hits: number;
   readonly survivingUnits: readonly SurvivingUnitSummary[];
@@ -851,6 +912,8 @@ export interface FactionView {
   readonly opposingUnits: readonly OpposingUnitSummary[];
   readonly destroyedWrecks: readonly DestroyedWreckView[];
   readonly intel: BattlefieldIntelView;
+  /** Every Chaff Cloud in the air, of both sides. Identical in both sides' views. */
+  readonly chaffClouds: readonly ChaffCloudView[];
   readonly matchOutcome: MatchOutcome | null;
 }
 
@@ -870,6 +933,8 @@ export type TurnCommand =
       readonly type: 'fire';
       readonly unitId: UnitId;
       readonly aim: AimSolution;
+      /** Defaults to the Unit's primary ordnance. A Howitzer with rounds left can fire Chaff instead. */
+      readonly ordnanceType?: OrdnanceType;
     }
   | {
       /**
@@ -1033,6 +1098,13 @@ export interface ImpactContactPlottedEvent {
   readonly intel: ImpactContactIntel;
 }
 
+/** A Chaff round burst into a cloud. Shown to both sides at the moment of the burst. */
+export interface ChaffCloudDeployedEvent {
+  readonly type: 'chaff_cloud_deployed';
+  readonly timeSec: number;
+  readonly cloud: ChaffCloudView;
+}
+
 export interface UnitDestroyedEvent {
   readonly type: 'unit_destroyed';
   readonly timeSec: number;
@@ -1084,6 +1156,7 @@ export type TimelineEvent =
   | ProjectileLaunchedEvent
   | ProjectileImpactedEvent
   | ImpactContactPlottedEvent
+  | ChaffCloudDeployedEvent
   | UnitDestroyedEvent
   | OriginZonePlottedEvent
   | DeploymentZoneClearedEvent
@@ -1122,7 +1195,7 @@ export interface MatchConfig {
 }
 
 export interface MatchSnapshot {
-  readonly version: 4;
+  readonly version: 5;
   readonly seed: number;
   readonly archetype: TerrainArchetype;
   readonly prngState: PrngState;
@@ -1137,13 +1210,15 @@ export interface AiCommanderConfig {
 
 export interface AiTurnSummary {
   readonly acted: boolean;
-  /** At least one Fire Action resolved. */
+  /** At least one Fire Action at the enemy resolved. Chaff does not count: see `firedChaff`. */
   readonly fired: boolean;
   readonly scooted: boolean;
   /** At least one Manual Reload resolved. */
   readonly reloaded: boolean;
   /** A High-Gain Overclock resolved. */
   readonly overclocked: boolean;
+  /** A Chaff round was fired. */
+  readonly firedChaff: boolean;
 }
 
 export interface AiCommanderSnapshot {
@@ -1262,6 +1337,8 @@ export interface RevealedTurnRecord {
   readonly radarLost: readonly FactionSide[];
   /** Every Unit's true position and HP when this turn ended (or when the match was decided). */
   readonly unitsAtEnd: readonly RevealedUnitState[];
+  /** Every Chaff Cloud in the air when this turn ended, before the ones that ran out dispersed. */
+  readonly chaffCloudsAtEnd: readonly ChaffCloudView[];
 }
 
 export interface RevealedMatchHistory {
@@ -1373,13 +1450,26 @@ export interface RadarMaskingReadout {
    * ridges this turn: `multiplier` will not apply.
    */
   readonly defeatedByOverclock: boolean;
+  /** The spot is inside a Chaff Cloud (issue #107), which an Overclock does not see past. */
+  readonly inChaff: boolean;
+  /**
+   * How many times wider the Origin Zone of a shot from here gets with everything counted that the
+   * viewer knows of: ridges unless an Overclock defeats them, Chaff, and the shared cap.
+   */
+  readonly totalMultiplier: number;
 }
 
 export type CreateMatchFn = (config: MatchConfig) => MatchEngine;
 export type RestoreMatchFn = (snapshot: MatchSnapshot) => MatchEngine;
 export type CreateAiCommanderFn = (config: AiCommanderConfig) => AiCommander;
 export type RestoreAiCommanderFn = (snapshot: AiCommanderSnapshot) => AiCommander;
-export type PreviewAimFn = (view: FactionView, unitId: UnitId, aim: AimSolution) => AimPreviewResult;
+/** Without `ordnanceType` it previews the Unit's primary ordnance. Chaff has no Splash to warn about. */
+export type PreviewAimFn = (
+  view: FactionView,
+  unitId: UnitId,
+  aim: AimSolution,
+  ordnanceType?: OrdnanceType,
+) => AimPreviewResult;
 export type SolveAimForTargetFn = (
   view: FactionView,
   unitId: UnitId,

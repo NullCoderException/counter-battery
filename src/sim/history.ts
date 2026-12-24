@@ -2,6 +2,7 @@ import {
   ORDNANCE_SPECS,
   UNIT_PROFILES,
   type AimSolution,
+  type ChaffCloudView,
   type CommandPipCost,
   type CraterPatch,
   type FactionSide,
@@ -50,6 +51,7 @@ interface MutableTurnRecord {
   intelIssued: Record<FactionSide, MutableIntelIssued>;
   radarLost: FactionSide[];
   unitsAtEnd: RevealedUnitState[];
+  chaffCloudsAtEnd: ChaffCloudView[];
 }
 
 export interface InternalHistory {
@@ -89,19 +91,23 @@ function currentTurn(state: InternalMatchState, history: InternalHistory): Mutab
     },
     radarLost: [],
     unitsAtEnd: [],
+    chaffCloudsAtEnd: [],
   };
   history.turns.push(record);
   return record;
 }
 
 /**
- * Stamps every Unit's current true state onto the active side's turn record. Call after each
- * resolved action and before the turn hands over, so the record is correct even when the match
- * is decided mid-turn.
+ * Stamps every Unit's current true state, and the Chaff Clouds in the air, onto the active side's
+ * turn record. Call after each resolved action and before the turn hands over, so the record is
+ * correct even when the match is decided mid-turn.
  */
 export function recordTurnUnits(state: InternalMatchState): void {
   if (!state.history) return;
-  currentTurn(state, state.history).unitsAtEnd = captureUnits(state.units);
+  const turn = currentTurn(state, state.history);
+  turn.unitsAtEnd = captureUnits(state.units);
+  // Clouds never change once they hang, so sharing them with the live state is safe.
+  turn.chaffCloudsAtEnd = [...state.chaffClouds];
 }
 
 export function recordScoot(
@@ -395,6 +401,18 @@ function readImpactContact(value: JsonValue): ImpactContactIntel {
   };
 }
 
+function readChaffCloud(value: JsonValue): ChaffCloudView {
+  const o = obj(value);
+  return {
+    id: str(o.id),
+    side: oneOf(o.side, SIDES),
+    center: vec3(o.center),
+    radiusMeters: num(o.radiusMeters),
+    createdOnTurn: num(o.createdOnTurn),
+    lastTurn: num(o.lastTurn),
+  };
+}
+
 function readIntelIssued(value: JsonValue | undefined): MutableIntelIssued {
   const o = obj(value);
   return {
@@ -421,6 +439,7 @@ function readTurn(value: JsonValue): MutableTurnRecord {
     intelIssued: { north: readIntelIssued(intel.north), south: readIntelIssued(intel.south) },
     radarLost: arr(o.radarLost).map((side) => oneOf(side, SIDES)),
     unitsAtEnd: arr(o.unitsAtEnd).map(readUnitState),
+    chaffCloudsAtEnd: arr(o.chaffCloudsAtEnd).map(readChaffCloud),
   };
 }
 

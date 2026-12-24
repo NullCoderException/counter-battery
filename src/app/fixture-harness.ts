@@ -1,8 +1,12 @@
 import {
+  CHAFF_CONFIG,
   DEFAULT_DIFFICULTY_PRESET,
+  isArmed,
   type AimSolution,
   type BattlefieldArchetype,
   type DifficultyPreset,
+  type FactionSide,
+  type JsonObject,
   type MatchConfig,
   type MatchEngine,
   type MatchSnapshot,
@@ -279,6 +283,43 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
         difficulty: DEFAULT_DIFFICULTY_PRESET,
         initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
+      };
+    case 'chaff':
+      // Turn 3: a fresh cloud over the player's guns and an enemy cloud in its last turn (issue #107).
+      return {
+        name,
+        matchConfig: { seed: seedOverride },
+        difficulty: DEFAULT_DIFFICULTY_PRESET,
+        initialAim: DEFAULT_WALKING_SKELETON_AIM,
+        autoFireOnMount: false,
+        createEngine: () => {
+          const base = createMatch({ seed: seedOverride });
+          const snap = base.exportSnapshot();
+          const cloudOver = (side: FactionSide, createdOnTurn: number): JsonObject => {
+            const guns = base
+              .getFactionView(side)
+              .friendlyUnits.filter((u) => isArmed(u.unitClass))
+              .map((u) => u.position);
+            const mean = (axis: 'x' | 'y' | 'z'): number =>
+              guns.reduce((sum, p) => sum + p[axis], 0) / guns.length;
+            return {
+              id: `chaff-fixture-${side}`,
+              side,
+              center: { x: mean('x'), y: mean('y'), z: mean('z') },
+              radiusMeters: CHAFF_CONFIG.cloudRadiusMeters,
+              createdOnTurn,
+              lastTurn: createdOnTurn + CHAFF_CONFIG.cloudDurationTurns,
+            };
+          };
+          return restoreMatch({
+            ...snap,
+            state: {
+              ...snap.state,
+              turnNumber: 3,
+              chaffClouds: [cloudOver('north', 2), cloudOver('south', 1)],
+            },
+          });
+        },
       };
     case 'walking-skeleton-crater':
       return {

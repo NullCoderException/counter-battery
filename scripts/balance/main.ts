@@ -236,12 +236,12 @@ const byClass = (v: FireActionsByClass) => ARMED_CLASSES.map((c) => fix(v[c], 1)
 export function formatTable(cells: readonly CellSummary[], maxRounds: number): string {
   const classes = ARMED_CLASSES.join(' / ');
   const header =
-    '| Difficulty | Profile | Win | Draw | Loss | Unfin. | Median rds | p90 rds | Player contact/shot | AI contact/shot | Player dmg/turn | AI dmg/turn | AI held fire | Held by choice: reload / overclock / scoot | Held: no-shot | No-shot: no intel / out of reach / guardrail |' +
+    '| Difficulty | Profile | Win | Draw | Loss | Unfin. | Median rds | p90 rds | Player contact/shot | AI contact/shot | Player dmg/turn | AI dmg/turn | AI held fire | Held by choice: chaff / reload / overclock / scoot | Held: no-shot | No-shot: no intel / out of reach / guardrail |' +
     ` Median quiet run | p90 quiet run | No-fire turns | Player fires/match: ${classes} | AI fires/match: ${classes} |`;
   const sep = '|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|';
   const rows = cells.map(
     (c) =>
-      `| ${c.difficulty} | ${c.profile} | ${pct(c.winRate)} | ${pct(c.drawRate)} | ${pct(c.lossRate)} | ${pct(c.unfinishedRate)} | ${rounds(c.medianRounds, maxRounds)} | ${rounds(c.p90Rounds, maxRounds)} | ${pct(c.playerContactRate)} | ${pct(c.aiContactRate)} | ${fix(c.playerDamagePerTurn)} | ${fix(c.aiDamagePerTurn)} | ${pct(c.aiHeldFireRate)} | ${pct(c.aiHeldChoseReloadRate)} / ${pct(c.aiHeldChoseOverclockRate)} / ${pct(c.aiHeldChoseScootRate)} | ${pct(c.aiHeldNoShotRate)} | ${pct(c.aiHeldNoIntelRate)} / ${pct(c.aiHeldOutOfReachRate)} / ${pct(c.aiHeldGuardrailRate)} |` +
+      `| ${c.difficulty} | ${c.profile} | ${pct(c.winRate)} | ${pct(c.drawRate)} | ${pct(c.lossRate)} | ${pct(c.unfinishedRate)} | ${rounds(c.medianRounds, maxRounds)} | ${rounds(c.p90Rounds, maxRounds)} | ${pct(c.playerContactRate)} | ${pct(c.aiContactRate)} | ${fix(c.playerDamagePerTurn)} | ${fix(c.aiDamagePerTurn)} | ${pct(c.aiHeldFireRate)} | ${pct(c.aiHeldChoseChaffRate)} / ${pct(c.aiHeldChoseReloadRate)} / ${pct(c.aiHeldChoseOverclockRate)} / ${pct(c.aiHeldChoseScootRate)} | ${pct(c.aiHeldNoShotRate)} | ${pct(c.aiHeldNoIntelRate)} / ${pct(c.aiHeldOutOfReachRate)} / ${pct(c.aiHeldGuardrailRate)} |` +
       ` ${quiet(c.medianLongestQuietRun)} | ${quiet(c.p90LongestQuietRun)} | ${pct(c.noFireTurnRate)} | ${byClass(c.playerFireActionsPerMatch)} | ${byClass(c.aiFireActionsPerMatch)} |`,
   );
   return [header, sep, ...rows].join('\n');

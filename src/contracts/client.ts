@@ -57,6 +57,9 @@ export const ARC_PRESET_ELEVATION_DEG: Readonly<Record<ArcPreset, number>> = {
   high: 68,
 } as const;
 
+/** What the selected Howitzer fires next: its high-explosive shell or a Chaff round (issue #107). */
+export type OrdnanceChoice = 'he' | 'chaff';
+
 export type SectorBookmark = 'friendly' | 'valley' | 'target';
 
 export type PlaybackPhase =
@@ -172,7 +175,7 @@ export interface RevealIssuedImpactContact {
 
 /** One action of a Reveal Step and the Command Pips it spent (issue #111). */
 export interface RevealStepAction {
-  readonly type: 'scoot' | 'fire' | 'reload' | 'overclock';
+  readonly type: 'scoot' | 'fire' | 'chaff' | 'reload' | 'overclock';
   readonly unitId: UnitId;
   readonly unitClass: UnitClass;
   readonly commandPipCost: CommandPipCost;
@@ -182,6 +185,8 @@ export interface RevealStepAction {
 export interface RevealPipSpends {
   readonly side: FactionSide;
   readonly fire: number;
+  /** Chaff rounds (issue #107), which `fire` leaves out. */
+  readonly chaff: number;
   readonly scoot: number;
   readonly reload: number;
   readonly overclock: number;
@@ -209,7 +214,7 @@ export interface RevealStep {
   /** Every Unit of both sides at the end of the step. */
   readonly units: readonly RevealStepUnit[];
   readonly shotArcs: readonly RevealShotArc[];
-  /** The turn's Scoots, Fire Actions, Manual Reloads and Overclocks in order, with what each cost (issue #111). */
+  /** The turn's Scoots, Fire Actions, Chaff rounds, Manual Reloads and Overclocks in order, with what each cost (issue #111). */
   readonly actions: readonly RevealStepAction[];
   readonly commandPipsSpent: number;
   readonly issuedOriginZones: readonly RevealIssuedOriginZone[];
@@ -303,8 +308,8 @@ export interface InteractionState {
  * - `unit_scoot_started` / `unit_scoot_ended` fire only for `unit_moved` events, which the sim
  *   never emits to the player for opposing Units.
  *
- * `incoming_visible` is the once-per-turn HUD cue ("Incoming Fire!"); `projectile_visible` is the
- * per-projectile cue for audio and effects.
+ * `incoming_visible` is the once-per-turn HUD cue ("Incoming Fire!"), which an enemy Chaff round
+ * does not set off; `projectile_visible` is the per-projectile cue for audio and effects.
  */
 export type PlaybackCue =
   | { readonly type: 'incoming_visible'; readonly timeSec: number; readonly unitClass: UnitClass }
@@ -483,6 +488,8 @@ export interface HudState {
   readonly draftAim: AimSolution;
   readonly arcPreset: ArcPreset | null;
   readonly clipRisk: ClipRiskInfo | null;
+  /** What the Fire button fires (issue #107). Always `he` when the Unit has no Chaff left. */
+  readonly ordnance?: OrdnanceChoice;
   readonly canFire: boolean;
   readonly canScoot: boolean;
   /** The selected Unit's rack is empty and a Command Pip is left for its Manual Reload. */
@@ -525,6 +532,8 @@ export interface HudHandlers {
   readonly onLoadLastShot: () => void;
   readonly onToggleGhostArc: () => void;
   readonly onFire: () => void;
+  /** Picks the shell or a Chaff round for the selected Howitzer (issue #107). */
+  readonly onSelectOrdnance?: (ordnance: OrdnanceChoice) => void;
   /** Manual Reload of the selected Unit (issue #111). */
   readonly onReload: () => void;
   /** High-Gain Overclock of the Radar Truck, whichever Unit is selected (issue #112). */
@@ -561,6 +570,8 @@ export interface ClientSessionState {
   readonly mode: InteractionMode;
   readonly draftAim: AimSolution;
   readonly arcPreset: ArcPreset | null;
+  /** The player's pick; read it through `resolveOrdnance`, which knows whether the Unit has any. */
+  readonly ordnance: OrdnanceChoice;
   readonly lastShotByUnit: Readonly<Record<UnitId, LastShotMemory>>;
   readonly showGhostArc: boolean;
   readonly cachedScootField: ScootField | null;

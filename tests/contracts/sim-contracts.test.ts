@@ -201,6 +201,8 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
       'needs_reload',
       'already_loaded',
       'unit_unarmed',
+      'ordnance_unavailable',
+      'chaff_depleted',
       'no_radar',
       'already_overclocked',
       'unit_pinned',
