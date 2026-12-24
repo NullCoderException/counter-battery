@@ -89,10 +89,11 @@ export const QUALITATIVE_HIT_BANDS = ['direct', 'heavy', 'light'] as const satis
 
 /** Full set of typed rule-rejection codes returned by `MatchEngine.dispatch`. */
 export const COMMAND_REJECTION_CODES = [
-  'reloading',
+  'insufficient_command_pips',
+  'unit_already_fired',
+  'needs_reload',
+  'already_loaded',
   'unit_pinned',
-  'activation_locked',
-  'fire_spent',
   'insufficient_budget',
   'unreachable_destination',
   'out_of_bounds',
@@ -136,6 +137,17 @@ export const BATTLEFIELD_CONFIG = {
   },
   triangulationSplit: 'u_plus_v_le_1',
 } as const;
+
+/**
+ * Battery Command Pool (ADR-0006, issue #111). Each side gets `pipsPerTurn` Command Pips at the
+ * start of its turn; a Fire Action, a Scoot top-up and a Manual Reload spend one each.
+ */
+export const BATTERY_COMMAND_CONFIG = {
+  pipsPerTurn: 2,
+} as const;
+
+/** What one `move` command can cost: 0 inside Movement Budget already bought, else 1. */
+export type CommandPipCost = 0 | 1;
 
 export const BALLISTICS_CONFIG = {
   gravityMetersPerSecSq: 20,
@@ -208,7 +220,8 @@ export interface UnitProfile {
   readonly maxHp: number;
   readonly movementBudgetMeters: number;
   readonly scootClearanceDistanceMeters: number;
-  readonly reloadCooldownTurns: number;
+  /** Whether a Fire Action empties the rack, so the Unit needs a Manual Reload before it fires again. */
+  readonly requiresManualReload: boolean;
   readonly windSensitivity: number;
   /** Linear powerPct [0, 100] maps to [minMuzzleSpeedMetersPerSec, maxMuzzleSpeedMetersPerSec]. */
   readonly minMuzzleSpeedMetersPerSec: number;
@@ -232,7 +245,7 @@ export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
     maxHp: 100,
     movementBudgetMeters: 18,
     scootClearanceDistanceMeters: 9,
-    reloadCooldownTurns: 0,
+    requiresManualReload: false,
     windSensitivity: 1.0,
     minMuzzleSpeedMetersPerSec: 20,
     maxMuzzleSpeedMetersPerSec: 82,
@@ -262,7 +275,7 @@ export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
     maxHp: 70,
     movementBudgetMeters: 28,
     scootClearanceDistanceMeters: 14,
-    reloadCooldownTurns: 1,
+    requiresManualReload: true,
     windSensitivity: 1.5,
     minMuzzleSpeedMetersPerSec: 20,
     maxMuzzleSpeedMetersPerSec: 72,
@@ -287,7 +300,7 @@ export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
   },
 } as const;
 
-/** The Units one side fields, in display and activation-list order. A class may appear more than once. */
+/** The Units one side fields, in display order. A class may appear more than once. */
 export type BatteryRoster = readonly UnitClass[];
 
 /** Roster of a side that `MatchConfig.rosters` does not name. */
@@ -385,7 +398,7 @@ export const SPAWN_FAIRNESS_CONFIG = {
   maxHeightmapRerolls: 8,
 } as const;
 
-/** Centralized tunable Fair AI Commander preset knobs (Issue #13, Issue #20, ADR-0001). */
+/** Centralized tunable Fair AI Commander preset knobs (Issue #13, Issue #20, ADR-0001, ADR-0006). */
 export interface AiDifficultyConfig {
   readonly preset: DifficultyPreset;
   readonly label: string;
@@ -393,24 +406,33 @@ export interface AiDifficultyConfig {
   readonly windCompensationFactor: number;
   /** Effective ground spread radius in meters around the chosen aim point. */
   readonly aimGroundSpreadMeters: number;
-  /** Probability MLRS performs a post-fire Scoot past its 50% clearance threshold when mobile. */
-  readonly mlrsPostFireScootProbability: number;
-  /** Probability Howitzer clears its 50% lock-reset threshold on exposed shots below its forced lock tier. */
-  readonly howitzerPostFireScootOnExposedProbability: number;
-  /** Minimum Counter-Battery Lock level at which Howitzer always attempts post-fire Scoot if mobile. */
-  readonly howitzerMinLockLevelToForceScoot: CounterBatteryLockLevel;
+  /**
+   * How much the AI minds ending its turn where the opponent's radar has it (issue #111). It
+   * weighs every 2-Pip plan as the worth of its Fire Actions and Manual Reload, less this factor
+   * times the exposure of each Unit left inside the Origin Zone it gave away. Low values spend
+   * both Pips on firing and reloading (`Fire + Fire`, `Reload + Fire`); high values keep one for
+   * the Scoot (`Fire + Scoot`, `Reload + Scoot`).
+   */
+  readonly exposureAversion: number;
+  /** Random spread added to each plan's worth, in the same units: how often the AI misjudges a turn. */
+  readonly planNoise: number;
   /** Whether the AI actively avoids straight-line scoot tracks. */
   readonly avoidPredictableTracks: boolean;
-  /** Whether post-fire Scoot actively maximizes inter-Unit separation to avoid double-Splash. */
+  /** Whether a Scoot actively maximizes inter-Unit separation to avoid double-Splash. */
   readonly maximizeInterUnitSeparation: boolean;
   /** Maximum number of probed empty spots remembered (`null` = full match memory; never stores superseded Origin Zones). */
   readonly maxRememberedEmptyProbes: number | null;
   /** Bias zone sampling toward plausible traversable, non-Crater ground. */
   readonly plausibleTerrainSampling: boolean;
-  /** Match MLRS vs. Howitzer Activation to target width, range, and certainty. */
+  /** Match the MLRS or the Howitzer to target width, range, and certainty. */
   readonly roleMatchedWeaponSelection: boolean;
-  /** Boost Impact Contact confidence when player's intervening turn produced a Fresh Origin Zone elsewhere. */
-  readonly crossTurnActivationDeduction: boolean;
+  /**
+   * Command Pip deduction (issue #111): when the opponent's last turn plotted as many Fresh Origin
+   * Zones as a side has Command Pips, every Pip went on a Fire Action, so no opposing Unit moved.
+   * The AI then treats its recent Impact Contacts and those zones as still holding their Units.
+   * Replaces the cross-turn Activation deduction, whose premise (one Unit acts per turn) is gone.
+   */
+  readonly commandPipDeduction: boolean;
   /**
    * Scoot prediction (issue #75): for Fresh and Aging Origin Zones, aim at where the source Unit has
    * probably scooted to since firing instead of inside the zone, and rank those zones by how much of
@@ -423,10 +445,17 @@ export interface AiDifficultyConfig {
    */
   readonly scootPredictionFarBias: number;
   /**
-   * With `scootPrediction`, shoot at the opposing Howitzer's Origin Zone ahead of the MLRS's: the
-   * Howitzer has no Reload Cooldown, so destroying it first halves incoming fire. Unused without `scootPrediction`.
+   * How much each metre past the lock-reset ring counts when picking a Scoot destination. 1 takes
+   * open ground just past the ring; higher values drive most of the Movement Budget, out of reach of
+   * fire that sweeps the old Origin Zone.
    */
-  readonly howitzerFocus: boolean;
+  readonly scootDistanceWeight: number;
+  /**
+   * With `scootPrediction`, shoot at the opposing MLRS's Origin Zone ahead of the Howitzer's. Both
+   * can shoot and get clear every turn (ADR-0006), but the MLRS has fewer hit points and gives off
+   * the tighter zone, so it is the quicker kill. Unused without `scootPrediction`.
+   */
+  readonly mlrsFocus: boolean;
 }
 
 /** Side-neutral opposing-turn playback beat timings (ADR-0005). */
@@ -438,77 +467,98 @@ export const TIMELINE_CONFIG = {
 } as const;
 
 /**
- * Why an AI commander ended a turn without firing. Diagnostic only (balance harness, issue #74):
- * derived strictly from the AI's own `FactionView` and `difficulty`.
+ * Why an AI commander ended a turn without firing. Diagnostic only (balance harness, issues #74
+ * and #111): derived strictly from the AI's own `FactionView`, `difficulty` and turn summary.
+ *
+ * `chose_reload` and `chose_scoot` are deliberate: a safe shot existed and the AI spent its
+ * Command Pips on a Manual Reload (`Reload + Scoot`) or only on Scoots (`Scoot + Scoot`) instead.
+ * The other three mean it could not shoot.
  */
-export type AiHoldFireReason = 'reloading' | 'no_intel' | 'out_of_reach' | 'guardrail';
+export type AiHoldFireReason =
+  | 'chose_reload'
+  | 'chose_scoot'
+  | 'no_intel'
+  | 'out_of_reach'
+  | 'guardrail';
 
-/** Classifies a held-fire AI turn from its own `FactionView` and `difficulty` (see `AiHoldFireReason`). */
+export const AI_HOLD_FIRE_REASONS = [
+  'chose_reload',
+  'chose_scoot',
+  'no_intel',
+  'out_of_reach',
+  'guardrail',
+] as const satisfies readonly AiHoldFireReason[];
+
+/** Classifies a held-fire AI turn from the view it planned on and what it then did (see `AiHoldFireReason`). */
 export type DiagnoseAiHoldFireFn = (
   view: FactionView,
   difficulty: DifficultyPreset,
+  turn: Pick<AiTurnSummary, 'reloaded'>,
 ) => AiHoldFireReason;
 
 export const DEFAULT_DIFFICULTY_PRESET: DifficultyPreset = 'standard';
 
 /**
- * Tuned for scooting play in issue #75 (`docs/balance/difficulty-2026-12.md`): Recruit aims and
- * scoots more loosely, Standard is unchanged, and Veteran predicts where a Unit scooted to.
+ * Re-derived for Battery Command Pips in issue #111 (`docs/balance/command-pips-2026-12.md`).
+ * Recruit aims loosely and spends its Pips on firing and reloading, so it sits inside its own
+ * Origin Zones. Standard expects its target to Scoot but aims loosely, and trades a Scoot for a
+ * second shot or a Manual Reload when that looks worth it. Veteran aims tightly, nearly always
+ * keeps a Pip for the Scoot, and hunts the MLRS first.
  */
 export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficultyConfig>> = {
   recruit: {
     preset: 'recruit',
     label: 'Recruit',
-    windCompensationFactor: 0.4,
-    aimGroundSpreadMeters: 26,
-    mlrsPostFireScootProbability: 0.3,
-    howitzerPostFireScootOnExposedProbability: 0,
-    howitzerMinLockLevelToForceScoot: 3,
+    windCompensationFactor: 0.55,
+    aimGroundSpreadMeters: 20,
+    exposureAversion: 0.2,
+    planNoise: 0.35,
     avoidPredictableTracks: false,
     maximizeInterUnitSeparation: false,
     maxRememberedEmptyProbes: 2,
     plausibleTerrainSampling: false,
     roleMatchedWeaponSelection: false,
-    crossTurnActivationDeduction: false,
+    commandPipDeduction: false,
     scootPrediction: false,
     scootPredictionFarBias: 0,
-    howitzerFocus: false,
+    scootDistanceWeight: 1,
+    mlrsFocus: false,
   },
   standard: {
     preset: 'standard',
     label: 'Standard',
     windCompensationFactor: 0.85,
-    aimGroundSpreadMeters: 6,
-    mlrsPostFireScootProbability: 1.0,
-    howitzerPostFireScootOnExposedProbability: 0.6,
-    howitzerMinLockLevelToForceScoot: 2,
+    aimGroundSpreadMeters: 18,
+    exposureAversion: 0.55,
+    planNoise: 0.2,
     avoidPredictableTracks: false,
     maximizeInterUnitSeparation: true,
     maxRememberedEmptyProbes: 8,
     plausibleTerrainSampling: true,
     roleMatchedWeaponSelection: true,
-    crossTurnActivationDeduction: true,
-    scootPrediction: false,
+    commandPipDeduction: true,
+    scootPrediction: true,
     scootPredictionFarBias: 0,
-    howitzerFocus: false,
+    scootDistanceWeight: 1,
+    mlrsFocus: false,
   },
   veteran: {
     preset: 'veteran',
     label: 'Veteran',
     windCompensationFactor: 0.98,
     aimGroundSpreadMeters: 2.5,
-    mlrsPostFireScootProbability: 1.0,
-    howitzerPostFireScootOnExposedProbability: 1.0,
-    howitzerMinLockLevelToForceScoot: 1,
+    exposureAversion: 0.9,
+    planNoise: 0.04,
     avoidPredictableTracks: true,
     maximizeInterUnitSeparation: true,
     maxRememberedEmptyProbes: null,
     plausibleTerrainSampling: true,
     roleMatchedWeaponSelection: true,
-    crossTurnActivationDeduction: true,
+    commandPipDeduction: true,
     scootPrediction: true,
     scootPredictionFarBias: 0.5,
-    howitzerFocus: true,
+    scootDistanceWeight: 6,
+    mlrsFocus: true,
   },
 } as const;
 
@@ -557,10 +607,14 @@ export interface FriendlyUnitView {
   readonly hp: number;
   readonly maxHp: number;
   readonly destroyed: boolean;
+  /** Movement Budget one Scoot top-up buys (`UnitProfile.movementBudgetMeters`). */
   readonly movementBudgetMeters: number;
+  /** Movement Budget bought this turn and not yet driven. 0 at the start of every turn. */
   readonly remainingBudgetMeters: number;
-  readonly reloadCooldownTurns: number;
+  /** True when the rack is empty: the Unit cannot fire until a Manual Reload (MLRS only). */
+  readonly needsReload: boolean;
   readonly isPinned: boolean;
+  /** True once the Unit has fired this turn (at most one Fire Action per Unit per turn). */
   readonly fireActionSpent: boolean;
   readonly counterBatteryLockLevel: CounterBatteryLockLevel;
   /** Own true firing coordinate from this Unit's last Fire Action (never opponent's offset Origin Zone, ADR-0002). */
@@ -573,7 +627,7 @@ export interface FriendlyUnitView {
 
 /**
  * Opposing Unit roster summary visible under Fog of War (ADR-0001).
- * Intentionally excludes position, HP, Movement Budget, and Reload Cooldown.
+ * Intentionally excludes position, HP, Movement Budget, and rack state.
  */
 export interface OpposingUnitSummary {
   readonly id: UnitId;
@@ -659,7 +713,10 @@ export interface FactionView {
   readonly viewerSide: FactionSide;
   readonly turnNumber: number;
   readonly activeSide: FactionSide;
-  readonly activatedUnitId: UnitId | null;
+  /** Command Pips each side gets per turn (`BATTERY_COMMAND_CONFIG.pipsPerTurn`). */
+  readonly commandPipsPerTurn: number;
+  /** The viewer's unspent Command Pips; 0 while it is not the viewer's turn (never the opponent's). */
+  readonly remainingCommandPips: number;
   readonly archetype: TerrainArchetype;
   readonly seed: number;
   readonly wind: WindVector;
@@ -676,7 +733,7 @@ export interface FactionView {
 // Commands & Dispatch Results
 // ---------------------------------------------------------------------------
 
-/** Authoritative 3-variant command union accepted by `MatchEngine.dispatch`. */
+/** Authoritative 4-variant command union accepted by `MatchEngine.dispatch`. */
 export type TurnCommand =
   | {
       readonly type: 'move';
@@ -688,6 +745,14 @@ export type TurnCommand =
       readonly type: 'fire';
       readonly unitId: UnitId;
       readonly aim: AimSolution;
+    }
+  | {
+      /**
+       * Manual Reload of an empty rack (MLRS). Emits no Radar Signature. Before the Unit fires this
+       * turn, the same Command Pip also buys it one Movement Budget.
+       */
+      readonly type: 'reload';
+      readonly unitId: UnitId;
     }
   | {
       readonly type: 'end_turn';
@@ -749,7 +814,18 @@ export interface UnitMovedEvent {
   readonly waypoints: readonly Vec3[];
   readonly costMeters: number;
   readonly remainingBudgetMeters: number;
+  /** Command Pips this move spent: 1 when it bought a Movement Budget top-up. */
+  readonly commandPipCost: CommandPipCost;
   readonly lockResetCleared: boolean;
+}
+
+/** A Manual Reload, shown only to the side that made it. */
+export interface UnitReloadedEvent {
+  readonly type: 'unit_reloaded';
+  readonly timeSec: number;
+  readonly durationSec: number;
+  readonly side: FactionSide;
+  readonly unitId: UnitId;
 }
 
 /** Friendly projectile launch with full ballistic origin and initial velocity. */
@@ -860,6 +936,7 @@ export interface MatchEndedEvent {
 export type TimelineEvent =
   | TurnBeatEvent
   | UnitMovedEvent
+  | UnitReloadedEvent
   | ProjectileLaunchedEvent
   | ProjectileImpactedEvent
   | ImpactContactPlottedEvent
@@ -901,7 +978,7 @@ export interface MatchConfig {
 }
 
 export interface MatchSnapshot {
-  readonly version: 2;
+  readonly version: 3;
   readonly seed: number;
   readonly archetype: TerrainArchetype;
   readonly prngState: PrngState;
@@ -916,8 +993,11 @@ export interface AiCommanderConfig {
 
 export interface AiTurnSummary {
   readonly acted: boolean;
+  /** At least one Fire Action resolved. */
   readonly fired: boolean;
   readonly scooted: boolean;
+  /** At least one Manual Reload resolved. */
+  readonly reloaded: boolean;
 }
 
 export interface AiCommanderSnapshot {
@@ -959,6 +1039,16 @@ export interface RevealedScootAction {
   /** Full ground path actually driven, first waypoint = start, last = destination. */
   readonly waypoints: readonly Vec3[];
   readonly costMeters: number;
+  /** 1 when this leg bought a Movement Budget top-up, 0 when it used budget already bought. */
+  readonly commandPipCost: CommandPipCost;
+}
+
+/** A Manual Reload (1 Command Pip). */
+export interface RevealedReloadAction {
+  readonly type: 'reload';
+  readonly unitId: UnitId;
+  readonly side: FactionSide;
+  readonly unitClass: UnitClass;
 }
 
 export interface RevealedProjectile {
@@ -990,7 +1080,7 @@ export interface RevealedFireAction {
   readonly projectiles: readonly RevealedProjectile[];
 }
 
-export type RevealedAction = RevealedScootAction | RevealedFireAction;
+export type RevealedAction = RevealedScootAction | RevealedFireAction | RevealedReloadAction;
 
 /** Intel newly issued to one side during a turn, as that side first saw it. */
 export interface RevealedIntelIssued {
@@ -1003,8 +1093,10 @@ export interface RevealedTurnRecord {
   readonly turnNumber: number;
   readonly side: FactionSide;
   readonly wind: WindVector;
-  /** Scoots and Fire Actions in the order they resolved. */
+  /** Scoots, Fire Actions and Manual Reloads in the order they resolved. */
   readonly actions: readonly RevealedAction[];
+  /** Command Pips the side spent this turn: one per Fire Action, Manual Reload and Scoot top-up. */
+  readonly commandPipsSpent: number;
   readonly intelIssued: Readonly<Record<FactionSide, RevealedIntelIssued>>;
   /** Every Unit's true position and HP when this turn ended (or when the match was decided). */
   readonly unitsAtEnd: readonly RevealedUnitState[];
@@ -1028,8 +1120,10 @@ export interface MatchEngine {
    * Pure (non-destructive) read returning the most recently concluded opposing turn's ADR-0001
    * terminal-masked recap (`turn_beat` + masked descent + impacts + `origin_zone_plotted` +
    * `turn_ended` / `match_ended`, or `turn_held_fire` when no Fire Action occurred; never
-   * opposing `unit_moved`). Returns non-null strictly when `viewerSide` opposes the turn that
-   * most recently concluded (via `end_turn` or a match-ending `fire`), and `null` otherwise.
+   * opposing `unit_moved` or `unit_reloaded`). A turn with two Fire Actions plays them one after
+   * the other, each with its own `turn_beat`. Returns non-null strictly when `viewerSide` opposes
+   * the turn that most recently concluded (via `end_turn` or a match-ending `fire`), and `null`
+   * otherwise.
    */
   getIncomingTimeline(viewerSide: FactionSide): ResolutionTimeline | null;
   exportSnapshot(): MatchSnapshot;
@@ -1076,7 +1170,12 @@ export interface ScootField {
   readonly origin: Vec2;
   readonly gridCells: number;
   readonly cellSizeMeters: number;
+  /** Movement Budget already bought this turn: cells within it cost `0 ◆` to reach. */
   readonly remainingBudgetMeters: number;
+  /** Budget one Command Pip would add: the Unit's Movement Budget, or 0 with no Pip left. */
+  readonly topUpBudgetMeters: number;
+  /** `remainingBudgetMeters + topUpBudgetMeters`: how far `costGrid` and the perimeter reach. */
+  readonly reachBudgetMeters: number;
   readonly costGrid: Float32Array;
   readonly roughMask: Uint8Array;
   readonly steepEdges: readonly SteepEdge[];
@@ -1090,7 +1189,10 @@ export interface ScootPathSample {
   readonly valid: boolean;
   readonly waypoints: readonly Vec3[];
   readonly costMeters: number;
+  /** Budget left after the move, top-up included when `commandPipCost` is 1. */
   readonly remainingBudgetMeters: number;
+  /** 0 when the path fits the budget already bought, 1 when it needs a top-up. */
+  readonly commandPipCost: CommandPipCost;
   readonly clearsScootLock: boolean;
 }
 

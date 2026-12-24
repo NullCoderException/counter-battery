@@ -105,7 +105,7 @@ export function createInitialSessionState(
     hoveredScootPath: null,
     hoveredTerrainPoint: null,
     playbackPhase: 'idle',
-    confirmingHoldFire: false,
+    confirmingEndTurn: false,
     inspectingBattlefield: false,
     revealActive: false,
     revealStep: null,
@@ -177,8 +177,16 @@ export function projectHudState(
     session.playbackPhase === 'idle' &&
     selectedUnit !== null &&
     !selectedUnit.fireActionSpent &&
-    selectedUnit.reloadCooldownTurns === 0 &&
-    (view.activatedUnitId === null || view.activatedUnitId === selectedUnit.id);
+    !selectedUnit.needsReload &&
+    view.remainingCommandPips >= 1;
+
+  const canReload =
+    isViewerTurn &&
+    view.matchOutcome === null &&
+    session.playbackPhase === 'idle' &&
+    selectedUnit !== null &&
+    selectedUnit.needsReload &&
+    view.remainingCommandPips >= 1;
 
   const canScoot =
     isViewerTurn &&
@@ -186,18 +194,14 @@ export function projectHudState(
     session.playbackPhase === 'idle' &&
     selectedUnit !== null &&
     !selectedUnit.isPinned &&
-    selectedUnit.remainingBudgetMeters > 1e-3 &&
-    (view.activatedUnitId === null || view.activatedUnitId === selectedUnit.id);
+    (selectedUnit.remainingBudgetMeters > 1e-3 || view.remainingCommandPips >= 1);
 
-  const hasUnusedFireAction =
+  const hasUnspentCommandPips =
     isViewerTurn &&
     view.matchOutcome === null &&
+    view.remainingCommandPips >= 1 &&
     view.friendlyUnits.some(
-      (u) =>
-        !u.destroyed &&
-        !u.fireActionSpent &&
-        u.reloadCooldownTurns === 0 &&
-        (view.activatedUnitId === null || view.activatedUnitId === u.id),
+      (u) => !u.destroyed && (!u.isPinned || u.needsReload || !u.fireActionSpent),
     );
 
   const lastShot = session.selectedUnitId
@@ -218,15 +222,17 @@ export function projectHudState(
     opposingUnits: view.opposingUnits,
     intel: view.intel,
     selectedUnitId: session.selectedUnitId,
-    activatedUnitId: view.activatedUnitId,
+    commandPipsPerTurn: view.commandPipsPerTurn,
+    remainingCommandPips: view.remainingCommandPips,
     mode: session.mode,
     draftAim: session.draftAim,
     arcPreset: session.arcPreset,
     clipRisk: aimPreview ? aimPreview.clipRisk : null,
     canFire,
     canScoot,
-    hasUnusedFireAction,
-    confirmingHoldFire: session.confirmingHoldFire,
+    canReload,
+    hasUnspentCommandPips,
+    confirmingEndTurn: session.confirmingEndTurn,
     lastShotAim: lastShot,
     showGhostArc: session.showGhostArc,
     hoveredScootPath: session.hoveredScootPath,

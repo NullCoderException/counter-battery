@@ -89,7 +89,9 @@ describe('Interface sounds follow the player\'s own accepted input (issue #82)',
     expect(renderer.timelines).toHaveLength(1);
 
     // End the turn: the AI's whole turn, and the smart mode changes around it, add no sound.
-    hud.querySelector<HTMLButtonElement>('[data-hud-action="end-turn"]')!.click();
+    const endTurnBtn = hud.querySelector<HTMLButtonElement>('[data-hud-action="end-turn"]')!;
+    endTurnBtn.click(); // Leave 1 ◆ unspent?
+    endTurnBtn.click();
     await settle();
     expect(renderer.timelines.length).toBeGreaterThan(1);
     expect(audio.sounds).toHaveLength(5);

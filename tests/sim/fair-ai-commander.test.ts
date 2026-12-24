@@ -209,8 +209,8 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     const engine = restoreMatch(snap);
     const ai = createAiCommander({ side: 'south', difficulty: 'standard', seed: 4040 });
     const southView = engine.getFactionView('south');
-    expect(southView.friendlyUnits.some((u) => !u.destroyed && u.reloadCooldownTurns === 0)).toBe(true);
-    expect(diagnoseAiHoldFire(southView, 'standard')).toBe('no_intel');
+    expect(southView.friendlyUnits.some((u) => !u.destroyed && u.needsReload === false)).toBe(true);
+    expect(diagnoseAiHoldFire(southView, 'standard', { reloaded: false })).toBe('no_intel');
     const summary = ai.playTurn(engine);
     expect(summary.fired).toBe(false);
     expect(
@@ -218,8 +218,9 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     ).toBe(true);
   });
 
-  it('implements cross-turn Activation deduction, role-matched Howitzer/MLRS selection, solo-MLRS Reload Cooldown Scoot + TurnHeldFire, and snapshot memory parity', () => {
-    // 1. Cross-turn Activation deduction on Veteran
+  it('implements Command Pip deduction, role-matched Howitzer/MLRS selection, the empty-rack turn of a solo MLRS, and snapshot memory parity', () => {
+    // 1. Command Pip deduction on Veteran: two Fresh Origin Zones are two Pips spent on firing, so
+    //    nobody moved and last turn's Impact Contact still marks its Unit
     const deductionSnap = createCustomFlatSnapshot({
       turnNumber: 2,
       activeSide: 'south',
@@ -234,6 +235,16 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
             unitClass: 'mlrs',
             center: { x: 45, z: -60 },
             radiusMeters: 15,
+            lockLevel: 1,
+            createdOnTurn: 2,
+            ageTurns: 0,
+          },
+          {
+            id: 'oz-north-how-fresh',
+            sourceUnitId: 'north-howitzer',
+            unitClass: 'howitzer',
+            center: { x: -30, z: -60 },
+            radiusMeters: 36,
             lockLevel: 1,
             createdOnTurn: 2,
             ageTurns: 0,
@@ -261,53 +272,58 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     const deductionImpacts = deductionIncoming.events.filter(
       (e): e is ProjectileImpactedEvent => e.type === 'projectile_impacted' && !e.outOfBounds,
     );
-    expect(deductionImpacts).toHaveLength(1);
-    expect(deductionImpacts[0]!.ordnanceType).toBe('howitzer_shell_155mm');
-    expect(
-      Math.hypot(deductionImpacts[0]!.position.x - -45, deductionImpacts[0]!.position.z - -75),
-    ).toBeLessThan(8);
+    // Targets that sit still are worth both Pips: Fire + Fire, the shell on the deduced contact.
+    const shells = deductionImpacts.filter((e) => e.ordnanceType === 'howitzer_shell_155mm');
+    expect(shells).toHaveLength(1);
+    expect(Math.hypot(shells[0]!.position.x - -45, shells[0]!.position.z - -75)).toBeLessThan(8);
+    expect(deductionImpacts).toHaveLength(1 + UNIT_PROFILES.mlrs.salvoCount);
 
-    // 2. Role-matched MLRS saturation on a wide Fresh Howitzer Origin Zone in range (Standard preset)
-    const saturationSnap = createCustomFlatSnapshot({
-      turnNumber: 2,
-      activeSide: 'south',
-      wind: { x: 0, z: 0, speed: 0, headingDeg: 0 },
-      deploymentZones: { north: null, south: null },
-      originZones: {
-        north: [],
-        south: [
-          {
-            id: 'oz-wide-how',
-            sourceUnitId: 'north-howitzer',
-            unitClass: 'howitzer',
-            center: { x: -20, z: -70 },
-            radiusMeters: 36,
-            lockLevel: 1,
-            createdOnTurn: 2,
-            ageTurns: 0,
-          },
-        ],
-      },
-    });
-    const saturationEngine = restoreMatch(saturationSnap);
-    const saturationAi = createAiCommander({ side: 'south', difficulty: 'standard', seed: 4040 });
-    const satSummary = saturationAi.playTurn(saturationEngine);
-    expect(satSummary).toEqual({ acted: true, fired: true, scooted: true });
-    const satIncoming = saturationEngine.getIncomingTimeline('north')!;
-    const satLaunches = satIncoming.events.filter(
-      (e): e is MaskedProjectileLaunchedEvent =>
-        e.type === 'projectile_launched' && e.visibility === 'masked_incoming',
-    );
-    expect(satLaunches).toHaveLength(UNIT_PROFILES.mlrs.salvoCount);
-    expect(satLaunches.every((l) => l.unitClass === 'mlrs')).toBe(true);
-    expect(satIncoming.events.some((e) => e.type === 'unit_moved')).toBe(false);
-    const southMlrsPost = saturationEngine
-      .getFactionView('south')
-      .friendlyUnits.find((u) => u.id === 'south-mlrs')!;
-    expect(southMlrsPost.lockResetCleared).toBe(true);
-    expect(southMlrsPost.reloadCooldownTurns).toBe(1);
+    // 2. Role-matched ordnance on a Fresh Howitzer Origin Zone in range: the Howitzer answers a tight
+    //    zone, an MLRS Salvo saturates a wide one, and the second Pip pays for a Scoot either way
+    for (const { radiusMeters, unitClass, launches } of [
+      { radiusMeters: 10, unitClass: 'howitzer', launches: 1 },
+      { radiusMeters: 36, unitClass: 'mlrs', launches: UNIT_PROFILES.mlrs.salvoCount },
+    ] as const) {
+      const roleSnap = createCustomFlatSnapshot({
+        turnNumber: 2,
+        activeSide: 'south',
+        wind: { x: 0, z: 0, speed: 0, headingDeg: 0 },
+        deploymentZones: { north: null, south: null },
+        originZones: {
+          north: [],
+          south: [
+            {
+              id: 'oz-how',
+              sourceUnitId: 'north-howitzer',
+              unitClass: 'howitzer',
+              center: { x: -20, z: -70 },
+              radiusMeters,
+              lockLevel: 1,
+              createdOnTurn: 2,
+              ageTurns: 0,
+            },
+          ],
+        },
+      });
+      const roleEngine = restoreMatch(roleSnap);
+      const roleAi = createAiCommander({ side: 'south', difficulty: 'veteran', seed: 4040 });
+      expect(roleAi.playTurn(roleEngine)).toEqual({ acted: true, fired: true, scooted: true, reloaded: false });
+      const roleIncoming = roleEngine.getIncomingTimeline('north')!;
+      const roleLaunches = roleIncoming.events.filter(
+        (e): e is MaskedProjectileLaunchedEvent =>
+          e.type === 'projectile_launched' && e.visibility === 'masked_incoming',
+      );
+      expect(roleLaunches).toHaveLength(launches);
+      expect(roleLaunches.every((l) => l.unitClass === unitClass)).toBe(true);
+      expect(roleIncoming.events.some((e) => e.type === 'unit_moved')).toBe(false);
+      const shooter = roleEngine
+        .getFactionView('south')
+        .friendlyUnits.find((u) => u.id === `south-${unitClass}`)!;
+      expect(shooter.lockResetCleared).toBe(true);
+      expect(shooter.needsReload).toBe(unitClass === 'mlrs');
+    }
 
-    // 3. Solo-MLRS on passive Reload Cooldown executes silent repositioning Scoot and emits TurnHeldFire
+    // 3. A solo MLRS with an empty rack and nothing to shoot at reloads and scoots, unseen and unheard
     const soloMlrsSnap = createCustomFlatSnapshot({
       turnNumber: 3,
       activeSide: 'south',
@@ -320,8 +336,8 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
           x: -26,
           z: -80,
           hp: 100,
-          remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters,
-          reloadCooldownTurns: 0,
+          remainingBudgetMeters: 0,
+          needsReload: false,
           isPinned: false,
           fireActionSpent: false,
           counterBatteryLockLevel: 1,
@@ -335,8 +351,8 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
           x: 26,
           z: -68,
           hp: 70,
-          remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
-          reloadCooldownTurns: 0,
+          remainingBudgetMeters: 0,
+          needsReload: false,
           isPinned: false,
           fireActionSpent: false,
           counterBatteryLockLevel: 1,
@@ -351,7 +367,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
           z: 80,
           hp: 0,
           remainingBudgetMeters: 0,
-          reloadCooldownTurns: 0,
+          needsReload: false,
           isPinned: false,
           fireActionSpent: false,
           counterBatteryLockLevel: 1,
@@ -365,8 +381,8 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
           x: -26,
           z: 68,
           hp: 70,
-          remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
-          reloadCooldownTurns: 1,
+          remainingBudgetMeters: 0,
+          needsReload: true,
           isPinned: false,
           fireActionSpent: false,
           counterBatteryLockLevel: 1,
@@ -377,9 +393,10 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     });
     const soloEngine = restoreMatch(soloMlrsSnap);
     const soloAi = createAiCommander({ side: 'south', difficulty: 'standard', seed: 4040 });
-    expect(diagnoseAiHoldFire(soloEngine.getFactionView('south'), 'standard')).toBe('reloading');
+    const soloView = soloEngine.getFactionView('south');
     const soloSummary = soloAi.playTurn(soloEngine);
-    expect(soloSummary).toEqual({ acted: true, fired: false, scooted: true });
+    expect(soloSummary).toEqual({ acted: true, fired: false, scooted: true, reloaded: true });
+    expect(diagnoseAiHoldFire(soloView, 'standard', soloSummary)).toBe('no_intel');
     const soloIncoming = soloEngine.getIncomingTimeline('north')!;
     const heldEvt = soloIncoming.events.find(
       (e): e is TurnHeldFireEvent => e.type === 'turn_held_fire',
@@ -387,7 +404,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     expect(heldEvt).toBeDefined();
     expect(heldEvt!.side).toBe('south');
     expect(heldEvt!.durationSec).toBeCloseTo(TIMELINE_CONFIG.heldFireBeatSec, 5);
-    expect(soloIncoming.events.some((e) => e.type === 'unit_moved')).toBe(false);
+    expect(soloIncoming.events.map((e) => e.type)).toEqual(['turn_held_fire', 'turn_ended']);
 
     const soloMlrsAfter = soloEngine
       .getFactionView('south')
@@ -395,12 +412,12 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     expect(
       Math.hypot(soloMlrsAfter.position.x - -26, soloMlrsAfter.position.z - 68),
     ).toBeGreaterThanOrEqual(UNIT_PROFILES.mlrs.scootClearanceDistanceMeters - 1e-3);
-    expect(soloMlrsAfter.reloadCooldownTurns).toBe(0);
+    expect(soloMlrsAfter.needsReload).toBe(false);
 
     // 4. Snapshot export/restore parity preserves MatchEngine + AiCommander memory & PRNG deterministically
-    const snapBefore = JSON.parse(JSON.stringify(saturationEngine.exportSnapshot())) as MatchSnapshot;
+    const snapBefore = JSON.parse(JSON.stringify(deductionEngine.exportSnapshot())) as MatchSnapshot;
     const aiSnapBefore = JSON.parse(
-      JSON.stringify(saturationAi.exportSnapshot()),
+      JSON.stringify(deductionAi.exportSnapshot()),
     ) as AiCommanderSnapshot;
     const restoredA = restoreMatch(snapBefore);
     const restoredB = restoreMatch(JSON.parse(JSON.stringify(snapBefore)) as MatchSnapshot);
@@ -414,6 +431,64 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     expect(restoredA.getIncomingTimeline('north')).toEqual(restoredB.getIncomingTimeline('north'));
     expect(restoredA.exportSnapshot().prngState).toEqual(restoredB.exportSnapshot().prngState);
     expect(restoredAiA.exportSnapshot()).toEqual(restoredAiB.exportSnapshot());
+  });
+
+  it('names a deliberate hold apart from a turn it could not shoot on (#111)', () => {
+    const zone = {
+      id: 'oz-north-mlrs',
+      sourceUnitId: 'north-mlrs',
+      unitClass: 'mlrs',
+      center: { x: 20, z: -68 },
+      radiusMeters: 15,
+      lockLevel: 1,
+      createdOnTurn: 2,
+      ageTurns: 0,
+    };
+    const engine = restoreMatch(
+      createCustomFlatSnapshot({
+        turnNumber: 2,
+        activeSide: 'south',
+        remainingCommandPips: 2,
+        originZones: { north: [], south: [zone] },
+      }),
+    );
+    const view = engine.getFactionView('south');
+    expect(diagnoseAiHoldFire(view, 'standard', { reloaded: true })).toBe('chose_reload');
+    expect(diagnoseAiHoldFire(view, 'standard', { reloaded: false })).toBe('chose_scoot');
+    const blind = createMatch({ seed: 4040, flatTerrain: true }).getFactionView('south');
+    expect(diagnoseAiHoldFire(blind, 'standard', { reloaded: true })).toBe('no_intel');
+  });
+
+  it('plays only legal 2-Pip turns, and uses every kind of action on every preset (#111)', () => {
+    for (const preset of ALL_PRESETS) {
+      const seen = new Set<string>();
+      for (const seed of [11, 12, 13]) {
+        const engine = createMatch({ seed });
+        let pipsSpent = 0;
+        const checked: typeof engine = {
+          ...engine,
+          dispatch: (side, command) => {
+            const before = engine.getFactionView(side).remainingCommandPips;
+            const result = engine.dispatch(side, command);
+            expect(result.ok, `${preset} seed ${seed}: ${command.type}`).toBe(true);
+            if (command.type !== 'end_turn' && result.ok) {
+              seen.add(command.type);
+              pipsSpent += before - result.view.remainingCommandPips;
+            }
+            return result;
+          },
+        };
+        const ais = (['north', 'south'] as const).map((side) =>
+          createAiCommander({ side, difficulty: preset, seed }),
+        );
+        for (let turn = 0; turn < 40 && engine.isMatchOver() === null; turn += 1) {
+          pipsSpent = 0;
+          ais[turn % 2]!.playTurn(checked);
+          expect(pipsSpent).toBeLessThanOrEqual(2);
+        }
+      }
+      expect([...seen].sort()).toEqual(['fire', 'move', 'reload']);
+    }
   });
 
   it('MULTI-TURN DETERMINISTIC SOAK across Recruit, Standard, and Veteran: 100% legal actions, zero AI friendly-fire breaches, TurnHeldFire verified, and zero Fog of War leakage', () => {
@@ -435,7 +510,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
 
           const nView = engine.getFactionView('north');
           const shooter = nView.friendlyUnits.find(
-            (u) => !u.destroyed && u.reloadCooldownTurns === 0,
+            (u) => !u.destroyed && u.needsReload === false,
           );
           const target2d =
             nView.intel.impactContacts[0]?.position ??

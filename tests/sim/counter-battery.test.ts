@@ -46,8 +46,8 @@ function createFlatCounterBatteryMatch(options?: {
           x: nHow.x,
           z: nHow.z,
           hp: UNIT_PROFILES.howitzer.maxHp,
-          remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters,
-          reloadCooldownTurns: 0,
+          remainingBudgetMeters: 0,
+          needsReload: false,
           isPinned: false,
           fireActionSpent: false,
           counterBatteryLockLevel: 1,
@@ -61,8 +61,8 @@ function createFlatCounterBatteryMatch(options?: {
           x: nMlrs.x,
           z: nMlrs.z,
           hp: UNIT_PROFILES.mlrs.maxHp,
-          remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
-          reloadCooldownTurns: 0,
+          remainingBudgetMeters: 0,
+          needsReload: false,
           isPinned: false,
           fireActionSpent: false,
           counterBatteryLockLevel: 1,
@@ -76,8 +76,8 @@ function createFlatCounterBatteryMatch(options?: {
           x: sHow.x,
           z: sHow.z,
           hp: options?.southHowHp ?? UNIT_PROFILES.howitzer.maxHp,
-          remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters,
-          reloadCooldownTurns: 0,
+          remainingBudgetMeters: 0,
+          needsReload: false,
           isPinned: false,
           fireActionSpent: false,
           counterBatteryLockLevel: 1,
@@ -91,8 +91,8 @@ function createFlatCounterBatteryMatch(options?: {
           x: sMlrs.x,
           z: sMlrs.z,
           hp: options?.southMlrsHp ?? UNIT_PROFILES.mlrs.maxHp,
-          remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
-          reloadCooldownTurns: 0,
+          remainingBudgetMeters: 0,
+          needsReload: false,
           isPinned: false,
           fireActionSpent: false,
           counterBatteryLockLevel: 1,
@@ -320,8 +320,9 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
     expect(mlrsOz.lockLevel).toBe(1);
     expect(mlrsOz.radiusMeters).toBeCloseTo(15, 5);
 
-    // Pass 1 turn for MLRS Reload Cooldown, stay put -> Shot 2 escalates to L2 (9.75m)
+    // Reload, stay put -> Shot 2 escalates to L2 (9.75m)
     advanceToNextNorthTurn();
+    expect(engine.dispatch('north', { type: 'reload', unitId: 'north-mlrs' }).ok).toBe(true);
     advanceToNextNorthTurn();
     expect(
       engine.dispatch('north', {
@@ -334,8 +335,9 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
     expect(mlrsOz.lockLevel).toBe(2);
     expect(mlrsOz.radiusMeters).toBeCloseTo(15 * 0.65, 5);
 
-    // Pass cooldown turn, move 4m short of the MLRS clearance ring -> still fails reset -> L3 hits 6m minimum floor!
+    // Reload, then move 4m short of the MLRS clearance ring -> still fails reset -> L3 hits 6m minimum floor!
     advanceToNextNorthTurn();
+    expect(engine.dispatch('north', { type: 'reload', unitId: 'north-mlrs' }).ok).toBe(true);
     advanceToNextNorthTurn();
     const mlrsShortX = 50 + mlrsRing - 4;
     expect(
@@ -356,8 +358,9 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
     expect(mlrsOz.lockLevel).toBe(3);
     expect(mlrsOz.radiusMeters).toBeCloseTo(COUNTER_BATTERY_CONFIG.originZoneMinRadiusMeters, 5);
 
-    // Pass cooldown turn, scoot past the clearance ring West (ring + 1 m) -> resets to L1 (15m)
+    // Reload, then scoot past the clearance ring West (ring + 1 m) -> resets to L1 (15m)
     advanceToNextNorthTurn();
+    expect(engine.dispatch('north', { type: 'reload', unitId: 'north-mlrs' }).ok).toBe(true);
     advanceToNextNorthTurn();
     const mlrsClearMove = engine.dispatch('north', {
       type: 'move',

@@ -25,6 +25,10 @@ const MODEL: RevealOverlayModel = {
   ],
   scootTracks: [],
   impacts: [],
+  pipSpends: [
+    { side: 'north', fire: 4, scoot: 2, reload: 1 },
+    { side: 'south', fire: 3, scoot: 1, reload: 1 },
+  ],
   closestMisses: [
     {
       targetUnitId: 'south-howitzer',
@@ -58,15 +62,17 @@ function makeHudState(overrides: Partial<HudState> = {}): HudState {
     opposingUnits: [],
     intel: { deploymentZone: null, originZones: [], impactContacts: [] },
     selectedUnitId: null,
-    activatedUnitId: null,
+    commandPipsPerTurn: 2,
+    remainingCommandPips: 2,
     mode: 'aim',
     draftAim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 50 },
     arcPreset: 'standard',
     clipRisk: null,
     canFire: false,
     canScoot: false,
-    hasUnusedFireAction: false,
-    confirmingHoldFire: false,
+    canReload: false,
+    hasUnspentCommandPips: false,
+    confirmingEndTurn: false,
     lastShotAim: null,
     showGhostArc: false,
     hoveredScootPath: null,
@@ -88,6 +94,7 @@ function makeHandlers(): HudHandlers {
     onLoadLastShot: vi.fn(),
     onToggleGhostArc: vi.fn(),
     onFire: vi.fn(),
+    onReload: vi.fn(),
     onEndTurn: vi.fn(),
     onFocusBookmark: vi.fn(),
     onFocusIntel: vi.fn(),
@@ -156,6 +163,10 @@ describe('Reveal control and panel (#79)', () => {
       'Enemy Howitzer-60 HP · 40 left',
       'Enemy MLRS-70 HP · Destroyed',
     ]);
+
+    const spends = container.querySelectorAll<HTMLElement>('[data-reveal-pip-spends]');
+    expect([...spends].map((row) => row.dataset.revealPipSpends)).toEqual(['north', 'south']);
+    expect(spends[0]!.textContent).toContain('Fire 4');
 
     // Back to a live match (New Match): gone again.
     hud.update(makeHudState());

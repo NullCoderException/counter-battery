@@ -9,7 +9,7 @@ import {
 } from '../../src/contracts/sim';
 import { createMatch, restoreMatch } from '../../src/sim';
 
-describe('Two-Unit Battery, Activation lock-in, and typed rejections (public src/sim seam)', () => {
+describe('Two-Unit Battery, harmless shots, and match end (public src/sim seam)', () => {
   it('spawns full two-Unit Batteries (Howitzer 100 HP + MLRS 70 HP) for both sides', () => {
     const engine = createMatch({ seed: 35, flatTerrain: true });
     const northView = engine.getFactionView('north');
@@ -38,68 +38,12 @@ describe('Two-Unit Battery, Activation lock-in, and typed rejections (public src
     // Opposing units are hidden while alive (ADR-0001)
     expect(northView.opposingUnits.map((u) => u.visibility)).toEqual(['hidden', 'hidden']);
     expect(northView.destroyedWrecks).toEqual([]);
-    expect(northView.activatedUnitId).toBeNull();
+    expect(northView.remainingCommandPips).toBe(2);
+    expect(southView.remainingCommandPips).toBe(0);
     expect(engine.isMatchOver()).toBeNull();
   });
 
-  it('locks Activation on first Fire Action, rejects sibling with activation_locked, and resets next turn', () => {
-    const engine = createMatch({ seed: 35, flatTerrain: true });
-    const view = engine.getFactionView('north');
-    const howitzer = view.friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
-    const mlrs = view.friendlyUnits.find((u) => u.unitClass === 'mlrs')!;
-
-    const fired = engine.dispatch('north', {
-      type: 'fire',
-      unitId: howitzer.id,
-      aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 35 },
-    });
-    expect(fired.ok).toBe(true);
-    if (!fired.ok) return;
-    expect(fired.view.activatedUnitId).toBe(howitzer.id);
-
-    // Sibling cannot fire or move while Activation is locked
-    const siblingFire = engine.dispatch('north', {
-      type: 'fire',
-      unitId: mlrs.id,
-      aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 35 },
-    });
-    expect(siblingFire.ok).toBe(false);
-    if (!siblingFire.ok) expect(siblingFire.code).toBe('activation_locked');
-
-    const siblingMove = engine.dispatch('north', {
-      type: 'move',
-      unitId: mlrs.id,
-      destination: { x: mlrs.position.x + 5, z: mlrs.position.z },
-    });
-    expect(siblingMove.ok).toBe(false);
-    if (!siblingMove.ok) expect(siblingMove.code).toBe('activation_locked');
-
-    // Activated unit cannot fire twice
-    const refire = engine.dispatch('north', {
-      type: 'fire',
-      unitId: howitzer.id,
-      aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 35 },
-    });
-    expect(refire.ok).toBe(false);
-    if (!refire.ok) expect(refire.code).toBe('fire_spent');
-
-    // End north & south turns -> next turn unlocks Activation so MLRS can activate
-    expect(engine.dispatch('north', { type: 'end_turn' }).ok).toBe(true);
-    expect(engine.dispatch('south', { type: 'end_turn' }).ok).toBe(true);
-    expect(engine.getFactionView('north').activatedUnitId).toBeNull();
-
-    const mlrsFire = engine.dispatch('north', {
-      type: 'fire',
-      unitId: mlrs.id,
-      aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 35 },
-    });
-    expect(mlrsFire.ok).toBe(true);
-    if (mlrsFire.ok) {
-      expect(mlrsFire.view.activatedUnitId).toBe(mlrs.id);
-    }
-  });
-
-  it('consumes Fire Action and locks Activation even on harmless out-of-bounds shots', () => {
+  it('spends the Fire Action and its Command Pip even on harmless out-of-bounds shots', () => {
     const engine = createMatch({ seed: 35, flatTerrain: true });
     const howitzer = engine
       .getFactionView('north')
@@ -120,7 +64,7 @@ describe('Two-Unit Battery, Activation lock-in, and typed rejections (public src
     expect(impact.outOfBounds).toBe(true);
     expect(impact.craterPatch).toBeNull();
     expect(impact.friendlyDamage).toEqual([]);
-    expect(res.view.activatedUnitId).toBe(howitzer.id);
+    expect(res.view.remainingCommandPips).toBe(1);
     expect(res.view.friendlyUnits.find((u) => u.id === howitzer.id)!.fireActionSpent).toBe(true);
   });
 });
@@ -146,8 +90,8 @@ function createCombatFixture(
     x: u.x,
     z: u.z,
     hp: u.hp,
-    remainingBudgetMeters: UNIT_PROFILES[u.unitClass].movementBudgetMeters,
-    reloadCooldownTurns: 0,
+    remainingBudgetMeters: 0,
+    needsReload: false,
     isPinned: false,
     fireActionSpent: false,
     counterBatteryLockLevel: 1,

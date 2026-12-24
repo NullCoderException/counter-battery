@@ -112,6 +112,15 @@ function damageTimeline(
   return { viewerSide: 'north', durationSec: 2, events: [impact] };
 }
 
+function withEmptyRack(view: FactionView): FactionView {
+  return {
+    ...view,
+    friendlyUnits: view.friendlyUnits.map((u) =>
+      u.unitClass === 'mlrs' ? { ...u, needsReload: true } : u,
+    ),
+  };
+}
+
 /** One step that triggers exactly the named hint. */
 function triggerFor(id: CoachingHintId): CoachingHintInput {
   const start = baseView();
@@ -131,6 +140,10 @@ function triggerFor(id: CoachingHintId): CoachingHintInput {
       return { previous: start, next: withImpactContact(start, 'ic-1'), timeline: null };
     case 'strong_wind':
       return { previous: start, next: nextPlayerTurn(start, GALE), timeline: null };
+    case 'command_pips':
+      return { previous: null, next: start, timeline: null };
+    case 'empty_rack':
+      return { previous: start, next: withEmptyRack(nextPlayerTurn(start)), timeline: null };
   }
 }
 
@@ -146,6 +159,8 @@ describe('Coaching hint triggers (issue #81)', () => {
     expect(COACHING_HINT_MESSAGES.lock_level).toContain('Counter-Battery Lock');
     expect(COACHING_HINT_MESSAGES.impact_contact).toContain('Impact Contact');
     expect(COACHING_HINT_MESSAGES.strong_wind).toContain('wind compass');
+    expect(COACHING_HINT_MESSAGES.command_pips).toContain('2 Command Pips (◆ ◆)');
+    expect(COACHING_HINT_MESSAGES.empty_rack).toContain('Reload it (R) for 1 Command Pip');
   });
 
   it.each(COACHING_HINT_PRIORITY)('fires "%s" on its trigger and at most once per match', (id) => {
@@ -168,10 +183,9 @@ describe('Coaching hint triggers (issue #81)', () => {
     expect(hints.evaluate(triggerFor(id), true)).toBe(id);
   });
 
-  it('stays silent when nothing changed, at match start in calm wind, and once the match is over', () => {
+  it('stays silent when nothing changed and once the match is over', () => {
     const hints = createCoachingHints();
     const start = baseView();
-    expect(hints.evaluate({ previous: null, next: start, timeline: null }, true)).toBeNull();
     expect(hints.evaluate({ previous: start, next: start, timeline: null }, true)).toBeNull();
 
     const outcome: MatchOutcome = {
@@ -192,12 +206,35 @@ describe('Coaching hint triggers (issue #81)', () => {
     ).toBeNull();
   });
 
-  it('fires the strong-wind hint on Turn 1 and only when a player turn starts', () => {
+  it('opens the match with the Command Pips hint, ahead of strong wind', () => {
     const windy = { ...baseView(), wind: GALE };
-    expect(createCoachingHints().evaluate({ previous: null, next: windy, timeline: null }, true)).toBe(
-      'strong_wind',
-    );
+    const hints = createCoachingHints();
+    expect(hints.evaluate({ previous: null, next: windy, timeline: null }, true)).toBe('command_pips');
+    expect(
+      hints.evaluate({ previous: windy, next: nextPlayerTurn(windy, GALE), timeline: null }, true),
+    ).toBe('strong_wind');
+  });
 
+  it('explains the empty rack at the start of a player turn, not right after the Salvo', () => {
+    const start = baseView();
+    const hints = createCoachingHints();
+    const fired = withEmptyRack(start);
+    expect(hints.evaluate({ previous: start, next: fired, timeline: null }, true)).toBeNull();
+    const enemyTurn = { ...fired, activeSide: 'south' as const };
+    expect(hints.evaluate({ previous: fired, next: enemyTurn, timeline: null }, true)).toBeNull();
+    // A wreck has no rack to reload.
+    const wrecked = {
+      ...nextPlayerTurn(fired),
+      friendlyUnits: nextPlayerTurn(fired).friendlyUnits.map((u) => ({ ...u, destroyed: true })),
+    };
+    expect(hints.evaluate({ previous: fired, next: wrecked, timeline: null }, true)).toBeNull();
+    expect(hints.evaluate({ previous: fired, next: nextPlayerTurn(fired), timeline: null }, true)).toBe(
+      'empty_rack',
+    );
+  });
+
+  it('fires the strong-wind hint only when a player turn starts', () => {
+    const windy = { ...baseView(), wind: GALE };
     const hints = createCoachingHints();
     // Same turn, same side: a Scoot or other mid-turn step is not a turn start.
     expect(hints.evaluate({ previous: windy, next: windy, timeline: null }, true)).toBeNull();
@@ -322,7 +359,9 @@ describe('Coaching hints in the app shell (issue #81)', () => {
     hud.querySelector<HTMLButtonElement>(`[data-hud-action="${action}"]`)!.click();
   };
 
+  /** The first click only asks, because each of these turns leaves a Command Pip unspent. */
   const endTurn = async (hud: HTMLElement): Promise<void> => {
+    click(hud, 'end-turn');
     click(hud, 'end-turn');
     await settle();
   };
@@ -337,7 +376,7 @@ describe('Coaching hints in the app shell (issue #81)', () => {
 
   it('shows the Origin Zone hint once after the first Fire Action, then the Lock hint on a repeat shot', async () => {
     const hud = mount({ search: `?seed=${findSeed(false)}` });
-    expect(hintTexts(hud)).toEqual([]);
+    expect(hintTexts(hud)).toEqual([COACHING_HINT_MESSAGES.command_pips]);
 
     click(hud, 'fire');
     await settle();
@@ -356,18 +395,13 @@ describe('Coaching hints in the app shell (issue #81)', () => {
     expect(new Set(texts).size).toBe(texts.length);
   });
 
-  it('shows the strong-wind hint when a match starts in strong wind', () => {
-    const hud = mount({ search: `?seed=${findSeed(true)}` });
-    expect(hintTexts(hud)).toEqual([COACHING_HINT_MESSAGES.strong_wind]);
-  });
-
   it('holds the Turn 1 hint back until Start Match closes the Match-Start modal', () => {
     const seed = findSeed(true);
     const hud = mount({ search: '', randomSeed: () => seed });
     expect(hud.querySelector<HTMLElement>('[data-match-start-modal]')?.hidden).toBe(false);
     expect(hintTexts(hud)).toEqual([]);
     click(hud, 'start-match');
-    expect(hintTexts(hud)).toEqual([COACHING_HINT_MESSAGES.strong_wind]);
+    expect(hintTexts(hud)).toEqual([COACHING_HINT_MESSAGES.command_pips]);
   });
 
   it('shows no hint at all while the Hints switch is off', async () => {
@@ -392,9 +426,10 @@ describe('Coaching hints in the app shell (issue #81)', () => {
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     expect(JSON.parse(window.localStorage.getItem(SETTINGS_STORAGE_KEY)!)).toEqual({ hints: false });
 
+    const before = hintTexts(hud);
     click(hud, 'fire');
     await settle();
-    expect(hintTexts(hud)).toEqual([]);
+    expect(hintTexts(hud)).toEqual(before);
 
     // Switching back on resumes hints, and that choice is stored too.
     toggle.click();
@@ -402,7 +437,7 @@ describe('Coaching hints in the app shell (issue #81)', () => {
     await endTurn(hud);
     click(hud, 'fire');
     await settle();
-    expect(hintTexts(hud).length).toBeGreaterThan(0);
+    expect(hintTexts(hud).length).toBeGreaterThan(before.length);
   });
 
   /** A real engine whose first player Fire Action ends the match. */

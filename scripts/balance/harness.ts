@@ -6,22 +6,25 @@
  * `FactionView('south')` to measure damage. The scripted player only ever sees `'north'`.
  */
 
-import type {
-  AiHoldFireReason,
-  DifficultyPreset,
-  FactionSide,
-  UnitClass,
+import {
+  AI_HOLD_FIRE_REASONS,
+  type AiHoldFireReason,
+  type DifficultyPreset,
+  type FactionSide,
+  type UnitClass,
 } from '../../src/contracts/sim';
 import { createAiCommander, diagnoseAiHoldFire } from '../../src/sim';
 import { createBotActor, type PlayerProfile } from './bots';
 import {
   firedBy,
   measureActionMix,
+  measurePipSpends,
   measureShape,
   playLoggedMatch,
   UNIT_CLASSES,
   type MatchLog,
   type MatchShape,
+  type PipSpendMix,
   type SideActor,
   type TurnLog,
 } from './match-log';
@@ -79,8 +82,8 @@ export function createAiActor(
     playTurn(engine) {
       // The AI plans from exactly this view, so take it before the turn mutates the match.
       const viewBefore = engine.getFactionView(side);
-      const { fired } = commander.playTurn(engine);
-      return fired ? null : diagnoseAiHoldFire(viewBefore, difficulty);
+      const turn = commander.playTurn(engine);
+      return turn.fired ? null : diagnoseAiHoldFire(viewBefore, difficulty, turn);
     },
   };
 }
@@ -104,8 +107,7 @@ export function tallySide(log: MatchLog, side: FactionSide): SideTally {
   return {
     turns: turns.length,
     fireActions: shots.length,
-    // HP is logged per turn. While a turn holds at most one Fire Action this is exact.
-    contacts: turns.filter((t) => firedBy(t) && t.hpLost[enemy] > 0).length,
+    contacts: shots.filter((a) => a.hitOpponent).length,
     scoots: turns.filter((t) => t.actions.some((a) => a.type === 'scoot')).length,
     damageDealt: turns.reduce((sum, t) => sum + t.hpLost[enemy], 0),
     fireActionsByClass: Object.fromEntries(
@@ -150,12 +152,9 @@ export function runMatch(spec: MatchSpec): MatchRecord {
     aiFireActions: ai.fireActions,
     aiContacts: ai.contacts,
     aiHeldFireTurns: log.turns.filter((t) => t.side === 'south' && !firedBy(t)).length,
-    aiHeldFireByReason: {
-      reloading: held('reloading'),
-      no_intel: held('no_intel'),
-      out_of_reach: held('out_of_reach'),
-      guardrail: held('guardrail'),
-    },
+    aiHeldFireByReason: Object.fromEntries(
+      AI_HOLD_FIRE_REASONS.map((reason) => [reason, held(reason)]),
+    ) as Record<AiHoldFireReason, number>,
     damageToAi: player.damageDealt,
     damageToPlayer: ai.damageDealt,
     shape: measureShape(log),
@@ -176,6 +175,8 @@ export interface ShapeSummary {
   readonly p90EndgameDrag: number | null;
   /** Share of each group's turns per `ACTION_MIX` entry. */
   readonly actionMix: readonly { readonly who: string; readonly shares: readonly number[] }[];
+  /** How each group spent its Command Pips per turn (issue #111). */
+  readonly pipSpends: readonly ({ readonly who: string } & PipSpendMix)[];
 }
 
 export function summarizeShape(
@@ -192,6 +193,7 @@ export function summarizeShape(
     medianEndgameDrag: percentileOf(drag, 0.5),
     p90EndgameDrag: percentileOf(drag, 0.9),
     actionMix: turnsBy.map(({ who, turns }) => ({ who, shares: measureActionMix(turns) })),
+    pipSpends: turnsBy.map(({ who, turns }) => ({ who, ...measurePipSpends(turns) })),
   };
 }
 
@@ -211,9 +213,11 @@ export interface CellSummary {
   readonly playerDamagePerTurn: number;
   readonly aiDamagePerTurn: number;
   readonly aiHeldFireRate: number;
-  /** Share of AI turns held because no Unit had a Fire Action (deliberate Scoot-only turns). */
-  readonly aiHeldScootOnlyRate: number;
-  /** Share of AI turns where a Unit could fire but the AI found no shot; sum of the three below. */
+  /** Share of AI turns held by choice, with a safe shot open: a Manual Reload or Scoots instead. */
+  readonly aiHeldByChoiceRate: number;
+  readonly aiHeldChoseReloadRate: number;
+  readonly aiHeldChoseScootRate: number;
+  /** Share of AI turns where the AI found no shot; sum of the three below. */
   readonly aiHeldNoShotRate: number;
   readonly aiHeldNoIntelRate: number;
   readonly aiHeldOutOfReachRate: number;
@@ -266,7 +270,9 @@ export function summarize(
     playerDamagePerTurn: ratio(sum((m) => m.damageToAi), sum((m) => m.playerTurns)),
     aiDamagePerTurn: ratio(sum((m) => m.damageToPlayer), sum((m) => m.aiTurns)),
     aiHeldFireRate: ratio(sum((m) => m.aiHeldFireTurns), aiTurns),
-    aiHeldScootOnlyRate: ratio(held('reloading'), aiTurns),
+    aiHeldByChoiceRate: ratio(held('chose_reload') + held('chose_scoot'), aiTurns),
+    aiHeldChoseReloadRate: ratio(held('chose_reload'), aiTurns),
+    aiHeldChoseScootRate: ratio(held('chose_scoot'), aiTurns),
     aiHeldNoShotRate: ratio(held('no_intel') + held('out_of_reach') + held('guardrail'), aiTurns),
     aiHeldNoIntelRate: ratio(held('no_intel'), aiTurns),
     aiHeldOutOfReachRate: ratio(held('out_of_reach'), aiTurns),

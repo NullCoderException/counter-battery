@@ -37,7 +37,15 @@ Open the local URL Vite prints, choose an AI difficulty (**Recruit**, **Standard
 
 Each side commands a two-Unit **Battery** (one **Howitzer** and one **MLRS**) across opposite sides of a 256 m × 256 m battlefield. The objective is **Battery Annihilation**: reduce every opposing Unit to `0 HP`.
 
-On your turn, you choose **one surviving Unit** (**Activation**) to act. Once that Unit moves or fires, Activation locks to it for the turn. You can split its **Movement Budget** freely before and/or after its single **Fire Action** — shoot from cover, **Scoot** to a fresh firing position, and hand the turn over.
+Each turn your Battery gets **two Command Pips** (`◆ ◆`) to spend on any of its Units, in any order:
+
+| Order | Cost | Rule |
+| :--- | :--- | :--- |
+| **Fire Action** | `1 ◆` | At most one per Unit per turn |
+| **Scoot** | `1 ◆` | Buys one full **Movement Budget**, split freely before and after firing. Driving on what is left of it costs `0 ◆` |
+| **Manual Reload** | `1 ◆` | Refills an empty MLRS rack. If it has not fired this turn, the same Pip also buys it a Movement Budget |
+
+So a turn is a choice. `Fire + Scoot` shoots and gets clear. `Fire + Fire` puts everything in the air and leaves both Units where the enemy's radar just saw them. `Reload + Fire` lets an empty MLRS shoot and still drive clear, but the Howitzer sits the turn out, and `Scoot + Scoot` runs. The turn ends when you end it, and unspent Pips are lost.
 
 ### The Two-Unit Battery
 
@@ -46,7 +54,7 @@ On your turn, you choose **one surviving Unit** (**Activation**) to act. Once th
 | **Role** | Armored precision sniper | Fast, fragile area saturation |
 | **Hit Points** | `100 HP` | `70 HP` |
 | **Ordnance** | Single `155mm HE Shell` | 6-rocket ripple **Salvo** (with angular dispersion) |
-| **Reload Cooldown** | None (fires every turn) | `1` turn after firing (can still Scoot while reloading) |
+| **Reload** | None (fires every turn) | **Manual Reload** (`1 ◆`) after every Salvo, with a free Scoot before it fires |
 | **Movement Budget** | `18 m` | `28 m` |
 | **Lock-Reset Ring (`50%`)** | `9 m` | `14 m` |
 | **Wind Sensitivity** | `1.0×` | `1.5×` |
@@ -67,12 +75,12 @@ Instead, the duel runs on **Battlefield Intel** that visibly ages across opposin
 
 ```mermaid
 flowchart LR
-    A["1. Activate Unit (Howitzer or MLRS)"] --> B["2. Aim & Fire (Wind + Ridge Clearance)"]
+    A["1. Two Command Pips (◆ ◆) for the Battery"] --> B["2. Aim & Fire, 1 ◆ (Wind + Ridge Clearance)"]
     B --> C["Radar Signature Emitted (Offset Origin Zone)"]
     B --> D{"Confirmed Hit?"}
     D -- "Yes" --> E["Static Impact Contact (Direct / Heavy / Light)"]
     D -- "0 HP" --> F["Destroyed Wreck Revealed Permanently"]
-    C --> G["3. Post-Fire Scoot (Clear Cyan 50% Ring)"]
+    C --> G["3. Post-Fire Scoot, 1 ◆ (Clear Cyan 50% Ring)"]
     G -- "Cleared" --> H["Lock Reset ✓ (Next Shot Resets to L1)"]
     G -- "Stayed Put" --> I["Counter-Battery Lock Tightens (L1 → L2 → L3)"]
 ```
@@ -89,8 +97,8 @@ flowchart LR
 - **Hybrid Aiming & Tactical Map Pins**: Click or drag on the 3D terrain to rough in Azimuth and Power, hold `Shift` and drag vertically to bend Elevation over ridges, fine-tune with keyboard nudges, toggle a **Ghost Arc** (`G`) or reload your previous shot (`L`), and drop up to 12 chalk **Map Pins** (`P`) to bracket targets and track deductions.
 - **Shifting Wind & Ballistics**: Wind shifts organically between turns, rendered via the live Wind Compass and 3D wind streaks across the diorama. MLRS rockets drift `1.5×` harder than 155mm Howitzer shells.
 - **Procedural Battlefields & Lighting Moods**: Seeded `sfc32` generation builds three terrain archetypes (*Central Ridge & Passes*, *Twin Ridges & Valley*, *Rolling Highlands*) validated by automated spawn-fairness invariants (elevation parity, muzzle clearance, scoot area, and escape routes). Each seed also picks a cosmetic **Lighting Mood** (*Clear day*, *Overcast morning*, or *Golden dusk*) that shifts sun, shadows, and backdrop without affecting simulation determinism or intel color legibility.
-- **Fair AI Commander (Zero Cheating)**: The AI operates through the exact same public `MatchEngine` port and filtered `FactionView` as a human player — it literally cannot read hidden Unit positions. Three locked difficulty presets scale from loose aim and short probe memory (**Recruit**), through role-matched weapon choice and cross-turn Activation deduction (**Standard**), to **Veteran**, which predicts where your Units scooted and hunts your Howitzer first.
-- **Post-Match Reveal & Turn Scrubber**: Once a match ends, switch on **Reveal** inside *Inspect Battlefield* to inspect the **Revealed History**: every enemy Unit's final position, both sides' Scoot tracks, every impact point, the per-turn damage log, your **Closest Miss** to each enemy Unit, and a **Reveal Step** turn scrubber to replay ground truth turn by turn.
+- **Fair AI Commander (Zero Cheating)**: The AI operates through the exact same public `MatchEngine` port and filtered `FactionView` as a human player — it literally cannot read hidden Unit positions. Three locked difficulty presets scale from loose aim and short probe memory (**Recruit**), through an opponent that expects you to Scoot, matches its weapon to the target and notices when you spent both Command Pips firing (**Standard**), to **Veteran**, which aims far tighter, almost always keeps a Pip to Scoot away, and hunts your MLRS first. All three plan their two Command Pips as a whole turn, weighing what a shot or a Manual Reload is worth against the Units it would leave exposed.
+- **Post-Match Reveal & Turn Scrubber**: Once a match ends, switch on **Reveal** inside *Inspect Battlefield* to inspect the **Revealed History**: every enemy Unit's final position, both sides' Scoot tracks, every impact point, how both sides spent their Command Pips, the per-turn damage log, your **Closest Miss** to each enemy Unit, and a **Reveal Step** turn scrubber to replay ground truth turn by turn.
 - **Zero-Asset Procedural Web Audio**: Every sound — 155mm discharge, MLRS ripple ignition, distance-attenuated explosions, terminal incoming whistle, counter-battery audio cues, radio clicks, scoot engines, and interface clicks — is synthesized on the fly with Web Audio oscillators and filtered noise, driven purely by player-visible playback cues so sound can never leak Fog of War.
 
 ---
@@ -107,12 +115,13 @@ flowchart LR
 | **Battery & Scoot** | `Tab` / Click Card or Hull | Select friendly Howitzer or MLRS |
 | | `M` | Toggle Aim / Scoot mode |
 | | `P` | Toggle Pin mode (place or remove chalk map pins) |
-| | `LMB` inside Cyan Footprint | Scoot activated Unit |
+| | `LMB` inside Cyan Footprint | Scoot selected Unit (`1 ◆`, or `0 ◆` on budget already bought) |
+| | `R` / **Reload** | Manual Reload of an empty MLRS rack (`1 ◆`), with a free Scoot if it has not fired this turn |
 | **Aim & Fire** | `LMB` Click / Drag on Terrain | Rough-in Azimuth & Power to ground point |
 | | `Shift + LMB Drag` | Bend trajectory Elevation vertically |
 | | `A / D` · `W / S` · `Q / E` | Nudge Azimuth / Elevation / Power (hold `Shift` for `0.2` fine steps) |
 | | `L` / `G` | Load previous firing solution / Toggle Ghost Arc |
-| | `Space` / **Fire** | Discharge Howitzer shell or 6-rocket MLRS Salvo |
+| | `Space` / **Fire** | Discharge Howitzer shell or 6-rocket MLRS Salvo (`1 ◆`) |
 | **Interface** | `?` / `H` | Toggle Hotkey Cheat-Sheet |
 
 ---
@@ -175,7 +184,7 @@ Append `?fixture=<name>` to the dev or preview URL to jump straight into a deter
 
 ### Headless Balance Harness
 
-`npm run balance` drives scripted player profiles against the Fair AI through the public `src/sim` seam and reports win/draw/loss rates, match length, contact rates, damage per turn, AI held-fire breakdowns, quiet runs (longest stretch of rounds with no HP loss), no-fire turns, and Fire Actions by Unit class per difficulty. A second table gives the shape of the matches: first blood, endgame drag, and what each side did with its turns.
+`npm run balance` drives scripted player profiles against the Fair AI through the public `src/sim` seam and reports win/draw/loss rates, match length, contact rates, damage per turn, AI held-fire breakdowns, how each side spent its Command Pips, quiet runs (longest stretch of rounds with no HP loss), no-fire turns, and Fire Actions by Unit class per difficulty. A second table gives the shape of the matches: first blood, endgame drag, and what each side did with its turns.
 
 ```sh
 npm run balance -- --list-rulesets
@@ -207,7 +216,8 @@ Every push to `main` that passes CI is published to GitHub Pages by the `deploy`
   - [ADR-0003](./docs/adr/0003-synchronous-sim-timeline-and-module-seams.md) — Synchronous simulation timeline and module-seam topology
   - [ADR-0004](./docs/adr/0004-audio-module.md) — Audio as a fifth client module driven by playback cues
   - [ADR-0005](./docs/adr/0005-side-neutral-match-engine.md) — Side-neutral `MatchEngine` contract and external Fair AI commander
+  - [ADR-0006](./docs/adr/0006-battery-command-pips.md) — Battery Command Pips and Manual Reload
 - **Specs & Roadmap**:
   - [#20 Spec: Counter-Battery v1 MVP](https://github.com/NullCoderException/counter-battery/issues/20) *(complete)*
-  - [#58 Post-v1 Roadmap](https://github.com/NullCoderException/counter-battery/issues/58) — upcoming v2 core loop (Battery Command Pips, Counter-Battery Radar Truck, ridge-based radar masking, Howitzer Chaff rounds, Local Hotseat 2P, and more).
+  - [#58 Post-v1 Roadmap](https://github.com/NullCoderException/counter-battery/issues/58) — v2 core loop (Battery Command Pips are in; next are the Counter-Battery Radar Truck, ridge-based radar masking, Howitzer Chaff rounds, Local Hotseat 2P, and more).
   - [DESIGN.md](./DESIGN.md) is kept for historical context and superseded by the docs above.

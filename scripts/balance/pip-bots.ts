@@ -1,0 +1,178 @@
+/**
+ * The 2-Pip bots of issue #111: one balanced way to play Battery Command Pips, and four ways to
+ * lean on them. Registered in `bots.ts`, which documents the interface and the rules for bots.
+ *
+ * They aim, pick targets and pick Scoot destinations exactly like the reference bots
+ * (`player-bot.ts`). What differs is how each spends its Command Pips.
+ */
+
+import type { FactionView, FriendlyUnitView, TurnCommand, UnitClass } from '../../src/contracts/sim';
+import type { ActionCommand, BotSetup, PlaytestBot } from './bots';
+import {
+  chooseScootDestination,
+  chooseShot,
+  collectTargets,
+  orderedShooters,
+  reloadWithSparePip,
+} from './player-bot';
+
+const END_TURN: TurnCommand = { type: 'end_turn' };
+
+const living = (view: FactionView) => view.friendlyUnits.filter((u) => !u.destroyed);
+
+/** Bought Movement Budget (a Manual Reload brings one) reaches past the Unit's lock-reset ring. */
+const canClearForFree = (unit: FriendlyUnitView) =>
+  unit.remainingBudgetMeters >= unit.scootClearanceRadiusMeters;
+
+function scoot(view: FactionView, unit: FriendlyUnitView | undefined, setup: BotSetup): TurnCommand | null {
+  if (!unit || (view.remainingCommandPips < 1 && !canClearForFree(unit))) return null;
+  const destination = chooseScootDestination(view, unit, setup.rng);
+  return destination ? { type: 'move', unitId: unit.id, destination } : null;
+}
+
+/** A Unit still inside the Origin Zone its last Fire Action gave away. */
+const isExposed = (unit: FriendlyUnitView) =>
+  unit.lastFiredPosition !== null && !unit.lockResetCleared;
+
+/** The Howitzer answers intel this tight; a Salvo saturates anything wider. */
+const HOWITZER_TARGET_RADIUS_METERS = 12;
+
+/**
+ * Balanced 2-Pip play: one gun shoots and gets clear every turn.
+ * - The best intel picks the gun: the Howitzer for a tight fix, the MLRS for a wide zone.
+ * - A loaded gun fires, then Scoots on the second Pip. An empty MLRS reloads, fires, and gets clear
+ *   on the Movement Budget that the Manual Reload brought. Either way that is both Pips.
+ *
+ * `only` keeps to one class while it lives, whatever the intel: `howitzer-only` and `mlrs-only`.
+ */
+function createShootAndScoot(
+  name: string,
+  description: string,
+  only: UnitClass | null,
+): PlaytestBot {
+  return {
+    name,
+    description,
+    start: (setup) => ({
+      nextCommand(view, done) {
+        const last = done.at(-1);
+        if (last?.type === 'fire') {
+          const shooter = view.friendlyUnits.find((u) => u.id === last.unitId);
+          return scoot(view, shooter, setup) ?? reloadWithSparePip(view) ?? END_TURN;
+        }
+        if (last && last.type !== 'reload') return END_TURN;
+
+        const target = collectTargets(view)[0];
+        const suited =
+          target && target.radiusMeters <= HOWITZER_TARGET_RADIUS_METERS ? 'howitzer' : 'mlrs';
+        const units = living(view);
+        const gun =
+          units.find((u) => u.id === last?.unitId) ??
+          units.find((u) => u.unitClass === (only ?? suited)) ??
+          units[0];
+        if (!gun) return END_TURN;
+        if (gun.needsReload) return { type: 'reload', unitId: gun.id };
+
+        const others = orderedShooters(view).filter((u) => u.id !== gun.id && gun.unitClass !== only);
+        const shot = chooseShot(view, setup.rng, setup.windCompensation, [gun, ...others]);
+        if (shot) return { type: 'fire', unitId: shot.unit.id, aim: shot.aim };
+        return (
+          (last ? null : reloadWithSparePip(view)) ??
+          scoot(view, units.find(isExposed), setup) ??
+          END_TURN
+        );
+      },
+    }),
+  };
+}
+
+/**
+ * Fires with everything that is loaded, every turn, and never Scoots. A Pip that cannot go on a
+ * Fire Action goes on a Manual Reload, and a rack it has just reloaded fires in the same turn.
+ */
+const doubleSalvoGreedy: PlaytestBot = {
+  name: 'double-salvo-greedy',
+  description:
+    'Exploit bot: Fire + Fire whenever two Units are loaded, else Fire + Reload or Reload + Fire. Never Scoots.',
+  start: (setup) => ({
+    nextCommand(view) {
+      const shot = chooseShot(view, setup.rng, setup.windCompensation);
+      if (shot) return { type: 'fire', unitId: shot.unit.id, aim: shot.aim };
+      return reloadWithSparePip(view) ?? END_TURN;
+    },
+  }),
+};
+
+/**
+ * Fires on every other turn and spends the turn between on `Scoot + Scoot`: the Unit that fired
+ * last drives two Movement Budgets, or two Units drive one each when another is still exposed.
+ */
+const doubleScootKiter: PlaytestBot = {
+  name: 'double-scoot-kiter',
+  description:
+    'Exploit bot: alternates Fire + Scoot with Scoot + Scoot turns, to see whether a Battery that keeps running can be caught.',
+  start: (setup) => {
+    let firedLastTurn = false;
+    let lastShooterId: string | null = null;
+    const kite = (view: FactionView, done: readonly ActionCommand[]): TurnCommand => {
+      const moved = new Set(done.map((c) => c.unitId));
+      const mobile = living(view).filter((u) => !u.isPinned);
+      // First leg: the Unit that fired last. Second leg: another exposed Unit, else the same one.
+      const next =
+        mobile.find((u) => u.id === lastShooterId && !moved.has(u.id)) ??
+        mobile.find((u) => isExposed(u) && !moved.has(u.id)) ??
+        mobile.find((u) => u.id === lastShooterId) ??
+        mobile[0];
+      return scoot(view, next, setup) ?? END_TURN;
+    };
+    return {
+      nextCommand(view, done) {
+        const last = done.at(-1);
+        if (!last) {
+          if (firedLastTurn) {
+            firedLastTurn = false;
+            return reloadIfNothingLoaded(view) ?? kite(view, done);
+          }
+          const shot = chooseShot(view, setup.rng, setup.windCompensation);
+          if (shot) {
+            firedLastTurn = true;
+            lastShooterId = shot.unit.id;
+            return { type: 'fire', unitId: shot.unit.id, aim: shot.aim };
+          }
+          return reloadWithSparePip(view) ?? kite(view, done);
+        }
+        if (last.type === 'fire') {
+          return scoot(view, view.friendlyUnits.find((u) => u.id === last.unitId), setup) ?? END_TURN;
+        }
+        // A kiting turn, or a reload: every Pip that is left goes on a Scoot.
+        return view.remainingCommandPips >= 1 && done.length < 4 ? kite(view, done) : END_TURN;
+      },
+    };
+  },
+};
+
+/** A Battery with nothing loaded has to reload on its kiting turn, or it never fires again. */
+function reloadIfNothingLoaded(view: FactionView): TurnCommand | null {
+  return living(view).some((u) => !u.needsReload) ? null : reloadWithSparePip(view);
+}
+
+export const SHOOT_AND_SCOOT = createShootAndScoot(
+  'shoot-and-scoot',
+  'Balanced 2-Pip play: picks the Howitzer for a tight fix and the MLRS for a wide zone, reloads it first when it is empty, fires, and gets clear every turn.',
+  null,
+);
+
+export const PIP_EXPLOIT_BOTS: readonly PlaytestBot[] = [
+  doubleSalvoGreedy,
+  createShootAndScoot(
+    'howitzer-only',
+    'Exploit bot: shoot-and-scoot that leaves its MLRS silent while a Howitzer lives, to see whether a Salvo is worth its Manual Reload.',
+    'howitzer',
+  ),
+  createShootAndScoot(
+    'mlrs-only',
+    'Exploit bot: shoot-and-scoot that leaves its Howitzer silent while an MLRS lives, to see whether the free Scoot of a Manual Reload makes the Howitzer pointless.',
+    'mlrs',
+  ),
+  doubleScootKiter,
+];

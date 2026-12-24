@@ -9,6 +9,7 @@ import type {
   RevealedFireAction,
   RevealedMatchHistory,
 } from '../../src/contracts/sim';
+import { UNIT_PROFILES } from '../../src/contracts/sim';
 import {
   createAiCommander,
   createMatch,
@@ -57,7 +58,7 @@ function playScriptedMatch(engine: MatchEngine, southAi: AiCommander, maxRounds 
 
   for (let round = 0; round < maxRounds && engine.isMatchOver() === null; round += 1) {
     const view = engine.getFactionView('north');
-    const shooter = view.friendlyUnits.find((u) => u.hp > 0 && u.reloadCooldownTurns === 0);
+    const shooter = view.friendlyUnits.find((u) => u.hp > 0 && u.needsReload === false);
     const target = trueUnits(engine).find((u) => u.side === 'south' && u.hp > 0);
     if (shooter && target) {
       if (round % 3 === 1) {
@@ -93,12 +94,13 @@ function playScriptedMatch(engine: MatchEngine, southAi: AiCommander, maxRounds 
     const ended = engine.dispatch('north', { type: 'end_turn' });
     if (ended.ok) timelines.push(ended.timeline);
     sample();
-    const summary = southAi.playTurn(engine);
+    southAi.playTurn(engine);
     const incoming = engine.getIncomingTimeline('north');
     if (incoming) timelines.push(incoming);
-    if (summary.fired) {
-      shotsDispatched.south += 1;
-    }
+    // Two Pips can buy two Fire Actions, so count launches: one per shell, six per Salvo.
+    const launches = (incoming?.events ?? []).filter((e) => e.type === 'projectile_launched');
+    const salvoRockets = launches.filter((e) => e.unitClass === 'mlrs').length;
+    shotsDispatched.south += launches.length - salvoRockets + salvoRockets / UNIT_PROFILES.mlrs.salvoCount;
     sample();
   }
   return { timelines, outcome: engine.isMatchOver(), midMatchReads, shotsDispatched, scootsDispatched };

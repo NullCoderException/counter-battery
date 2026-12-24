@@ -166,10 +166,10 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
       expect(fired.view.friendlyUnits[0]!.fireActionSpent).toBe(true);
     }
 
-    // Second fire in same turn is rejected with fire_spent
+    // Second fire in same turn is rejected with unit_already_fired
     const secondFire = engine.dispatch('north', { type: 'fire', unitId: unit.id, aim });
     expect(secondFire.ok).toBe(false);
-    if (!secondFire.ok) expect(secondFire.code).toBe('fire_spent');
+    if (!secondFire.ok) expect(secondFire.code).toBe('unit_already_fired');
   });
 
   it('manually ends north turn, runs external south AI commander (holding fire with no intel or countering Origin Zone), and resets Fire Action for Turn 2', () => {
@@ -178,7 +178,7 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     const holdAi = createAiCommander({ side: 'south', seed: 32 });
     holdEngine.dispatch('north', { type: 'end_turn' });
     const holdSummary = holdAi.playTurn(holdEngine);
-    expect(holdSummary).toEqual({ acted: true, fired: false, scooted: false });
+    expect(holdSummary).toEqual({ acted: true, fired: false, scooted: false, reloaded: false });
     const holdIncoming = holdEngine.getIncomingTimeline('north');
     expect(holdIncoming).not.toBeNull();
     expect(holdIncoming!.events.some((e) => e.type === 'turn_held_fire')).toBe(true);
@@ -229,7 +229,7 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     expect(shot2.ok).toBe(true);
   });
 
-  it('round-trips MatchSnapshot v2 through JSON serialization deterministically', () => {
+  it('round-trips MatchSnapshot v3 through JSON serialization deterministically', () => {
     const engine = createMatch({ seed: 'walking-skeleton', flatTerrain: true });
     const ai = createAiCommander({ side: 'south', seed: 'walking-skeleton' });
     const unit = engine.getFactionView('north').friendlyUnits[0]!;
@@ -242,7 +242,7 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     ai.playTurn(engine);
 
     const snap = engine.exportSnapshot();
-    expect(snap.version).toBe(2);
+    expect(snap.version).toBe(3);
     const json = JSON.stringify(snap);
     const parsed = JSON.parse(json) as MatchSnapshot;
     const restored = restoreMatch(parsed);

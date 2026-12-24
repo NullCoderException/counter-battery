@@ -4,6 +4,8 @@ status: accepted
 
 # Side-Neutral MatchEngine Contract and External AI Commander
 
+> Still accepted. [ADR-0006](./0006-battery-command-pips.md) bumped `MatchSnapshot` to v3, lets a turn's recap hold more than one **Fire Action**, and gave `diagnoseAiHoldFire` a third argument.
+
 Revises [ADR-0003](./0003-synchronous-sim-timeline-and-module-seams.md)'s `MatchEngine` port while keeping ADR-0003 accepted for the module-seam topology, synchronous timelines, and `CraterPatch` terrain diffs.
 
 `MatchEngine` becomes a pure, side-neutral rules and state machine so 1P-vs-AI, Local Hotseat 2P (#68), scripted bot duels, and AI-vs-AI balance runs all drive the same port:

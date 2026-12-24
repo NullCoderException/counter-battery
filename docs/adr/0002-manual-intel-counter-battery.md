@@ -4,6 +4,8 @@ status: accepted
 
 # Manual Intel-Driven Counter-Battery Without Offset Leakage
 
+> Still accepted. [ADR-0006](./0006-battery-command-pips.md) replaced **Activation** and **Reload Cooldown**, and restates the two arguments below that lean on them.
+
 Counter-battery in v1 is strictly manual and intel-driven—firing emits a **Radar Signature** that plots a randomly offset **Origin Zone** on the opposing **Faction View** for manual targeting on the opponent's turn—and the active shooter sees only a friendly scoot-clearance ring centered on their own firing coordinate rather than the opponent's exact offset Origin Zone.
 
 ## Considered Options

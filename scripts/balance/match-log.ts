@@ -12,6 +12,7 @@
 import {
   UNIT_PROFILES,
   type AiHoldFireReason,
+  type CommandPipCost,
   type FactionSide,
   type MatchEngine,
   type UnitClass,
@@ -22,8 +23,12 @@ import { createMatch } from '../../src/sim';
 export const UNIT_CLASSES = Object.keys(UNIT_PROFILES) as readonly UnitClass[];
 
 export interface LoggedAction {
-  readonly type: 'fire' | 'scoot';
+  readonly type: 'fire' | 'scoot' | 'reload';
   readonly unitClass: UnitClass;
+  /** Command Pips the action spent: 0 only for a Scoot inside Movement Budget already bought. */
+  readonly pipCost: CommandPipCost;
+  /** A Fire Action that damaged at least one opposing Unit (an Impact Contact or a kill). */
+  readonly hitOpponent: boolean;
 }
 
 export interface LoggedUnit {
@@ -37,7 +42,7 @@ export type LoggedUnits = Readonly<Record<FactionSide, readonly LoggedUnit[]>>;
 export interface TurnLog {
   readonly round: number;
   readonly side: FactionSide;
-  /** Accepted Fire Actions and Scoots, in the order they were made. */
+  /** Accepted Fire Actions, Scoots and Manual Reloads, in the order they were made. */
   readonly actions: readonly LoggedAction[];
   /** Why a Fair AI held fire, when the actor can tell. */
   readonly holdReason: AiHoldFireReason | null;
@@ -72,7 +77,7 @@ export interface LoggedMatchSpec {
   readonly actors: Readonly<Record<FactionSide, SideActor>>;
 }
 
-/** Passes everything through to `engine`, reporting accepted Fire Actions and Scoots, and refusals. */
+/** Passes everything through to `engine`, reporting accepted actions and refusals. */
 function observeActions(
   engine: MatchEngine,
   onAction: (action: LoggedAction) => void,
@@ -91,7 +96,21 @@ function observeActions(
       } else if (command.type !== 'end_turn') {
         const unit = result.view.friendlyUnits.find((u) => u.id === command.unitId);
         if (!unit) throw new Error(`Accepted '${command.type}' by unknown Unit '${command.unitId}'.`);
-        onAction({ type: command.type === 'fire' ? 'fire' : 'scoot', unitClass: unit.unitClass });
+        const events = result.timeline.events;
+        const moved = events.find((e) => e.type === 'unit_moved');
+        onAction({
+          type: command.type === 'move' ? 'scoot' : command.type,
+          unitClass: unit.unitClass,
+          pipCost: moved?.type === 'unit_moved' ? moved.commandPipCost : 1,
+          // Only the shooter's own timeline is read: what it shows is what the shooter may know.
+          hitOpponent:
+            command.type === 'fire' &&
+            events.some(
+              (e) =>
+                e.type === 'impact_contact_plotted' ||
+                (e.type === 'unit_destroyed' && e.wreck.side !== side),
+            ),
+        });
       }
       return result;
     },
@@ -224,12 +243,13 @@ export const firedBy = (turn: TurnLog, unitClass?: UnitClass): boolean =>
 /**
  * What the action-mix columns report, each as a share of a side's turns. This is the extension
  * point for new actions: log the action in `observeActions`, then add an entry here. For example
- * #111 adds its Pip combinations (`Fire + Fire`, `Fire + Scoot`) and #112 adds Overclock.
+ * #112 adds Overclock. How a turn's Command Pips were spent is in `PIP_SPENDS` below.
  */
 export const ACTION_MIX: readonly ActionMixEntry[] = [
   ...UNIT_CLASSES.map((c) => ({ label: `fire ${c}`, matches: (t: TurnLog) => firedBy(t, c) })),
   { label: 'hold fire', matches: (t) => !firedBy(t) },
   { label: 'scoot', matches: (t) => t.actions.some((a) => a.type === 'scoot') },
+  { label: 'reload', matches: (t) => t.actions.some((a) => a.type === 'reload') },
 ];
 
 /** Share of `turns` matching each `ACTION_MIX` entry, in the same order. */
@@ -237,4 +257,61 @@ export function measureActionMix(turns: readonly TurnLog[]): number[] {
   return ACTION_MIX.map((entry) =>
     turns.length > 0 ? turns.filter(entry.matches).length / turns.length : 0,
   );
+}
+
+// ---------------------------------------------------------------------------
+// Command Pip spends (issue #111)
+// ---------------------------------------------------------------------------
+
+const PIP_ACTION_NAMES = { fire: 'Fire', scoot: 'Scoot', reload: 'Reload' } as const;
+
+/** Every way to spend a 2-Pip turn, in spend order, then the turns that left a Pip or both. */
+export const PIP_SPENDS = [
+  'Fire + Scoot',
+  'Scoot + Fire',
+  'Fire + Fire',
+  'Fire + Reload',
+  'Reload + Fire',
+  'Reload + Scoot',
+  'Scoot + Reload',
+  'Scoot + Scoot',
+  'Fire',
+  'Reload',
+  'Scoot',
+  'none',
+  'other',
+] as const;
+
+export type PipSpend = (typeof PIP_SPENDS)[number];
+
+/**
+ * The turn's Pip-spending actions in the order they were made. A Scoot inside Movement Budget
+ * already bought spends nothing and is left out. `other` only shows up under a ruleset with a
+ * different number of Pips per turn.
+ */
+export function pipSpendOf(turn: TurnLog): PipSpend {
+  const label = turn.actions
+    .filter((a) => a.pipCost > 0)
+    .map((a) => PIP_ACTION_NAMES[a.type])
+    .join(' + ');
+  if (label === '') return 'none';
+  return (PIP_SPENDS as readonly string[]).includes(label) ? (label as PipSpend) : 'other';
+}
+
+export interface PipSpendMix {
+  /** Share of `turns` per `PIP_SPENDS` entry, in the same order; they sum to 1. */
+  readonly shares: readonly number[];
+  /**
+   * Action entropy: Shannon entropy of `shares` in bits. 0 means every turn was spent the same
+   * way; the more evenly a side mixes its turns, the higher it gets (at most about 3.7).
+   */
+  readonly entropyBits: number;
+}
+
+export function measurePipSpends(turns: readonly TurnLog[]): PipSpendMix {
+  const counts = PIP_SPENDS.map(() => 0);
+  for (const turn of turns) counts[PIP_SPENDS.indexOf(pipSpendOf(turn))]! += 1;
+  const shares = counts.map((c) => (turns.length > 0 ? c / turns.length : 0));
+  const entropyBits = shares.reduce((sum, p) => (p > 0 ? sum - p * Math.log2(p) : sum), 0);
+  return { shares, entropyBits };
 }

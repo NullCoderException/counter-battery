@@ -18,7 +18,7 @@
  */
 
 import type { DifficultyPreset } from '../../src/contracts/sim';
-import { BOTS, REFERENCE_BOTS, type PlaytestBot } from './bots';
+import { BALANCED_BOTS, BOTS, REFERENCE_BOTS, type PlaytestBot } from './bots';
 import type { Matchup } from './duel';
 
 interface CellBase {
@@ -70,8 +70,12 @@ export interface Target {
   readonly noBetterThan?: { readonly cell: string; readonly slack: number };
 }
 
-/** The scooting profile: the balanced way to play that the scripted targets are about. */
-const SCOOTER = 'always-scoot';
+/**
+ * The scooting profile: the balanced way to play that the scripted targets are about. It was the
+ * `always-scoot` reference bot until a Manual Reload came with a free Scoot (#111), which that bot
+ * never uses. The reference bots stay as they are and are played in the nightly run.
+ */
+const SCOOTER = 'shoot-and-scoot';
 
 const scooter = (difficulty: DifficultyPreset, seeds: number): BotCell => ({
   kind: 'bot',
@@ -88,11 +92,14 @@ const duel = (a: DifficultyPreset, b: DifficultyPreset, seeds: number): DuelCell
 /** Few, because every registered bot adds to the gate's run time. The slack below allows for it. */
 const EXPLOIT_BOT_SEEDS = 200;
 
-/** Seats every bot that is not a reference bot, so registering one is all it takes to gate it. */
+/** `howitzer-only` and `mlrs-only` play level with the scooting profile, so luck needs a bigger sample. */
+const LEVEL_BOT_SEEDS = 600;
+
+/** Seats every exploit bot (neither reference nor balanced), so registering one is all it takes to gate it. */
 export function exploitCells(bots: readonly PlaytestBot[]): Record<string, BotCell> {
   return Object.fromEntries(
     bots
-      .filter((bot) => !REFERENCE_BOTS.includes(bot))
+      .filter((bot) => !REFERENCE_BOTS.includes(bot) && !BALANCED_BOTS.includes(bot))
       .map((bot) => [
         `Standard, ${bot.name}`,
         { kind: 'bot', difficulty: 'standard', bot: bot.name, seeds: EXPLOIT_BOT_SEEDS },
@@ -114,19 +121,34 @@ export const TARGET_CELLS: Readonly<Record<string, Cell>> = {
   'Recruit, scooter': scooter('recruit', 400),
   'Standard, scooter': scooter('standard', 800),
   'Veteran, scooter': scooter('veteran', 400),
+  'Recruit, never-scoot': { kind: 'bot', difficulty: 'recruit', bot: 'never-scoot', seeds: 400 },
   'Recruit mirror': duel('recruit', 'recruit', 200),
   'Standard mirror': duel('standard', 'standard', 200),
   'Veteran mirror': duel('veteran', 'veteran', 400),
   'Standard vs Recruit': duel('standard', 'recruit', 80),
   'Veteran vs Standard': duel('veteran', 'standard', 80),
   ...exploitCells(BOTS),
+  'Standard, howitzer-only': {
+    kind: 'bot',
+    difficulty: 'standard',
+    bot: 'howitzer-only',
+    seeds: LEVEL_BOT_SEEDS,
+  },
+  'Standard, mlrs-only': {
+    kind: 'bot',
+    difficulty: 'standard',
+    bot: 'mlrs-only',
+    seeds: LEVEL_BOT_SEEDS,
+  },
 };
 
 /** The rest of the grid: no target reads it, but the nightly report shows it. */
 export const NIGHTLY_EXTRA_CELLS: Readonly<Record<string, Cell>> = {
   ...Object.fromEntries(
     (['recruit', 'standard', 'veteran'] as const).flatMap((difficulty) =>
-      REFERENCE_BOTS.filter((bot) => bot.name !== SCOOTER).map((bot) => [
+      REFERENCE_BOTS.filter(
+        (bot) => bot.name !== SCOOTER && !(difficulty === 'recruit' && bot.name === 'never-scoot'),
+      ).map((bot) => [
         `${difficulty}, ${bot.name}`,
         { kind: 'bot', difficulty, bot: bot.name, seeds: 100 } satisfies BotCell,
       ]),
@@ -145,21 +167,22 @@ const mirrorTargets = (cell: string): Target[] =>
   }));
 
 export const TARGETS: readonly Target[] = [
-  // Win rates of the scooting profile (#75). Standard has sat at 32 to 34% since PR #114, under its goal.
+  // Win rates of the scooting profile (#75). Command Pips (#111) brought Standard inside its goal.
   { cell: 'Recruit, scooter', metric: 'win rate', band: { min: 0.6 } },
   {
     cell: 'Standard, scooter',
     metric: 'win rate',
-    band: { min: 0.27, max: 0.45 },
-    goal: { min: 0.35, max: 0.45 },
+    band: { min: 0.35, max: 0.45 },
   },
   { cell: 'Veteran, scooter', metric: 'win rate', band: { max: 0.25 } },
+  // Sitting still has to lose more often than not even on Recruit (#111). It won 37% in v1.
+  { cell: 'Recruit, never-scoot', metric: 'win rate', band: { max: 0.35 } },
 
   // Pacing on Standard: match length (#73), quiet runs (#119), first blood and endgame drag (#121).
   { cell: 'Standard, scooter', metric: 'median rounds', band: { min: 15, max: 25 } },
-  { cell: 'Standard, scooter', metric: 'median quiet run', band: { max: 7 }, goal: { max: 3 } },
-  { cell: 'Standard, scooter', metric: 'p90 quiet run', band: { max: 17 }, goal: { max: 11 } },
-  { cell: 'Standard, scooter', metric: 'no-fire turns', band: { max: 0.2 }, goal: { max: 0.12 } },
+  { cell: 'Standard, scooter', metric: 'median quiet run', band: { max: 5 }, goal: { max: 3 } },
+  { cell: 'Standard, scooter', metric: 'p90 quiet run', band: { max: 11 } },
+  { cell: 'Standard, scooter', metric: 'no-fire turns', band: { max: 0.12 } },
   { cell: 'Standard, scooter', metric: 'median first blood', band: { max: 3 } },
   { cell: 'Standard, scooter', metric: 'p90 first blood', band: { max: 6 } },
   { cell: 'Standard, scooter', metric: 'median endgame drag', band: { max: 16 } },
@@ -171,7 +194,7 @@ export const TARGETS: readonly Target[] = [
   { cell: 'Recruit, scooter', metric: 'no-fire turns', band: { max: 0.12 } },
   { cell: 'Veteran, scooter', metric: 'median quiet run', band: { max: 5 } },
   { cell: 'Veteran, scooter', metric: 'p90 quiet run', band: { max: 12 } },
-  { cell: 'Veteran, scooter', metric: 'no-fire turns', band: { max: 0.2 } },
+  { cell: 'Veteran, scooter', metric: 'no-fire turns', band: { max: 0.12 } },
 
   // AI against AI (#121).
   ...mirrorTargets('Recruit mirror'),

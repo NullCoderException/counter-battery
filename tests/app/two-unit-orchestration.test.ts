@@ -141,7 +141,7 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     }
   }
 
-  it('switches pre-Activation preview via card click, 3D hull click, and Tab (suppressed in inputs), then locks Activation and dims sibling to inspectable Standby', async () => {
+  it('switches the selected Unit via card click, 3D hull click, and Tab (suppressed in inputs), then fires with both Units in one turn', async () => {
     const { stub, hudRoot: root } = setupApp();
 
     const howitzerCard = root.querySelector<HTMLButtonElement>('[data-unit-card="north-howitzer"]')!;
@@ -174,7 +174,7 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     expect(mlrsCard.dataset.unitSelected).toBe('true');
     azInput.blur();
 
-    // 5. Switch back via Tab to Howitzer and Fire -> locks Activation
+    // 5. Switch back via Tab to Howitzer and Fire -> 1 of 2 Command Pips spent
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
     expect(howitzerCard.dataset.unitSelected).toBe('true');
 
@@ -182,16 +182,22 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     fireBtn.click();
     await drainTimelines(stub);
 
-    expect(howitzerCard.dataset.unitState).toBe('active');
-    expect(mlrsCard.dataset.unitState).toBe('standby');
-    expect(root.querySelector('[data-unit-badge="north-mlrs"]')?.textContent).toBe('Standby');
+    const pipMeter = root.querySelector<HTMLElement>('[data-hud-command-pips]')!;
+    expect(howitzerCard.dataset.unitState).toBe('fired');
+    expect(mlrsCard.dataset.unitState).toBe('ready');
+    expect(pipMeter.dataset.pipsLeft).toBe('1');
+    expect(root.querySelector('[data-hud-fire-status="true"]')?.textContent).toBe('FIRED');
 
-    // 6. Sibling card in Standby remains clickable/inspectable, with Fire disabled and STANDBY status
+    // 6. The other Unit is still ready: Fire + Fire spends the second Pip
     mlrsCard.click();
-    expect(mlrsCard.dataset.unitSelected).toBe('true');
-    expect(mlrsCard.dataset.unitState).toBe('standby');
+    expect(root.querySelector('[data-hud-fire-status="true"]')?.textContent).toBe('READY');
+    expect(fireBtn.disabled).toBe(false);
+    fireBtn.click();
+    await drainTimelines(stub);
+    expect(mlrsCard.dataset.unitState).toBe('fired');
+    expect(mlrsCard.textContent).toContain('Needs Reload · 1 ◆');
+    expect(pipMeter.dataset.pipsLeft).toBe('0');
     expect(fireBtn.disabled).toBe(true);
-    expect(root.querySelector('[data-hud-fire-status="true"]')?.textContent).toBe('STANDBY');
   });
 
   it('shows one Battery Card and one enemy slot per roster Unit, names repeats, and Tabs through them all (#120)', () => {

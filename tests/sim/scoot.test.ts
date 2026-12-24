@@ -33,8 +33,8 @@ function createScootFixture(options: {
       x: u.x,
       z: u.z,
       hp,
-      remainingBudgetMeters: u.remainingBudgetMeters ?? profile.movementBudgetMeters,
-      reloadCooldownTurns: 0,
+      remainingBudgetMeters: u.remainingBudgetMeters ?? 0,
+      needsReload: false,
       isPinned: false,
       fireActionSpent: false,
       counterBatteryLockLevel: 1,
@@ -79,9 +79,13 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(howField.cellSizeMeters).toBe(BATTLEFIELD_CONFIG.cellSizeMeters);
     const howBudget = UNIT_PROFILES.howitzer.movementBudgetMeters;
     const mlrsBudget = UNIT_PROFILES.mlrs.movementBudgetMeters;
-    expect(howField.remainingBudgetMeters).toBe(howBudget);
     expect(howField.isPinned).toBe(false);
     expect(howField.costGrid.length).toBe(128 * 128);
+    expect([howField.remainingBudgetMeters, howField.topUpBudgetMeters, howField.reachBudgetMeters]).toEqual([
+      0,
+      howBudget,
+      howBudget,
+    ]);
     expect(howField.roughMask.length).toBe(128 * 128);
     expect(howField.perimeterPolylines.length).toBeGreaterThanOrEqual(1);
     for (const poly of howField.perimeterPolylines) {
@@ -96,6 +100,7 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(sampleHow.valid).toBe(true);
     expect(sampleHow.costMeters).toBeCloseTo(howDist, 2);
     expect(sampleHow.remainingBudgetMeters).toBeCloseTo(6, 2);
+    expect(sampleHow.commandPipCost).toBe(1);
     expect(sampleHow.waypoints.length).toBeGreaterThanOrEqual(2);
     expect(sampleHow.waypoints[0]).toEqual({ x: -30, y: 0, z: -50 });
     expect(sampleHow.waypoints[sampleHow.waypoints.length - 1]).toEqual({
@@ -333,7 +338,7 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(fireRes.ok).toBe(true);
   });
 
-  it('resolves authoritative move commands with split pre/post-fire Movement Budget, zero carryover, Activation lock-in, and typed rejection codes', () => {
+  it('resolves authoritative move commands with split pre/post-fire Movement Budget, zero carryover, and typed rejection codes', () => {
     const engine = createScootFixture({
       units: [
         { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: -30, z: -50 },
@@ -369,10 +374,10 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(overBudget.ok).toBe(false);
     if (!overBudget.ok) expect(overBudget.code).toBe('insufficient_budget');
 
-    // 3. Rejected moves did NOT lock Activation
-    expect(engine.getFactionView('north').activatedUnitId).toBeNull();
+    // 3. Rejected moves spent no Command Pip
+    expect(engine.getFactionView('north').remainingCommandPips).toBe(2);
 
-    // 4. Pre-fire Move 1: 6 m East (-30 -> -24) -> locks Activation, leaves the rest of the budget
+    // 4. Pre-fire Move 1: 6 m East (-30 -> -24) -> 1 Command Pip buys the whole budget, the rest stays
     const firedX = -30 + move1Dist;
     const move1 = engine.dispatch('north', {
       type: 'move',
@@ -392,16 +397,8 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(moveEvt1!.durationSec).toBeGreaterThan(0);
     expect(moveEvt1!.waypoints[0]).toEqual({ x: -30, y: 0, z: -50 });
     expect(moveEvt1!.waypoints[moveEvt1!.waypoints.length - 1]).toEqual({ x: firedX, y: 0, z: -50 });
-    expect(move1.view.activatedUnitId).toBe('north-howitzer');
-
-    // Sibling MLRS is now activation_locked
-    const siblingMove = engine.dispatch('north', {
-      type: 'move',
-      unitId: 'north-mlrs',
-      destination: { x: 40, z: -50 },
-    });
-    expect(siblingMove.ok).toBe(false);
-    if (!siblingMove.ok) expect(siblingMove.code).toBe('activation_locked');
+    expect(moveEvt1!.commandPipCost).toBe(1);
+    expect(move1.view.remainingCommandPips).toBe(1);
 
     // 5. Fire mid-turn from (-24, -50) -> preserves the remaining Movement Budget
     const fired = engine.dispatch('north', {
@@ -431,6 +428,7 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(moveEvt2.costMeters).toBeCloseTo(move2Dist, 2);
     expect(moveEvt2.remainingBudgetMeters).toBeCloseTo(move3Dist, 2);
     expect(moveEvt2.lockResetCleared).toBe(true);
+    expect(moveEvt2.commandPipCost).toBe(0);
 
     // 7. Post-fire Move 3: spend the exact remaining budget -> 0 m left, NOT Pinned!
     const finalX = move2X + move3Dist;
@@ -445,21 +443,22 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(depletedHow.remainingBudgetMeters).toBeCloseTo(0, 2);
     expect(depletedHow.isPinned).toBe(false);
 
-    // Further move rejects with insufficient_budget (not unit_pinned!)
+    // Fire + Scoot spent both Command Pips, so no top-up is left (and the Unit is not unit_pinned)
     const overAfterDeplete = engine.dispatch('north', {
       type: 'move',
       unitId: 'north-howitzer',
       destination: { x: finalX + 2, z: -50 },
     });
     expect(overAfterDeplete.ok).toBe(false);
-    if (!overAfterDeplete.ok) expect(overAfterDeplete.code).toBe('insufficient_budget');
+    if (!overAfterDeplete.ok) expect(overAfterDeplete.code).toBe('insufficient_command_pips');
 
-    // 8. End Turn + South Turn -> next turn resets Movement Budget to the exact full budget (zero carryover!)
+    // 8. End Turn + South Turn -> a fresh pool, and no Movement Budget until a Pip buys it (zero carryover!)
     expect(engine.dispatch('north', { type: 'end_turn' }).ok).toBe(true);
     expect(engine.dispatch('south', { type: 'end_turn' }).ok).toBe(true);
     const nextTurnView = engine.getFactionView('north');
     const turn2How = nextTurnView.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
-    expect(turn2How.remainingBudgetMeters).toBe(howBudget);
+    expect(turn2How.remainingBudgetMeters).toBe(0);
+    expect(nextTurnView.remainingCommandPips).toBe(2);
     expect(turn2How.position.x).toBeCloseTo(finalX, 4);
   });
 
@@ -484,7 +483,7 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     }
   });
 
-  it('accounts for 3D surface slope distance on traversable <=32° ramps and allows MLRS to Scoot while on Reload Cooldown', () => {
+  it('accounts for 3D surface slope distance on traversable <=32° ramps and allows an MLRS to Scoot with an empty rack', () => {
     const verts = BATTLEFIELD_CONFIG.gridVertices;
     const heights = new Float32Array(verts * verts);
     for (let iz = 0; iz < verts; iz += 1) {
@@ -513,8 +512,7 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(sample.costMeters).toBeCloseTo(Math.hypot(10, 4), 1);
     expect(sample.waypoints[sample.waypoints.length - 1]!.y).toBeCloseTo(4, 2);
 
-    // Fire MLRS on Turn 1 -> enters Reload Cooldown (1 turn); End Turn -> Turn 2: MLRS is still reloading,
-    // cannot fire (`reloading`), but CAN Scoot freely!
+    // Fire MLRS on Turn 1 -> its rack is empty; on Turn 2 it cannot fire (`needs_reload`), but CAN Scoot
     const fired = engine.dispatch('north', {
       type: 'fire',
       unitId: 'north-mlrs',
@@ -525,8 +523,7 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(engine.dispatch('south', { type: 'end_turn' }).ok).toBe(true);
     const turn2 = engine.getFactionView('north');
     const mlrs = turn2.friendlyUnits.find((u) => u.id === 'north-mlrs')!;
-    expect(mlrs.reloadCooldownTurns).toBe(1);
-    expect(mlrs.remainingBudgetMeters).toBe(UNIT_PROFILES.mlrs.movementBudgetMeters);
+    expect(mlrs.needsReload).toBe(true);
 
     const blockedFire = engine.dispatch('north', {
       type: 'fire',
@@ -534,17 +531,17 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
       aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 40 },
     });
     expect(blockedFire.ok).toBe(false);
-    if (!blockedFire.ok) expect(blockedFire.code).toBe('reloading');
+    if (!blockedFire.ok) expect(blockedFire.code).toBe('needs_reload');
 
-    const scootWhileReloading = engine.dispatch('north', {
+    const scootWithEmptyRack = engine.dispatch('north', {
       type: 'move',
       unitId: 'north-mlrs',
       destination: { x: -10, z: -10 },
     });
-    expect(scootWhileReloading.ok).toBe(true);
-    if (!scootWhileReloading.ok) return;
+    expect(scootWithEmptyRack.ok).toBe(true);
+    if (!scootWithEmptyRack.ok) return;
     expect(
-      scootWhileReloading.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!.position.x,
+      scootWithEmptyRack.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!.position.x,
     ).toBeCloseTo(-10, 3);
   });
 });

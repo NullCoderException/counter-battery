@@ -41,7 +41,7 @@ function trueUnits(engine: MatchEngine): TrueUnit[] {
 function playerRoundCommands(engine: MatchEngine, round: number): TurnCommand[] {
   const commands: TurnCommand[] = [];
   const view = engine.getFactionView('north');
-  const shooter = view.friendlyUnits.find((u) => u.hp > 0 && u.reloadCooldownTurns === 0);
+  const shooter = view.friendlyUnits.find((u) => u.hp > 0 && u.needsReload === false);
   const target = trueUnits(engine).find((u) => u.side === 'south' && u.hp > 0);
   if (!shooter || !target) return commands;
   if (round % 2 === 1) {

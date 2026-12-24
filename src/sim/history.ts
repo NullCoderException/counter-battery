@@ -2,6 +2,7 @@ import {
   ORDNANCE_SPECS,
   UNIT_PROFILES,
   type AimSolution,
+  type CommandPipCost,
   type CraterPatch,
   type FactionSide,
   type ImpactContactIntel,
@@ -45,6 +46,7 @@ interface MutableTurnRecord {
   side: FactionSide;
   wind: WindVector;
   actions: (RevealedAction | MutableFireAction)[];
+  commandPipsSpent: number;
   intelIssued: Record<FactionSide, MutableIntelIssued>;
   unitsAtEnd: RevealedUnitState[];
 }
@@ -79,6 +81,7 @@ function currentTurn(state: InternalMatchState, history: InternalHistory): Mutab
     side: state.activeSide,
     wind: { ...state.wind },
     actions: [],
+    commandPipsSpent: 0,
     intelIssued: {
       north: { originZones: [], impactContacts: [] },
       south: { originZones: [], impactContacts: [] },
@@ -104,18 +107,38 @@ export function recordScoot(
   unit: InternalUnit,
   waypoints: readonly Vec3[],
   costMeters: number,
+  commandPipCost: CommandPipCost,
 ): void {
   if (!state.history) return;
-  currentTurn(state, state.history).actions.push({
+  const turn = currentTurn(state, state.history);
+  turn.actions.push({
     type: 'scoot',
     unitId: unit.id,
     side: unit.side,
     waypoints: waypoints.map((w) => ({ x: w.x, y: w.y, z: w.z })),
     costMeters,
+    commandPipCost,
   });
+  turn.commandPipsSpent += commandPipCost;
 }
 
-/** Opens a Fire Action record; the returned function appends each resolved projectile. */
+/** A Manual Reload: one Command Pip. */
+export function recordReload(state: InternalMatchState, unit: InternalUnit): void {
+  if (!state.history) return;
+  const turn = currentTurn(state, state.history);
+  turn.actions.push({
+    type: 'reload',
+    unitId: unit.id,
+    side: unit.side,
+    unitClass: unit.unitClass,
+  });
+  turn.commandPipsSpent += 1;
+}
+
+/**
+ * Opens a Fire Action record (one Command Pip); the returned function appends each resolved
+ * projectile.
+ */
 export function recordFireAction(
   state: InternalMatchState,
   unit: InternalUnit,
@@ -134,7 +157,9 @@ export function recordFireAction(
     launchPoint: { ...launchPoint },
     projectiles: [],
   };
-  currentTurn(state, state.history).actions.push(action);
+  const turn = currentTurn(state, state.history);
+  turn.actions.push(action);
+  turn.commandPipsSpent += 1;
   return (projectile) => {
     action.projectiles.push(projectile);
   };
@@ -281,6 +306,15 @@ function readAction(value: JsonValue): RevealedAction | MutableFireAction {
       side: oneOf(o.side, SIDES),
       waypoints: arr(o.waypoints).map(vec3),
       costMeters: num(o.costMeters),
+      commandPipCost: num(o.commandPipCost) === 1 ? 1 : 0,
+    };
+  }
+  if (o.type === 'reload') {
+    return {
+      type: 'reload',
+      unitId: str(o.unitId),
+      side: oneOf(o.side, SIDES),
+      unitClass: oneOf(o.unitClass, UNIT_CLASSES),
     };
   }
   if (o.type !== 'fire') throw new MalformedHistory();
@@ -352,6 +386,7 @@ function readTurn(value: JsonValue): MutableTurnRecord {
       headingDeg: num(wind.headingDeg),
     },
     actions: arr(o.actions).map(readAction),
+    commandPipsSpent: num(o.commandPipsSpent),
     intelIssued: { north: readIntelIssued(intel.north), south: readIntelIssued(intel.south) },
     unitsAtEnd: arr(o.unitsAtEnd).map(readUnitState),
   };

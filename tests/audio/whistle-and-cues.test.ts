@@ -238,7 +238,7 @@ describe('Incoming whistle (issue #82)', () => {
 });
 
 function scootOnlyAiTurnSnapshot(): MatchSnapshot {
-  // A solo AI MLRS on Reload Cooldown: its whole turn is a silent repositioning Scoot.
+  // A solo AI MLRS with an empty rack: its whole turn is a silent repositioning Scoot.
   const overrides: JsonObject =     {
         turnNumber: 3,
         activeSide: 'south',
@@ -252,7 +252,7 @@ function scootOnlyAiTurnSnapshot(): MatchSnapshot {
             z: -80,
             hp: 100,
             remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters,
-            reloadCooldownTurns: 0,
+            needsReload: false,
             isPinned: false,
             fireActionSpent: false,
             counterBatteryLockLevel: 1,
@@ -267,7 +267,7 @@ function scootOnlyAiTurnSnapshot(): MatchSnapshot {
             z: -68,
             hp: 70,
             remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
-            reloadCooldownTurns: 0,
+            needsReload: false,
             isPinned: false,
             fireActionSpent: false,
             counterBatteryLockLevel: 1,
@@ -282,7 +282,7 @@ function scootOnlyAiTurnSnapshot(): MatchSnapshot {
             z: 80,
             hp: 0,
             remainingBudgetMeters: 0,
-            reloadCooldownTurns: 0,
+            needsReload: false,
             isPinned: false,
             fireActionSpent: false,
             counterBatteryLockLevel: 1,
@@ -297,7 +297,7 @@ function scootOnlyAiTurnSnapshot(): MatchSnapshot {
             z: 68,
             hp: 70,
             remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
-            reloadCooldownTurns: 1,
+            needsReload: true,
             isPinned: false,
             fireActionSpent: false,
             counterBatteryLockLevel: 1,

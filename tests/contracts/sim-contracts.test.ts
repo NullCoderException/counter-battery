@@ -52,7 +52,7 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     expect(howitzer.maxHp).toBe(100);
     expect(howitzer.movementBudgetMeters).toBe(18);
     expect(howitzer.scootClearanceDistanceMeters).toBe(9);
-    expect(howitzer.reloadCooldownTurns).toBe(0);
+    expect(howitzer.requiresManualReload).toBe(false);
     expect(howitzer.windSensitivity).toBe(1.0);
     expect(howitzer.minMuzzleSpeedMetersPerSec).toBe(20);
     expect(howitzer.maxMuzzleSpeedMetersPerSec).toBe(82);
@@ -68,7 +68,7 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     expect(mlrs.maxHp).toBe(70);
     expect(mlrs.movementBudgetMeters).toBe(28);
     expect(mlrs.scootClearanceDistanceMeters).toBe(14);
-    expect(mlrs.reloadCooldownTurns).toBe(1);
+    expect(mlrs.requiresManualReload).toBe(true);
     expect(mlrs.windSensitivity).toBe(1.5);
     expect(mlrs.minMuzzleSpeedMetersPerSec).toBe(20);
     expect(mlrs.maxMuzzleSpeedMetersPerSec).toBe(72);
@@ -143,25 +143,31 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     expect(standard.aimGroundSpreadMeters).toBeGreaterThan(veteran.aimGroundSpreadMeters);
     expect(veteran.maxRememberedEmptyProbes).toBeNull();
 
-    // Issue #75: scooting play separates the presets. Recruit scoots its MLRS less reliably, and
-    // only Veteran predicts where a Unit scooted to (a deduction from its own view, ADR-0001).
-    expect(recruit.mlrsPostFireScootProbability).toBeLessThan(standard.mlrsPostFireScootProbability);
+    // Issue #111: Scoot discipline is what a plan's exposure costs, and Recruit misjudges it most.
+    expect(recruit.exposureAversion).toBeLessThan(standard.exposureAversion);
+    expect(standard.exposureAversion).toBeLessThan(veteran.exposureAversion);
+    expect(recruit.planNoise).toBeGreaterThan(standard.planNoise);
+    expect(standard.planNoise).toBeGreaterThan(veteran.planNoise);
+
+    // Standard and Veteran predict where a Unit scooted to (a deduction from their own view, ADR-0001).
     expect(recruit.scootPrediction).toBe(false);
-    expect(standard.scootPrediction).toBe(false);
+    expect(standard.scootPrediction).toBe(true);
+    expect(standard.mlrsFocus).toBe(false);
     expect(veteran.scootPrediction).toBe(true);
-    expect(veteran.howitzerFocus).toBe(true);
+    expect(veteran.mlrsFocus).toBe(true);
     expect(veteran.scootPredictionFarBias).toBeGreaterThanOrEqual(0);
     expect(veteran.scootPredictionFarBias).toBeLessThanOrEqual(1);
     expect(TIMELINE_CONFIG.preFireBeatSec).toBe(0.8);
     expect(TIMELINE_CONFIG.heldFireBeatSec).toBe(1.25);
   });
 
-  it('exposes all 11 typed command rejection codes and 3 qualitative enemy hit bands', () => {
+  it('exposes all 13 typed command rejection codes and 3 qualitative enemy hit bands', () => {
     expect(COMMAND_REJECTION_CODES).toEqual([
-      'reloading',
+      'insufficient_command_pips',
+      'unit_already_fired',
+      'needs_reload',
+      'already_loaded',
       'unit_pinned',
-      'activation_locked',
-      'fire_spent',
       'insufficient_budget',
       'unreachable_destination',
       'out_of_bounds',

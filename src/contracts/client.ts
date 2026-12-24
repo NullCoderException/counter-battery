@@ -11,6 +11,7 @@ import type {
   AimSolution,
   BattlefieldIntelView,
   ClipRiskInfo,
+  CommandPipCost,
   DestroyedWreckView,
   DifficultyPreset,
   FactionSide,
@@ -166,6 +167,22 @@ export interface RevealIssuedImpactContact {
   readonly position: Vec3;
 }
 
+/** One action of a Reveal Step and the Command Pips it spent (issue #111). */
+export interface RevealStepAction {
+  readonly type: 'scoot' | 'fire' | 'reload';
+  readonly unitId: UnitId;
+  readonly unitClass: UnitClass;
+  readonly commandPipCost: CommandPipCost;
+}
+
+/** How one side spent its Command Pips over the whole match (issue #111). */
+export interface RevealPipSpends {
+  readonly side: FactionSide;
+  readonly fire: number;
+  readonly scoot: number;
+  readonly reload: number;
+}
+
 /**
  * What a `RevealOverlayModel` carries on top of its usual layers when it shows one Reveal Step
  * instead of the whole match (issue #85). Step 0 is the match start; step `n` is the state at
@@ -182,6 +199,9 @@ export interface RevealStep {
   /** Every Unit of both sides at the end of the step. */
   readonly units: readonly RevealStepUnit[];
   readonly shotArcs: readonly RevealShotArc[];
+  /** The turn's Scoots, Fire Actions and Manual Reloads in order, with what each cost (issue #111). */
+  readonly actions: readonly RevealStepAction[];
+  readonly commandPipsSpent: number;
   readonly issuedOriginZones: readonly RevealIssuedOriginZone[];
   readonly issuedImpactContacts: readonly RevealIssuedImpactContact[];
 }
@@ -203,6 +223,8 @@ export interface RevealOverlayModel {
   readonly closestMisses: readonly RevealClosestMiss[];
   /** In the order the damage happened. */
   readonly damageLog: readonly RevealDamageEntry[];
+  /** Command Pips spent per action over the whole match, one entry per side (issue #111). */
+  readonly pipSpends: readonly RevealPipSpends[];
   /**
    * Set when this model shows one Reveal Step (issue #85): the layers above then hold only that
    * turn's Scoots, impacts and damage, and `enemyUnits` is where the enemy stood at its end.
@@ -434,15 +456,20 @@ export interface HudState {
   readonly opposingUnits: readonly OpposingUnitSummary[];
   readonly intel: BattlefieldIntelView;
   readonly selectedUnitId: UnitId | null;
-  readonly activatedUnitId: UnitId | null;
+  /** The player's Command Pips: how many a turn starts with and how many are left (issue #111). */
+  readonly commandPipsPerTurn: number;
+  readonly remainingCommandPips: number;
   readonly mode: InteractionMode;
   readonly draftAim: AimSolution;
   readonly arcPreset: ArcPreset | null;
   readonly clipRisk: ClipRiskInfo | null;
   readonly canFire: boolean;
   readonly canScoot: boolean;
-  readonly hasUnusedFireAction: boolean;
-  readonly confirmingHoldFire: boolean;
+  /** The selected Unit's rack is empty and a Command Pip is left for its Manual Reload. */
+  readonly canReload: boolean;
+  /** A Command Pip is left and some living Unit could still spend it: End Turn asks first. */
+  readonly hasUnspentCommandPips: boolean;
+  readonly confirmingEndTurn: boolean;
   readonly lastShotAim: AimSolution | null;
   readonly showGhostArc: boolean;
   readonly hoveredScootPath: ScootPathSample | null;
@@ -470,6 +497,8 @@ export interface HudHandlers {
   readonly onLoadLastShot: () => void;
   readonly onToggleGhostArc: () => void;
   readonly onFire: () => void;
+  /** Manual Reload of the selected Unit (issue #111). */
+  readonly onReload: () => void;
   readonly onEndTurn: () => void;
   readonly onFocusBookmark: (bookmark: SectorBookmark) => void;
   readonly onFocusIntel: (intelId: IntelId) => void;
@@ -508,7 +537,7 @@ export interface ClientSessionState {
   readonly hoveredScootPath: ScootPathSample | null;
   readonly hoveredTerrainPoint: Vec3 | null;
   readonly playbackPhase: PlaybackPhase;
-  readonly confirmingHoldFire: boolean;
+  readonly confirmingEndTurn: boolean;
   readonly inspectingBattlefield: boolean;
   /** Player has the post-match Reveal layers switched on (issue #79). */
   readonly revealActive: boolean;

@@ -98,7 +98,7 @@ function freshnessLabel(freshness: IntelFreshness): string {
 
 /**
  * Top-right Enemy Battery & Intel strip (ADR-0001):
- * - Displays each opposing Unit strictly as `Hidden` or `Destroyed` (never HP, cooldowns, or coords).
+ * - Displays each opposing Unit strictly as `Hidden` or `Destroyed` (never HP, rack state, or coords).
  * - Displays active Battlefield Intel indicators (Deployment Zone, Origin Zones, Impact Contacts)
  *   with single-click camera targeting via `onFocusIntel` / `onFocusBookmark`.
  */

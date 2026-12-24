@@ -185,6 +185,7 @@ export function createAppCoordinator(
       session.cachedScootField !== null &&
       session.cachedScootField.unitId === unit.id &&
       Math.abs(session.cachedScootField.remainingBudgetMeters - unit.remainingBudgetMeters) < 1e-4 &&
+      session.cachedScootField.topUpBudgetMeters > 0 === currentView.remainingCommandPips >= 1 &&
       Math.abs(session.cachedScootField.origin.x - unit.position.x) < 1e-4 &&
       Math.abs(session.cachedScootField.origin.z - unit.position.z) < 1e-4
     ) {
@@ -204,7 +205,11 @@ export function createAppCoordinator(
 
   const applySmartMode = (trigger: SmartModeTrigger): void => {
     const unit = getSelectedLivingUnit();
-    const nextMode = resolveSmartInteractionMode(unit, currentView.activatedUnitId, trigger);
+    const nextMode = resolveSmartInteractionMode(
+      unit,
+      currentView.remainingCommandPips,
+      trigger,
+    );
     session = {
       ...session,
       mode: nextMode,
@@ -454,7 +459,7 @@ export function createAppCoordinator(
     session = {
       ...session,
       playbackPhase: 'outgoing_flight',
-      confirmingHoldFire: false,
+      confirmingEndTurn: false,
       lastShotByUnit: {
         ...session.lastShotByUnit,
         [unitId]: { aim: { ...aim }, previewPoints: preview.points },
@@ -471,7 +476,7 @@ export function createAppCoordinator(
     session = {
       ...session,
       playbackPhase: 'idle',
-      confirmingHoldFire: false,
+      confirmingEndTurn: false,
       inspectingBattlefield: currentView.matchOutcome ? false : session.inspectingBattlefield,
       cachedScootField: null,
       hoveredScootPath: null,
@@ -499,6 +504,7 @@ export function createAppCoordinator(
     }
 
     const unitId = session.selectedUnitId;
+    const viewBeforeMove = currentView;
     const result = engine.dispatch(HUMAN_SIDE, {
       type: 'move',
       unitId,
@@ -513,7 +519,7 @@ export function createAppCoordinator(
     isAnimatingMove = true;
     session = {
       ...session,
-      confirmingHoldFire: false,
+      confirmingEndTurn: false,
       hoveredScootPath: null,
     };
 
@@ -528,6 +534,25 @@ export function createAppCoordinator(
     currentView = result.view;
     applySmartMode('post_move');
     syncAll();
+    showCoachingHint(viewBeforeMove, result.timeline);
+  };
+
+  /** Manual Reload of the selected Unit (issue #111). */
+  const runReload = async (): Promise<void> => {
+    if (!isMatchInteractionIdle() || !session.selectedUnitId) return;
+    const viewBeforeReload = currentView;
+    const result = engine.dispatch(HUMAN_SIDE, { type: 'reload', unitId: session.selectedUnitId });
+    if (!result.ok) {
+      hud.pushToast({ message: result.message, tone: 'warning', durationMs: 2500 });
+      return;
+    }
+
+    audio.playInterfaceSound?.('mode_toggle');
+    currentView = result.view;
+    session = { ...session, confirmingEndTurn: false };
+    applySmartMode('post_reload');
+    syncAll();
+    showCoachingHint(viewBeforeReload, result.timeline);
   };
 
   const runEndTurn = async (): Promise<void> => {
@@ -543,13 +568,13 @@ export function createAppCoordinator(
     }
 
     const hudSnapshot = projectHud(computeCurrentAimPreview());
-    if (hudSnapshot.hasUnusedFireAction && !session.confirmingHoldFire) {
-      session = { ...session, confirmingHoldFire: true };
+    if (hudSnapshot.hasUnspentCommandPips && !session.confirmingEndTurn) {
+      session = { ...session, confirmingEndTurn: true };
       updateHudOnly();
       return;
     }
 
-    session = { ...session, confirmingHoldFire: false };
+    session = { ...session, confirmingEndTurn: false };
     const viewBeforeEndTurn = currentView;
     const endRes = engine.dispatch(HUMAN_SIDE, { type: 'end_turn' });
     if (!endRes.ok) {
@@ -592,7 +617,7 @@ export function createAppCoordinator(
           ? firstAlive.id
           : null,
       playbackPhase: 'idle',
-      confirmingHoldFire: false,
+      confirmingEndTurn: false,
       cachedScootField: null,
       hoveredScootPath: null,
     };
@@ -614,11 +639,7 @@ export function createAppCoordinator(
     ) {
       return false;
     }
-    const selected = currentView.friendlyUnits.find((u) => u.id === session.selectedUnitId) ?? null;
-    if (!selected || selected.destroyed) return false;
-    const isStandby =
-      currentView.activatedUnitId !== null && currentView.activatedUnitId !== selected.id;
-    return !isStandby;
+    return getSelectedLivingUnit() !== null;
   };
 
   const handlers: HudHandlers = {
@@ -632,7 +653,7 @@ export function createAppCoordinator(
       session = {
         ...session,
         selectedUnitId: unitId,
-        confirmingHoldFire: false,
+        confirmingEndTurn: false,
         cachedScootField: null,
         hoveredScootPath: null,
       };
@@ -654,9 +675,7 @@ export function createAppCoordinator(
           });
           return;
         }
-        const isStandby =
-          currentView.activatedUnitId !== null && currentView.activatedUnitId !== unit.id;
-        if (isStandby || unit.remainingBudgetMeters <= 1e-3) {
+        if (unit.remainingBudgetMeters <= 1e-3 && currentView.remainingCommandPips < 1) {
           return;
         }
       }
@@ -664,7 +683,7 @@ export function createAppCoordinator(
       session = {
         ...session,
         mode,
-        confirmingHoldFire: false,
+        confirmingEndTurn: false,
         hoveredTerrainPoint: null,
         hoveredScootPath: null,
       };
@@ -679,7 +698,7 @@ export function createAppCoordinator(
         ...session,
         draftAim: nextAim,
         arcPreset: matchArcPreset(nextAim.elevationDeg),
-        confirmingHoldFire: false,
+        confirmingEndTurn: false,
       };
       syncAll();
     },
@@ -696,7 +715,7 @@ export function createAppCoordinator(
         ...session,
         draftAim: nextAim,
         arcPreset: preset,
-        confirmingHoldFire: false,
+        confirmingEndTurn: false,
       };
       syncAll();
     },
@@ -710,7 +729,7 @@ export function createAppCoordinator(
         ...session,
         draftAim: nextAim,
         arcPreset: matchArcPreset(nextAim.elevationDeg),
-        confirmingHoldFire: false,
+        confirmingEndTurn: false,
       };
       syncAll();
     },
@@ -721,6 +740,9 @@ export function createAppCoordinator(
     },
     onFire: () => {
       void runFire();
+    },
+    onReload: () => {
+      void runReload();
     },
     onEndTurn: () => {
       void runEndTurn();
@@ -776,7 +798,7 @@ export function createAppCoordinator(
       session = {
         ...session,
         matchStartOpen: true,
-        confirmingHoldFire: false,
+        confirmingEndTurn: false,
       };
       updateHudOnly();
     },
@@ -866,6 +888,10 @@ export function createAppCoordinator(
       if (session.playbackPhase !== 'idle' || isAnimatingMove || currentView.matchOutcome !== null) return;
       event.preventDefault();
       handlers.onSetMode(session.mode === 'scoot' ? 'aim' : 'scoot');
+    } else if (event.key.toLowerCase() === 'r') {
+      if (!isMatchInteractionIdle()) return;
+      event.preventDefault();
+      handlers.onReload();
     } else if (event.key.toLowerCase() === 'p') {
       if (!isMatchInteractionIdle()) return;
       event.preventDefault();
@@ -942,7 +968,7 @@ export function createAppCoordinator(
         ...session,
         draftAim: update.draftAim,
         arcPreset: update.arcPreset,
-        confirmingHoldFire: false,
+        confirmingEndTurn: false,
       };
       syncAll();
     },

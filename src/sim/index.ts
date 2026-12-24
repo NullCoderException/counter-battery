@@ -54,5 +54,5 @@ export const sampleScootPath: SampleScootPathFn = (field, destination) =>
   sampleScootPathImpl(field, destination);
 
 /** Balance-harness diagnostic only: never call it from the player client (ADR-0001). */
-export const diagnoseAiHoldFire: DiagnoseAiHoldFireFn = (aiView, difficulty) =>
-  diagnoseAiHoldFireImpl(aiView, difficulty);
+export const diagnoseAiHoldFire: DiagnoseAiHoldFireFn = (aiView, difficulty, turn) =>
+  diagnoseAiHoldFireImpl(aiView, difficulty, turn);

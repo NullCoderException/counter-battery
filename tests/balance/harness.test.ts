@@ -51,7 +51,7 @@ describe('balance harness ruleset overrides (issue #57)', () => {
     const before = JSON.parse(JSON.stringify(AI_DIFFICULTY_PRESETS));
     const restore = applyRulesetOverrides({
       aiDifficulty: {
-        standard: { scootPrediction: true, maxRememberedEmptyProbes: null, howitzerFocus: true },
+        standard: { scootPrediction: true, maxRememberedEmptyProbes: null, mlrsFocus: true },
         veteran: { scootPrediction: false, maxRememberedEmptyProbes: 3 },
       },
     });
@@ -81,28 +81,28 @@ describe('balance harness ruleset overrides (issue #57)', () => {
     expect(JSON.parse(JSON.stringify(AI_DIFFICULTY_PRESETS))).toEqual(before);
   });
 
-  it('keeps difficulty-a equal to the shipped AI presets and reproduces the presets before it (issue #75)', () => {
-    const difficultyA = findRuleset('difficulty-a').overrides.aiDifficulty!;
-    for (const preset of ['recruit', 'veteran'] as const) {
-      for (const [key, value] of Object.entries(difficultyA[preset]!)) {
-        expect(AI_DIFFICULTY_PRESETS[preset][key as keyof (typeof AI_DIFFICULTY_PRESETS)[typeof preset]]).toBe(
-          value,
-        );
-      }
+  it('applies the AI presets of the #75 difficulty tuning and the ones before it, and restores the shipped ones', () => {
+    const shipped = structuredClone(AI_DIFFICULTY_PRESETS);
+    const restoreA = applyRulesetOverrides(findRuleset('difficulty-a').overrides);
+    try {
+      expect(AI_DIFFICULTY_PRESETS.recruit.windCompensationFactor).toBe(0.4);
+      expect(AI_DIFFICULTY_PRESETS.recruit.aimGroundSpreadMeters).toBe(26);
+      // #111 kept Veteran's half of it and re-derived Recruit's.
+      expect(AI_DIFFICULTY_PRESETS.veteran).toEqual(shipped.veteran);
+    } finally {
+      restoreA();
     }
-    expect(difficultyA.standard).toBeUndefined();
 
     const restore = applyRulesetOverrides(findRuleset('pre-difficulty-2026-12').overrides);
     try {
       expect(AI_DIFFICULTY_PRESETS.recruit.windCompensationFactor).toBe(0.6);
       expect(AI_DIFFICULTY_PRESETS.recruit.aimGroundSpreadMeters).toBe(14);
-      expect(AI_DIFFICULTY_PRESETS.recruit.mlrsPostFireScootProbability).toBe(0.5);
       expect(AI_DIFFICULTY_PRESETS.veteran.scootPrediction).toBe(false);
-      expect(AI_DIFFICULTY_PRESETS.veteran.howitzerFocus).toBe(false);
+      expect(AI_DIFFICULTY_PRESETS.veteran.mlrsFocus).toBe(false);
     } finally {
       restore();
     }
-    expect(AI_DIFFICULTY_PRESETS.veteran.scootPrediction).toBe(true);
+    expect(AI_DIFFICULTY_PRESETS).toEqual(shipped);
   });
 
   it('ships a baseline ruleset with no overrides', () => {
@@ -150,14 +150,15 @@ describe('balance harness match runner (issue #57)', () => {
 
     // #74: every held-fire turn is attributed to exactly one reason.
     const byReason = a.aiHeldFireByReason;
-    expect(
-      byReason.reloading + byReason.no_intel + byReason.out_of_reach + byReason.guardrail,
-    ).toBe(a.aiHeldFireTurns);
+    expect(Object.values(byReason).reduce((sum, n) => sum + n, 0)).toBe(a.aiHeldFireTurns);
 
     const summary = summarize('veteran', spec.profile.name, [a]);
     expect(summary.matches).toBe(1);
     expect(summary.winRate + summary.drawRate + summary.lossRate + summary.unfinishedRate).toBeCloseTo(1);
-    expect(summary.aiHeldScootOnlyRate + summary.aiHeldNoShotRate).toBeCloseTo(summary.aiHeldFireRate);
+    expect(summary.aiHeldByChoiceRate + summary.aiHeldNoShotRate).toBeCloseTo(summary.aiHeldFireRate);
+    expect(
+      summary.aiHeldChoseReloadRate + summary.aiHeldChoseScootRate,
+    ).toBeCloseTo(summary.aiHeldByChoiceRate);
     expect(
       summary.aiHeldNoIntelRate + summary.aiHeldOutOfReachRate + summary.aiHeldGuardrailRate,
     ).toBeCloseTo(summary.aiHeldNoShotRate);
@@ -264,7 +265,7 @@ describe('Veteran scoot prediction against a scooting player (issue #75)', () =>
 
     const withPrediction = play();
     const restore = applyRulesetOverrides({
-      aiDifficulty: { veteran: { scootPrediction: false, howitzerFocus: false } },
+      aiDifficulty: { veteran: { scootPrediction: false, mlrsFocus: false } },
     });
     let withoutPrediction;
     try {

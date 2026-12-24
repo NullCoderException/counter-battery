@@ -5,9 +5,12 @@ import type {
   RevealClosestMiss,
   RevealDamageEntry,
   RevealOverlayModel,
+  RevealPipSpends,
   RevealStep,
+  RevealStepAction,
 } from '../contracts/client';
 import { unitDisplayName, type FactionSide, type UnitClass, type UnitId } from '../contracts/sim';
+import { formatPipCost } from './scoot-controls';
 
 /**
  * Post-match Reveal control and readout (issue #79), with the turn scrubber that steps through
@@ -95,6 +98,40 @@ function damageRow(entry: RevealDamageEntry, viewerSide: FactionSide): HTMLEleme
   return row;
 }
 
+const ACTION_NAMES: Readonly<Record<RevealStepAction['type'], string>> = {
+  fire: 'Fire',
+  scoot: 'Scoot',
+  reload: 'Reload',
+};
+
+function actionRow(action: RevealStepAction): HTMLElement {
+  const row = el('li', 'cb-reveal__row');
+  row.dataset.revealAction = action.type;
+  row.append(
+    el(
+      'span',
+      'cb-reveal__row-label',
+      `${ACTION_NAMES[action.type]} ${unitDisplayName(action.unitId, action.unitClass)}`,
+    ),
+    el('span', 'cb-reveal__row-value', formatPipCost(action.commandPipCost)),
+  );
+  return row;
+}
+
+function pipSpendRow(spends: RevealPipSpends, viewerSide: FactionSide): HTMLElement {
+  const row = el('li', 'cb-reveal__row');
+  row.dataset.revealPipSpends = spends.side;
+  row.append(
+    el('span', 'cb-reveal__row-label', spends.side === viewerSide ? 'You' : 'Enemy'),
+    el(
+      'span',
+      'cb-reveal__row-value',
+      `Fire ${spends.fire} · Scoot ${spends.scoot} · Reload ${spends.reload}`,
+    ),
+  );
+  return row;
+}
+
 /** Label of a Reveal Step, as the scrubber shows it. */
 export function formatRevealStepLabel(
   step: RevealStep,
@@ -128,6 +165,14 @@ function renderRevealStep(
   bodyEl.append(unitList);
 
   if (step.side === null) return;
+
+  // In the order they were made, so a turn reads as it was played (issue #111).
+  bodyEl.append(el('h4', 'cb-reveal__heading', `Command Pips · ${step.commandPipsSpent} ◆ spent`));
+  const actionList = el('ul', 'cb-reveal__list');
+  actionList.dataset.revealStepActions = 'true';
+  if (step.actions.length === 0) actionList.append(el('li', 'cb-reveal__empty', 'No actions.'));
+  for (const action of step.actions) actionList.append(actionRow(action));
+  bodyEl.append(actionList);
 
   // One line, so the damage below stays in view without scrolling the panel.
   const count = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
@@ -179,6 +224,11 @@ function renderModel(
     missList.append(closestMissRow(unit.unitId, unit.unitClass, miss));
   }
   bodyEl.append(missList);
+
+  bodyEl.append(el('h4', 'cb-reveal__heading', 'Command Pips spent'));
+  const pipList = el('ul', 'cb-reveal__list');
+  for (const spends of model.pipSpends) pipList.append(pipSpendRow(spends, viewerSide));
+  bodyEl.append(pipList);
 
   bodyEl.append(el('h4', 'cb-reveal__heading', 'Damage by turn'));
   const damageList = el('ul', 'cb-reveal__list');

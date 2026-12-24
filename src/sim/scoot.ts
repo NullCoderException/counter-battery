@@ -382,7 +382,10 @@ function extractSteepEdges(
 interface CoreScootParams {
   readonly unitId: UnitId;
   readonly origin: Vec2;
+  /** Movement Budget already bought this turn. */
   readonly remainingBudgetMeters: number;
+  /** Budget one more Command Pip would add; 0 when the side has none left. */
+  readonly topUpBudgetMeters: number;
   readonly lastFiredPosition: Vec2 | null;
   readonly scootClearanceRadiusMeters: number;
   readonly initialHeights: Float32Array;
@@ -395,6 +398,7 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
     unitId,
     origin,
     remainingBudgetMeters,
+    topUpBudgetMeters,
     lastFiredPosition,
     scootClearanceRadiusMeters,
     initialHeights,
@@ -402,7 +406,10 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
     obstacles,
   } = params;
 
-  const budget = Math.max(0, remainingBudgetMeters);
+  const freeBudget = Math.max(0, remainingBudgetMeters);
+  const topUpBudget = Math.max(0, topUpBudgetMeters);
+  // The search reaches as far as one top-up allows; `sampleScootPathImpl` says what a path costs.
+  const budget = freeBudget + topUpBudget;
   const startIx = Math.min(PLAYABLE_MAX_CELL, Math.max(PLAYABLE_MIN_CELL, worldToCellCoord(origin.x)));
   const startIz = Math.min(PLAYABLE_MAX_CELL, Math.max(PLAYABLE_MIN_CELL, worldToCellCoord(origin.z)));
   const startIdx = startIz * GRID_CELLS + startIx;
@@ -673,7 +680,9 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
     origin: { x: origin.x, z: origin.z },
     gridCells: GRID_CELLS,
     cellSizeMeters: CELL_SIZE,
-    remainingBudgetMeters: budget,
+    remainingBudgetMeters: freeBudget,
+    topUpBudgetMeters: topUpBudget,
+    reachBudgetMeters: budget,
     costGrid,
     roughMask,
     steepEdges,
@@ -737,6 +746,8 @@ export function computeScootFieldImpl(view: FactionView, unitId: UnitId): ScootF
       gridCells: GRID_CELLS,
       cellSizeMeters: CELL_SIZE,
       remainingBudgetMeters: 0,
+      topUpBudgetMeters: 0,
+      reachBudgetMeters: 0,
       costGrid: emptyCost,
       roughMask: new Uint8Array(TOTAL_CELLS),
       steepEdges: [],
@@ -751,6 +762,7 @@ export function computeScootFieldImpl(view: FactionView, unitId: UnitId): ScootF
     unitId: unit.id,
     origin: { x: unit.position.x, z: unit.position.z },
     remainingBudgetMeters: unit.remainingBudgetMeters,
+    topUpBudgetMeters: view.remainingCommandPips >= 1 ? unit.movementBudgetMeters : 0,
     lastFiredPosition: unit.lastFiredPosition,
     scootClearanceRadiusMeters: unit.scootClearanceRadiusMeters,
     initialHeights: view.terrain.initialHeights,
@@ -765,7 +777,25 @@ function invalidSample(field: ScootField): ScootPathSample {
     waypoints: [],
     costMeters: Number.POSITIVE_INFINITY,
     remainingBudgetMeters: field.remainingBudgetMeters,
+    commandPipCost: 0,
     clearsScootLock: false,
+  };
+}
+
+/**
+ * What a path of `costMeters` spends: nothing while it fits the budget already bought, else one
+ * Command Pip, whose top-up is added before the cost comes off (ADR-0006).
+ */
+function settleScootCost(
+  field: ScootField,
+  costMeters: number,
+): Pick<ScootPathSample, 'remainingBudgetMeters' | 'commandPipCost'> {
+  const needsTopUp = costMeters > field.remainingBudgetMeters + BUDGET_EPS;
+  const available = field.remainingBudgetMeters + (needsTopUp ? field.topUpBudgetMeters : 0);
+  const remaining = Math.max(0, available - costMeters);
+  return {
+    remainingBudgetMeters: remaining < 1e-4 ? 0 : remaining,
+    commandPipCost: needsTopUp ? 1 : 0,
   };
 }
 
@@ -938,7 +968,7 @@ export function sampleScootPathImpl(field: ScootField, destination: Vec2): Scoot
   if (!internal) {
     // Graceful fallback if called with a synthetic ScootField constructed outside computeScootField
     const cost = field.costGrid[destIdx] ?? Number.POSITIVE_INFINITY;
-    if (cost > field.remainingBudgetMeters + BUDGET_EPS) {
+    if (cost > field.reachBudgetMeters + BUDGET_EPS) {
       return invalidSample(field);
     }
     return {
@@ -948,7 +978,7 @@ export function sampleScootPathImpl(field: ScootField, destination: Vec2): Scoot
         { x: destination.x, y: 0, z: destination.z },
       ],
       costMeters: cost,
-      remainingBudgetMeters: Math.max(0, field.remainingBudgetMeters - cost),
+      ...settleScootCost(field, cost),
       clearsScootLock: clearsLock,
     };
   }
@@ -998,7 +1028,7 @@ export function sampleScootPathImpl(field: ScootField, destination: Vec2): Scoot
       r,
       r,
     );
-    if (cost > field.remainingBudgetMeters + BUDGET_EPS) {
+    if (cost > field.reachBudgetMeters + BUDGET_EPS) {
       return invalidSample(field);
     }
     const waypoints: Vec3[] =
@@ -1007,7 +1037,7 @@ export function sampleScootPathImpl(field: ScootField, destination: Vec2): Scoot
       valid: true,
       waypoints,
       costMeters: cost,
-      remainingBudgetMeters: Math.max(0, field.remainingBudgetMeters - cost),
+      ...settleScootCost(field, cost),
       clearsScootLock: clearsLock,
     };
   }
@@ -1068,16 +1098,15 @@ export function sampleScootPathImpl(field: ScootField, destination: Vec2): Scoot
   rawCumulativeCosts.push(rawCumulativeCosts[rawCumulativeCosts.length - 1]! + finalSegCost);
 
   const smoothed = smoothDijkstraWaypoints(rawWaypoints, rawCumulativeCosts, field, internal);
-  if (smoothed.costMeters > field.remainingBudgetMeters + BUDGET_EPS) {
+  if (smoothed.costMeters > field.reachBudgetMeters + BUDGET_EPS) {
     return invalidSample(field);
   }
 
-  const remaining = Math.max(0, field.remainingBudgetMeters - smoothed.costMeters);
   return {
     valid: true,
     waypoints: smoothed.waypoints,
     costMeters: smoothed.costMeters,
-    remainingBudgetMeters: remaining < 1e-4 ? 0 : remaining,
+    ...settleScootCost(field, smoothed.costMeters),
     clearsScootLock: clearsLock,
   };
 }
@@ -1243,7 +1272,11 @@ export type ResolveScootResult =
 
 /**
  * Authoritatively resolves a `move` command against full match state, updating Unit coordinates,
- * Movement Budget, Activation lock-in, and Pinned state, and emitting a `UnitMovedEvent` timeline.
+ * Movement Budget, Command Pips and Pinned state, and emitting a `UnitMovedEvent` timeline.
+ *
+ * Auto-top-up (ADR-0006): a path inside the Movement Budget already bought is free. A longer one
+ * spends one Command Pip, which adds a full Movement Budget before the cost comes off. One `move`
+ * never spends more than one Pip.
  */
 export function resolveScootMove(
   state: InternalMatchState,
@@ -1261,16 +1294,20 @@ export function resolveScootMove(
 
   const obstacles = collectAuthoritativeObstacles(state, unit.id);
   const profile = UNIT_PROFILES[unit.unitClass];
-  const field = buildScootFieldCore({
-    unitId: unit.id,
-    origin: { x: unit.x, z: unit.z },
-    remainingBudgetMeters: unit.remainingBudgetMeters,
-    lastFiredPosition: unit.lastFiredPosition,
-    scootClearanceRadiusMeters: profile.scootClearanceDistanceMeters,
-    initialHeights: state.initialHeights,
-    heights: state.heights,
-    obstacles,
-  });
+  const hasPip = state.remainingCommandPips >= 1;
+  const buildField = (topUpBudgetMeters: number): ScootField =>
+    buildScootFieldCore({
+      unitId: unit.id,
+      origin: { x: unit.x, z: unit.z },
+      remainingBudgetMeters: unit.remainingBudgetMeters,
+      topUpBudgetMeters,
+      lastFiredPosition: unit.lastFiredPosition,
+      scootClearanceRadiusMeters: profile.scootClearanceDistanceMeters,
+      initialHeights: state.initialHeights,
+      heights: state.heights,
+      obstacles,
+    });
+  const field = buildField(hasPip ? profile.movementBudgetMeters : 0);
 
   unit.isPinned = field.isPinned;
   if (field.isPinned) {
@@ -1283,6 +1320,17 @@ export function resolveScootMove(
 
   const sample = sampleScootPathImpl(field, destination);
   if (!sample.valid) {
+    // Out of Pips, but one top-up would have reached it: the Pip is what is missing.
+    if (
+      !hasPip &&
+      sampleScootPathImpl(buildField(profile.movementBudgetMeters), destination).valid
+    ) {
+      return {
+        ok: false,
+        code: 'insufficient_command_pips',
+        message: 'This Scoot needs a Command Pip and none is left this turn.',
+      };
+    }
     const reachableIfUnlimited = hasUnboundedTraversablePath(
       state.heights,
       { x: unit.x, z: unit.z },
@@ -1293,7 +1341,7 @@ export function resolveScootMove(
       return {
         ok: false,
         code: 'insufficient_budget',
-        message: 'Destination exceeds this unit’s remaining Movement Budget.',
+        message: 'Destination is farther than one Movement Budget top-up reaches.',
       };
     }
     return {
@@ -1307,7 +1355,7 @@ export function resolveScootMove(
   unit.x = destination.x;
   unit.z = destination.z;
   unit.remainingBudgetMeters = sample.remainingBudgetMeters;
-  state.activatedUnitId = unit.id;
+  state.remainingCommandPips -= sample.commandPipCost;
   refreshPinnedStates(state);
 
   let pathLength3D = 0;
@@ -1325,7 +1373,7 @@ export function resolveScootMove(
     Math.hypot(unit.x - unit.lastFiredPosition.x, unit.z - unit.lastFiredPosition.z) >=
       profile.scootClearanceDistanceMeters - 1e-5;
 
-  recordScoot(state, unit, sample.waypoints, sample.costMeters);
+  recordScoot(state, unit, sample.waypoints, sample.costMeters, sample.commandPipCost);
   recordTurnUnits(state);
 
   const moveEvent: UnitMovedEvent = {
@@ -1337,6 +1385,7 @@ export function resolveScootMove(
     waypoints: sample.waypoints,
     costMeters: sample.costMeters,
     remainingBudgetMeters: unit.remainingBudgetMeters,
+    commandPipCost: sample.commandPipCost,
     lockResetCleared,
   };
 

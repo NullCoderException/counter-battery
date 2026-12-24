@@ -33,6 +33,7 @@ async function expectHudFits(page: Page): Promise<void> {
     '[data-unit-card="north-mlrs"]',
     '[data-hud-fire-dock]',
     '[data-hud-mode-btn="scoot"]',
+    '[data-hud-command-pips]',
     '[data-hud-action="fire"]',
     '[data-hud-action="end-turn"]',
   ]) {
@@ -80,7 +81,12 @@ test('a phone can start a match, see every control and play a turn by touch', as
   await page.locator('[data-hud-action="fire"]').tap();
   await expect(page.locator('[data-hud-fire-status]')).not.toHaveText('READY');
   await expect(fireDock).toHaveAttribute('data-playback-active', 'false', { timeout: 120_000 });
-  await page.locator('[data-hud-action="end-turn"]').tap();
+  // A second tap confirms leaving a Command Pip unspent. The longer question still has to fit.
+  const endTurn = page.locator('[data-hud-action="end-turn"]');
+  await endTurn.tap();
+  await expect(endTurn).toHaveText('Leave 1 ◆ unspent?');
+  await expectHudFits(page);
+  await endTurn.tap();
   await expect(page.locator('[data-hud-status]')).toHaveText('Turn 2 · NORTH', { timeout: 150_000 });
 
   expect(errors, errors.join('\n')).toEqual([]);

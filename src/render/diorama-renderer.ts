@@ -304,10 +304,8 @@ export function buildDioramaRenderer(): DioramaRenderer {
         scene.add(handle.group);
       }
       const isSelected = interactionState?.selectedUnitId === unit.id;
-      const isStandby =
-        view.activatedUnitId !== null && view.activatedUnitId !== unit.id && !unit.destroyed;
       const aim = isSelected ? interactionState.draftAim : null;
-      handle.update(unit, aim, isSelected, isStandby, liveTerrain ?? view.terrain);
+      handle.update(unit, aim, isSelected, liveTerrain ?? view.terrain);
     }
 
     for (const [id, handle] of unitMeshes.entries()) {

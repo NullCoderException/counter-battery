@@ -21,7 +21,9 @@ import {
 import {
   ACTION_MIX,
   measureActionMix,
+  measurePipSpends,
   measureShape,
+  pipSpendOf,
   playLoggedMatch,
   type LoggedAction,
   type MatchLog,
@@ -73,9 +75,10 @@ function logOf(
 }
 
 const FULL: Hp = [100, 70];
-const FIRE_H: LoggedAction = { type: 'fire', unitClass: 'howitzer' };
-const FIRE_M: LoggedAction = { type: 'fire', unitClass: 'mlrs' };
-const SCOOT_H: LoggedAction = { type: 'scoot', unitClass: 'howitzer' };
+const FIRE_H: LoggedAction = { type: 'fire', unitClass: 'howitzer', pipCost: 1, hitOpponent: false };
+const FIRE_M: LoggedAction = { type: 'fire', unitClass: 'mlrs', pipCost: 1, hitOpponent: false };
+const SCOOT_H: LoggedAction = { type: 'scoot', unitClass: 'howitzer', pipCost: 1, hitOpponent: false };
+const FREE_SCOOT_H: LoggedAction = { ...SCOOT_H, pipCost: 0 };
 
 /** First blood in round 2, first wreck in round 3, quiet rounds 4 and 5, over in round 6. */
 const SAMPLE = logOf(7, 'north', [
@@ -129,8 +132,25 @@ describe('match-shape metrics (issue #121)', () => {
       'fire mlrs': 3 / 11,
       'hold fire': 3 / 11,
       scoot: 1 / 11,
+      reload: 0,
     });
     expect(measureActionMix([])).toEqual(ACTION_MIX.map(() => 0));
+  });
+
+  it('names how each turn spent its Command Pips, and measures how mixed the turns are', () => {
+    const turn = (...actions: LoggedAction[]) => ({ ...SAMPLE.turns[0]!, actions });
+    const RELOAD_M: LoggedAction = { ...FIRE_M, type: 'reload' };
+    expect(pipSpendOf(turn())).toBe('none');
+    expect(pipSpendOf(turn(FIRE_H, FIRE_M))).toBe('Fire + Fire');
+    expect(pipSpendOf(turn(RELOAD_M, FIRE_M))).toBe('Reload + Fire');
+    // The free leg of a split Scoot spends nothing.
+    expect(pipSpendOf(turn(SCOOT_H, FIRE_H, FREE_SCOOT_H))).toBe('Scoot + Fire');
+
+    const same = measurePipSpends([turn(FIRE_H), turn(FIRE_H)]);
+    expect(same.entropyBits).toBe(0);
+    const mixed = measurePipSpends([turn(FIRE_H, FIRE_M), turn(FIRE_H, SCOOT_H)]);
+    expect(mixed.entropyBits).toBe(1);
+    expect(mixed.shares.reduce((a, b) => a + b, 0)).toBeCloseTo(1);
   });
 
   it('reports the columns for a bot-vs-ai cell', () => {
@@ -260,8 +280,8 @@ describe('bot registry (issue #121)', () => {
   });
 
   it('keeps the reference bots playing exactly as recorded', () => {
-    // Recorded on `main` before the registry existed (8c4b344). A change here means the fixed
-    // reference moved: fine for a rules change, never for a harness change.
+    // Recorded for Battery Command Pips and the retuned Fair AI (#111). A change here means the fixed
+    // reference moved: fine for a rules or AI change, never for a harness change.
     const seen = (['never', 'always', 'half'] as const).map((scoot) => {
       const m = runMatch({
         seed: 11,
@@ -272,10 +292,34 @@ describe('bot registry (issue #121)', () => {
       return [m.result, m.rounds, m.playerFireActions, m.playerScoots, m.damageToAi, m.damageToPlayer];
     });
     expect(seen).toEqual([
-      ['loss', 5, 5, 0, 31, 170],
-      ['unfinished', 10, 10, 10, 126, 135],
-      ['loss', 8, 7, 4, 109, 170],
+      ['unfinished', 10, 10, 0, 70, 130],
+      ['unfinished', 10, 8, 8, 37, 100],
+      ['unfinished', 10, 10, 6, 102, 169],
     ]);
+  });
+
+  it('plays each 2-Pip bot the way its name says', () => {
+    const spendsOf = (bot: string) => {
+      const profile = makeBotProfile(findBot(bot), true);
+      const turns = [1, 2, 3].flatMap(
+        (seed) =>
+          runMatch({ seed, difficulty: 'recruit', profile, maxRounds: 12 }).log.turns.filter(
+            (t) => t.side === 'north',
+          ),
+      );
+      return { turns, spends: new Set(turns.map(pipSpendOf)) };
+    };
+    const greedy = spendsOf('double-salvo-greedy');
+    expect(greedy.spends).toContain('Fire + Fire');
+    expect(greedy.turns.flatMap((t) => t.actions).some((a) => a.type === 'scoot')).toBe(false);
+    expect(spendsOf('double-scoot-kiter').spends).toContain('Scoot + Scoot');
+    expect(spendsOf('shoot-and-scoot').spends).toContain('Fire + Scoot');
+    const silent = spendsOf('howitzer-only').turns.filter((t) =>
+      t.actions.some((a) => a.type === 'fire' && a.unitClass === 'mlrs'),
+    );
+    for (const t of silent) {
+      expect(t.units.north.find((u) => u.unitClass === 'howitzer')!.hp).toBe(0);
+    }
   });
 
   it('lets a new bot take several actions in a turn and remember earlier turns', () => {
@@ -304,8 +348,8 @@ describe('bot registry (issue #121)', () => {
     });
     const north = log.turns.filter((t) => t.side === 'north');
     expect(north.map((t) => t.actions)).toEqual([
-      [SCOOT_H, SCOOT_H],
-      [SCOOT_H, SCOOT_H],
+      [SCOOT_H, FREE_SCOOT_H],
+      [SCOOT_H, FREE_SCOOT_H],
     ]);
   });
 

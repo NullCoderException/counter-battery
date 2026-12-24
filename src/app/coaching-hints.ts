@@ -18,31 +18,39 @@ import type {
  */
 
 export type CoachingHintId =
+  | 'command_pips'
   | 'unmoved_damage'
   | 'lock_level'
   | 'origin_zone'
   | 'impact_contact'
+  | 'empty_rack'
   | 'strong_wind';
 
 /** Highest priority first: when several triggers land together, the rest wait for their next trigger. */
 export const COACHING_HINT_PRIORITY: readonly CoachingHintId[] = [
+  'command_pips',
   'unmoved_damage',
   'lock_level',
   'origin_zone',
   'impact_contact',
+  'empty_rack',
   'strong_wind',
 ];
 
 /** One line each, in GLOSSARY.md terms. */
 export const COACHING_HINT_MESSAGES: Readonly<Record<CoachingHintId, string>> = {
+  command_pips:
+    'You have 2 Command Pips (◆ ◆) each turn. Fire, Scoot and Reload cost 1 each, and each Unit can fire once.',
   origin_zone:
     'Every Fire Action reveals roughly where you are: the enemy now holds an Origin Zone around this Unit.',
   lock_level:
     "Counter-Battery Lock rose: staying put tightens the enemy's Origin Zone. Scoot past the ring to reset it.",
   unmoved_damage:
-    'That Unit had not moved since firing. Scoot (M) after a Fire Action to get clear of return fire.',
+    'That Unit had not moved since firing. Keep a Command Pip to Scoot (M) clear of return fire.',
   impact_contact:
     'An Impact Contact marks a hit that damaged a hidden Unit. It stays put and ages over time.',
+  empty_rack:
+    'The MLRS rack is empty after a Salvo. Reload it (R) for 1 Command Pip: before it fires, that includes a free Scoot.',
   strong_wind: 'Strong wind this turn. Check the wind compass before you fire.',
 };
 
@@ -128,10 +136,11 @@ function gainedImpactContact(previous: FactionView, next: FactionView): boolean 
   return next.intel.impactContacts.some((contact) => !known.has(contact.id));
 }
 
-/** The player's turn has just started (or the match has) under strong wind. */
-function strongWindTurnStarted(previous: FactionView | null, next: FactionView): boolean {
+const hasEmptyRack = (unit: FriendlyUnitView): boolean => !unit.destroyed && unit.needsReload;
+
+/** The player's turn has just started, or the match has. */
+function playerTurnStarted(previous: FactionView | null, next: FactionView): boolean {
   if (next.activeSide !== next.viewerSide) return false;
-  if (next.wind.speed < STRONG_WIND_MIN_SPEED_METERS_PER_SEC_SQ) return false;
   return (
     previous === null ||
     previous.turnNumber !== next.turnNumber ||
@@ -139,9 +148,17 @@ function strongWindTurnStarted(previous: FactionView | null, next: FactionView):
   );
 }
 
+function strongWindTurnStarted(previous: FactionView | null, next: FactionView): boolean {
+  return (
+    playerTurnStarted(previous, next) && next.wind.speed >= STRONG_WIND_MIN_SPEED_METERS_PER_SEC_SQ
+  );
+}
+
 function isTriggered(id: CoachingHintId, input: CoachingHintInput): boolean {
   const { previous, next, timeline } = input;
   switch (id) {
+    case 'command_pips':
+      return previous === null && next.activeSide === next.viewerSide;
     case 'unmoved_damage':
       return unmovedUnitTookDamage(next, timeline);
     case 'lock_level':
@@ -150,6 +167,8 @@ function isTriggered(id: CoachingHintId, input: CoachingHintInput): boolean {
       return previous !== null && friendlyUnitFired(previous, next);
     case 'impact_contact':
       return previous !== null && gainedImpactContact(previous, next);
+    case 'empty_rack':
+      return playerTurnStarted(previous, next) && next.friendlyUnits.some(hasEmptyRack);
     case 'strong_wind':
       return strongWindTurnStarted(previous, next);
   }

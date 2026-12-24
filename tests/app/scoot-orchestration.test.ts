@@ -123,7 +123,7 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     const move1Dist = 6;
     const leftAfterMove1 = howBudget - move1Dist;
     expect(root.querySelector('[data-hud-scoot-budget="true"]')?.textContent).toContain(
-      `${howBudget} / ${howBudget} m`,
+      `0 m free · +${howBudget} m for 1 ◆`,
     );
 
     const unit = scootEnterSync.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
@@ -137,6 +137,7 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     expect(root.querySelector('[data-hud-scoot-hover="true"]')?.textContent).toContain(
       `${leftAfterMove1} m left`,
     );
+    expect(root.querySelector('[data-hud-scoot-hover="true"]')?.textContent).toContain('1 ◆');
 
     // Click terrain in Scoot mode -> dispatches authoritative move, plays timeline, defers syncView
     const syncsBeforeMove = stub.syncCalls.length;
@@ -162,9 +163,9 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     const movedHow = postMove1.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
     expect(movedHow.position.x).toBeCloseTo(dest1.x, 3);
     expect(movedHow.remainingBudgetMeters).toBeCloseTo(leftAfterMove1, 1);
-    expect(postMove1.view.activatedUnitId).toBe('north-howitzer');
+    expect(postMove1.view.remainingCommandPips).toBe(1);
     expect(root.querySelector('[data-hud-scoot-budget="true"]')?.textContent).toContain(
-      `${leftAfterMove1} / ${howBudget} m`,
+      `${leftAfterMove1} m free · +${howBudget} m for 1 ◆`,
     );
 
     // Toggle back to Aim via HUD button and Fire -> post-fire smart default auto-enters Scoot!
@@ -197,8 +198,9 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     expect(scootBtn.disabled).toBe(true);
   });
 
-  it('auto-enters Scoot when previewing an MLRS on Reload Cooldown and returns to Aim when selecting a ready Howitzer', async () => {
-    const { stub, hudRoot: root } = setupApp();
+  it('keeps an empty MLRS in Aim while Reload + Fire still fits in the turn, and enters Scoot once it does not', async () => {
+    // A seed whose AI leaves the player's MLRS alive after Turn 1
+    const { stub, hudRoot: root } = setupApp('?fixture=two-unit-battery', { seed: 3, flatTerrain: true });
 
     const mlrsCard = root.querySelector<HTMLButtonElement>('[data-unit-card="north-mlrs"]')!;
     const howitzerCard = root.querySelector<HTMLButtonElement>('[data-unit-card="north-howitzer"]')!;
@@ -212,31 +214,33 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     await drainTimelines(stub);
     expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('scoot');
 
-    // End Turn 1 + AI Turn 1 -> Turn 2 begins with MLRS selected & on Reload Cooldown -> auto-enters Scoot!
+    // End Turn 1 + AI Turn 1 -> Turn 2 begins with MLRS selected, its rack empty and two Command Pips -> Aim, next to Reload
+    endTurnBtn.click(); // Leave 1 ◆ unspent?
     endTurnBtn.click();
     await drainTimelines(stub);
 
     const turn2StartSync = stub.syncCalls[stub.syncCalls.length - 1]!;
     expect(turn2StartSync.interaction.selectedUnitId).toBe('north-mlrs');
-    expect(turn2StartSync.interaction.mode).toBe('scoot');
-    expect(turn2StartSync.interaction.scootField).not.toBeNull();
+    expect(turn2StartSync.interaction.mode).toBe('aim');
 
-    // Preview Howitzer (ready to fire) -> switches back to Aim mode
+    // Select the Howitzer (ready to fire) -> Aim mode; firing it leaves one Command Pip
     howitzerCard.click();
     expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('aim');
+    fireBtn.click();
+    await drainTimelines(stub);
 
-    // Preview MLRS again while still on Reload Cooldown -> auto-enters Scoot mode!
+    // Select the MLRS again: it cannot reload and fire with one Pip -> auto-enters Scoot mode!
     mlrsCard.click();
-    const previewReloadingSync = stub.syncCalls[stub.syncCalls.length - 1]!;
-    expect(previewReloadingSync.interaction.mode).toBe('scoot');
-    expect(previewReloadingSync.interaction.scootField?.unitId).toBe('north-mlrs');
+    const previewEmptySync = stub.syncCalls[stub.syncCalls.length - 1]!;
+    expect(previewEmptySync.interaction.mode).toBe('scoot');
+    expect(previewEmptySync.interaction.scootField?.unitId).toBe('north-mlrs');
     const mlrsBudget = UNIT_PROFILES.mlrs.movementBudgetMeters;
     expect(root.querySelector('[data-hud-scoot-budget="true"]')?.textContent).toContain(
-      `${mlrsBudget} / ${mlrsBudget} m`,
+      `0 m free · +${mlrsBudget} m for 1 ◆`,
     );
   });
 
-  it('does not auto-enter Scoot after firing if Movement Budget was already exhausted pre-fire', async () => {
+  it('does not auto-enter Scoot after firing once the last Command Pip is spent', async () => {
     const { stub, hudRoot: root } = setupApp();
 
     const scootBtn = root.querySelector<HTMLButtonElement>('[data-hud-mode-btn="scoot"]')!;
@@ -258,12 +262,13 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     );
     await drainTimelines(stub);
 
-    // Budget is now 0 m -> auto-returns to Aim so player can immediately fire
+    // Budget is now 0 m -> auto-returns to Aim so player can immediately fire. The other Command Pip
+    // could still buy a second Scoot.
     expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('aim');
     expect(aimBtn.dataset.active).toBe('true');
-    expect(scootBtn.disabled).toBe(true);
+    expect(scootBtn.disabled).toBe(false);
 
-    // Fire with 0 m budget -> stays in Aim mode (does NOT auto-enter Scoot)
+    // Fire with the last Pip and 0 m left -> stays in Aim mode (does NOT auto-enter Scoot)
     fireBtn.click();
     await drainTimelines(stub);
     expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('aim');
@@ -283,6 +288,7 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
       onLoadLastShot: () => {},
       onToggleGhostArc: () => {},
       onFire: () => fireCalls.push(1),
+      onReload: () => fireCalls.push(1),
       onEndTurn: () => {},
       onFocusBookmark: () => {},
       onFocusIntel: () => {},
@@ -311,15 +317,17 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
       opposingUnits: baseView.opposingUnits,
       intel: baseView.intel,
       selectedUnitId: 'north-howitzer',
-      activatedUnitId: null,
+      commandPipsPerTurn: 2,
+      remainingCommandPips: 2,
       mode: 'aim',
       draftAim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
       arcPreset: 'standard',
       clipRisk: null,
       canFire: true,
       canScoot: false,
-      hasUnusedFireAction: true,
-      confirmingHoldFire: false,
+      canReload: false,
+      hasUnspentCommandPips: true,
+      confirmingEndTurn: false,
       lastShotAim: null,
       showGhostArc: false,
       hoveredScootPath: null,

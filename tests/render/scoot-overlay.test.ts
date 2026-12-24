@@ -78,7 +78,7 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
             z: -49,
             hp: 100,
             remainingBudgetMeters: 30,
-            reloadCooldownTurns: 0,
+            needsReload: false,
             isPinned: false,
             fireActionSpent: true,
             counterBatteryLockLevel: 1,
@@ -93,7 +93,7 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
             z: -50,
             hp: 70,
             remainingBudgetMeters: 48,
-            reloadCooldownTurns: 0,
+            needsReload: false,
             isPinned: false,
             fireActionSpent: false,
             counterBatteryLockLevel: 1,
@@ -108,7 +108,7 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
             z: 70,
             hp: 100,
             remainingBudgetMeters: 30,
-            reloadCooldownTurns: 0,
+            needsReload: false,
             isPinned: false,
             fireActionSpent: false,
             counterBatteryLockLevel: 1,
@@ -123,7 +123,7 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
             z: 70,
             hp: 70,
             remainingBudgetMeters: 48,
-            reloadCooldownTurns: 0,
+            needsReload: false,
             isPinned: false,
             fireActionSpent: false,
             counterBatteryLockLevel: 1,
@@ -140,7 +140,7 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
 
     expect(hovered.valid).toBe(true);
     expect(hovered.clearsScootLock).toBe(true);
-    expect(formatRemainingBudgetLabel(hovered)).toBe('12m left · ✓');
+    expect(formatRemainingBudgetLabel(hovered)).toBe('0 ◆ · 12m left · ✓');
 
     expect(buildScootFootprintFillPositions(field, view.terrain).length).toBeGreaterThan(0);
     expect(buildScootPerimeterPositions(field, view.terrain).length).toBeGreaterThan(0);
@@ -162,7 +162,7 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
     expect(overlay.hoverPathLine.visible).toBe(true);
     expect(overlay.destinationRing.visible).toBe(true);
     expect(overlay.budgetReadoutSprite.visible).toBe(true);
-    expect(overlay.budgetReadoutSprite.userData.label).toBe('12m left · ✓');
+    expect(overlay.budgetReadoutSprite.userData.label).toBe('0 ◆ · 12m left · ✓');
     expect(overlay.pinnedGroup.children).toHaveLength(0);
 
     // Switching to Aim mode hides the scoot footprint cleanly
@@ -203,7 +203,7 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
             z: -49,
             hp: 100,
             remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters,
-            reloadCooldownTurns: 0,
+            needsReload: false,
             isPinned: false,
             fireActionSpent: false,
             counterBatteryLockLevel: 1,
@@ -218,7 +218,7 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
             z: -50,
             hp: 70,
             remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
-            reloadCooldownTurns: 0,
+            needsReload: false,
             isPinned: false,
             fireActionSpent: false,
             counterBatteryLockLevel: 1,
@@ -233,7 +233,7 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
             z: 70,
             hp: 100,
             remainingBudgetMeters: 30,
-            reloadCooldownTurns: 0,
+            needsReload: false,
             isPinned: false,
             fireActionSpent: false,
             counterBatteryLockLevel: 1,
@@ -248,7 +248,7 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
             z: 70,
             hp: 70,
             remainingBudgetMeters: 48,
-            reloadCooldownTurns: 0,
+            needsReload: false,
             isPinned: false,
             fireActionSpent: false,
             counterBatteryLockLevel: 1,
@@ -289,6 +289,7 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
       ],
       costMeters: 20.1,
       remainingBudgetMeters: 9.9,
+      commandPipCost: 1,
       lockResetCleared: true,
     };
 

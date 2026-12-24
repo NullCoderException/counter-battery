@@ -1,6 +1,7 @@
 import {
   AI_DIFFICULTY_PRESETS,
   BALLISTICS_CONFIG,
+  COUNTER_BATTERY_CONFIG,
   BATTLEFIELD_CONFIG,
   DEFAULT_DIFFICULTY_PRESET,
   UNIT_PROFILES,
@@ -10,6 +11,7 @@ import {
   type AiHoldFireReason,
   type AiTurnSummary,
   type AimSolution,
+  type CounterBatteryLockLevel,
   type DifficultyPreset,
   type FactionSide,
   type FactionView,
@@ -41,7 +43,7 @@ import { computeUnitWindAccel } from './wind';
  * Serializable, strictly ADR-0001-compliant AI epistemic memory.
  *
  * INVARIANTS:
- * - NEVER stores hidden opposing Unit coordinates, HP, cooldowns, or activation state.
+ * - NEVER stores hidden opposing Unit coordinates, HP, rack state, or Command Pips.
  * - NEVER stores or intersects superseded Origin Zones (consumes only current `FactionView(side)`).
  * - Stores ONLY the AI's own probed empty landing spots (with the round and the radius its own
  *   shot cleared) and own Unit scoot headings.
@@ -66,11 +68,28 @@ export function createEmptyAiMemory(): AiEpistemicMemory {
   };
 }
 
-export interface AiTurnPlan {
-  readonly kind: 'fire' | 'hold_fire';
-  readonly unitId: UnitId | null;
+/** A safe firing solution for one Unit, and how much the AI trusts the intel behind it. */
+export interface AiShot {
+  readonly unitId: UnitId;
+  readonly aim: AimSolution;
+  /** Worth of the shot, about 0.2 (a blind probe) to 1.5 (a Unit known to sit still). */
+  readonly worth: number;
+  /** Set when the Unit has to Scoot here first to get a clear arc (the move costs a Command Pip). */
   readonly preFireMoveDestination: Vec2 | null;
-  readonly aim: AimSolution | null;
+}
+
+/**
+ * One step of a turn plan. A `scoot` names only the Unit: its destination is chosen when the
+ * step runs, from the view after any Fire Action before it.
+ */
+export type AiPlanStep =
+  | { readonly type: 'fire'; readonly shot: AiShot }
+  | { readonly type: 'reload'; readonly unitId: UnitId }
+  | { readonly type: 'scoot'; readonly unitId: UnitId };
+
+/** What the AI means to do with its Command Pips this turn, in order. Empty means hold. */
+export interface AiTurnPlan {
+  readonly steps: readonly AiPlanStep[];
 }
 
 interface TargetRegion {
@@ -80,6 +99,8 @@ interface TargetRegion {
   readonly isPinpoint: boolean;
   readonly isTurn1BlindProbe: boolean;
   readonly priorityScore: number;
+  /** Ladder score to judge a shot's worth by, when `priorityScore` carries a bonus that says nothing about confidence. */
+  readonly worthScore?: number;
   /** Source intel of an `origin_zone` region. */
   readonly originZone?: OriginZoneIntel;
   /** Aim point chosen by scoot prediction; when set it replaces sampling inside the region. */
@@ -349,29 +370,29 @@ export function isAiAimStrictlySafe(
 }
 
 /**
- * Cross-turn Activation deduction (`Standard` / `Veteran`):
- * When the AI holds a recent Impact Contact (`ageTurns <= 1`) AND the player's intervening turn
- * produced a Fresh (`ageTurns === 0`) Origin Zone strictly far from that Impact Contact,
- * single-Unit Activation implies the player activated another Unit—so the damaged Unit
- * at the Impact Contact could NOT have scooted!
+ * Command Pip deduction (`Standard` / `Veteran`, issue #111, ADR-0006).
+ *
+ * Every Fire Action plots a Fresh (`ageTurns === 0`) Origin Zone and costs one Command Pip, and
+ * a Unit starts its turn with no Movement Budget. So when the opponent's last turn plotted as
+ * many Fresh Origin Zones as it had Pips, none was left for a Scoot: no opposing Unit has moved
+ * since the AI last looked. Everything read here is in the AI's own `FactionView`.
  */
+export function opponentSpentEveryPipFiring(view: FactionView): boolean {
+  const fresh = view.intel.originZones.filter((z) => z.ageTurns === 0).length;
+  return fresh >= view.commandPipsPerTurn;
+}
+
+/** An Impact Contact from the AI's last turn marks a Unit that has not moved since (see above). */
 export function isImpactContactDeducedStationary(
   contact: ImpactContactIntel,
-  freshOriginZones: readonly OriginZoneIntel[],
+  view: FactionView,
 ): boolean {
-  if (contact.ageTurns > 1 || freshOriginZones.length === 0) return false;
-  for (const oz of freshOriginZones) {
-    const dist = Math.hypot(contact.position.x - oz.center.x, contact.position.z - oz.center.z);
-    if (dist > oz.radiusMeters + 16) {
-      return true;
-    }
-  }
-  return false;
+  return contact.ageTurns <= 1 && opponentSpentEveryPipFiring(view);
 }
 
 /**
  * Implements the #20 Section 6 intel priority ladder strictly from `aiView.intel`:
- * (1) High-confidence recent Impact Contacts (boosted by cross-turn Activation deduction on Standard/Veteran)
+ * (1) High-confidence recent Impact Contacts (boosted by Command Pip deduction on Standard/Veteran)
  * (2) Fresh Lock L2-3 and tight Fresh MLRS Origin Zones
  * (3) Fresh wide Howitzer Origin Zones
  * (4) Aging intel (Contacts + Origin Zones)
@@ -383,16 +404,13 @@ function buildPrioritizedTargetRegions(
 ): TargetRegion[] {
   const preset = AI_DIFFICULTY_PRESETS[difficulty];
   const regions: TargetRegion[] = [];
-  const freshOriginZones = view.intel.originZones.filter((z) => z.freshness === 'fresh');
   const hasFreshOrAgingIntel =
     view.intel.impactContacts.some((c) => c.freshness !== 'stale') ||
     view.intel.originZones.some((z) => z.freshness !== 'stale');
 
   // Impact Contacts (Tier 1 for recent <= 1 turn, Tier 4 for older Aging)
   for (const ic of view.intel.impactContacts) {
-    const deduced =
-      preset.crossTurnActivationDeduction &&
-      isImpactContactDeducedStationary(ic, freshOriginZones);
+    const deduced = preset.commandPipDeduction && isImpactContactDeducedStationary(ic, view);
     const bandScore = HIT_BAND_WEIGHT[ic.hitBand];
     const isRecent = ic.ageTurns <= 1;
     const baseScore = deduced
@@ -558,9 +576,9 @@ function sampleTargetPointInRegion(
 }
 
 /**
- * Role-matched Howitzer vs. MLRS Activation ordering (#20 Section 6):
- * - MLRS preferred for in-range area saturation of wider uncertain zones when mobile and off cooldown.
- * - Howitzer preferred for >235m range, pinpoint targets, Turn 1 low-signature probing, or when MLRS is reloading/Pinned.
+ * Role-matched Howitzer vs. MLRS ordering (#20 Section 6):
+ * - MLRS preferred for in-range area saturation of wider uncertain zones when mobile.
+ * - Howitzer preferred for >235m range, pinpoint targets, Turn 1 low-signature probing, or when the MLRS is Pinned.
  */
 function orderShootersForTarget(
   view: FactionView,
@@ -612,6 +630,12 @@ const SCOOT_PREDICTION_MIN_SAMPLES = 8;
  */
 const SCOOT_PREDICTION_STAY_CHANCE = { locked: 0.6, opening: 0.3, scooting: 0.05 } as const;
 const SCOOT_PREDICTION_OPENING_ROUNDS = 2;
+/**
+ * A Fresh zone's Unit had one Command Pip left after firing, so it is at most one Movement Budget
+ * away. Each turn a zone has aged, its Unit had a full Pool and has not fired: this is the assumed
+ * chance per such turn that it drove one more leg.
+ */
+const SCOOT_PREDICTION_EXTRA_LEG_CHANCE = 0.25;
 /** Share of a clean miss's Splash radius treated as proven empty (the rest allows for terrain height). */
 const SCOOT_PREDICTION_PROBE_CLEAR_FRACTION = 0.9;
 /** Extra reach credited to an MLRS Salvo for its dispersion when scoring an aim point. */
@@ -621,7 +645,7 @@ const SCOOT_PREDICTION_EDGE_DISCOUNT = 0.5;
 /** Ranking of predicted zones: above unpredicted zones, below recent Impact Contacts. */
 const SCOOT_PREDICTION_BASE_SCORE = 700;
 const SCOOT_PREDICTION_COVERAGE_SCORE = 250;
-const SCOOT_PREDICTION_HOWITZER_FOCUS_SCORE = 100;
+const SCOOT_PREDICTION_MLRS_FOCUS_SCORE = 100;
 
 /**
  * Scoot prediction (issue #75, `AiDifficultyConfig.scootPrediction`): estimates where the Unit behind
@@ -629,8 +653,9 @@ const SCOOT_PREDICTION_HOWITZER_FOCUS_SCORE = 100;
  *
  * Fair by construction (ADR-0001, ADR-0002). Inputs are one current Origin Zone from
  * `FactionView(side)`, the rules every player knows (the firing point lies inside the zone; a Unit
- * that scoots to reset its lock ends between its lock-reset ring and its Movement Budget away), the
- * visible terrain and wrecks, and the AI's own clean misses since the zone appeared. It never reads a
+ * that scoots to reset its lock ends between its lock-reset ring and its Movement Budget away; a
+ * Fire Action leaves one Command Pip, so one top-up at most), the visible terrain and wrecks, and
+ * the AI's own clean misses since the zone appeared. It never reads a
  * hidden position and never combines the zone with a superseded one.
  *
  * `coverage` is the share of the estimate inside the blast, weighted for Splash falloff (0..1).
@@ -645,12 +670,17 @@ function predictScootedTarget(
 ): { readonly target: Vec2; readonly coverage: number } | null {
   const preset = AI_DIFFICULTY_PRESETS[difficulty];
   const profile = UNIT_PROFILES[zone.unitClass];
-  const stayChance =
-    zone.lockLevel > 1
+  // Command Pip deduction: a Fresh zone whose side spent every Pip firing still holds its Unit.
+  const knownStationary =
+    preset.commandPipDeduction && zone.ageTurns === 0 && opponentSpentEveryPipFiring(view);
+  const stayChance = knownStationary
+    ? 1
+    : zone.lockLevel > 1
       ? SCOOT_PREDICTION_STAY_CHANCE.locked
       : zone.createdOnTurn <= SCOOT_PREDICTION_OPENING_ROUNDS
         ? SCOOT_PREDICTION_STAY_CHANCE.opening
         : SCOOT_PREDICTION_STAY_CHANCE.scooting;
+  const extraLegChance = Math.min(0.6, zone.ageTurns * SCOOT_PREDICTION_EXTRA_LEG_CHANCE);
   const maxScoot = profile.movementBudgetMeters;
   const farBias = Math.max(0, Math.min(1, preset.scootPredictionFarBias));
   const minScoot =
@@ -668,18 +698,25 @@ function predictScootedTarget(
   const xs: number[] = [];
   const zs: number[] = [];
   for (let i = 0; i < SCOOT_PREDICTION_SAMPLES; i += 1) {
-    // Always draw the same five numbers so the PRNG stream does not depend on which guesses survive.
+    // Always draw the same eight numbers so the PRNG stream does not depend on which guesses survive.
     const fireAngle = prng.next() * Math.PI * 2;
     const fireDist = Math.sqrt(prng.next()) * zone.radiusMeters;
     const stays = prng.next() < stayChance;
     const scootAngle = prng.next() * Math.PI * 2;
     const scootDist = minScoot + prng.next() * (maxScoot - minScoot);
+    const extraLeg = prng.next() < extraLegChance;
+    const extraAngle = prng.next() * Math.PI * 2;
+    const extraDist = prng.next() * maxScoot;
 
     let x = zone.center.x + Math.cos(fireAngle) * fireDist;
     let z = zone.center.z + Math.sin(fireAngle) * fireDist;
     if (!stays) {
       x += Math.cos(scootAngle) * scootDist;
       z += Math.sin(scootAngle) * scootDist;
+      if (extraLeg) {
+        x += Math.cos(extraAngle) * extraDist;
+        z += Math.sin(extraAngle) * extraDist;
+      }
     }
 
     if (x < PLAYABLE_MIN || x > PLAYABLE_MAX || z < PLAYABLE_MIN || z > PLAYABLE_MAX) continue;
@@ -765,14 +802,16 @@ function applyScootPrediction(
 
     const predicted = predictScootedTarget(view, difficulty, zone, memory, prng, blastRadiusMeters);
     if (!predicted) return region;
+    const worthScore =
+      SCOOT_PREDICTION_BASE_SCORE + SCOOT_PREDICTION_COVERAGE_SCORE * predicted.coverage;
     return {
       ...region,
       predictedTarget: predicted.target,
+      worthScore,
       priorityScore:
-        SCOOT_PREDICTION_BASE_SCORE +
-        SCOOT_PREDICTION_COVERAGE_SCORE * predicted.coverage +
-        (preset.howitzerFocus && zone.unitClass === 'howitzer'
-          ? SCOOT_PREDICTION_HOWITZER_FOCUS_SCORE
+        worthScore +
+        (preset.mlrsFocus && zone.unitClass === 'mlrs'
+          ? SCOOT_PREDICTION_MLRS_FOCUS_SCORE
           : 0),
     };
   });
@@ -872,13 +911,13 @@ function findPreFireScootAndAim(
   target2d: Vec2,
   prng: Prng,
 ): { readonly destination: Vec2; readonly aim: AimSolution } | null {
-  if (shooter.isPinned || shooter.remainingBudgetMeters < 4) return null;
+  if (shooter.isPinned) return null;
 
   const field = computeScootFieldImpl(view, shooter.id);
-  if (field.isPinned) return null;
+  if (field.isPinned || field.reachBudgetMeters < 4) return null;
 
   const siblings = livingSiblings(view, shooter.id);
-  const maxCost = shooter.remainingBudgetMeters;
+  const maxCost = field.reachBudgetMeters;
   const candidates: Array<{ x: number; z: number; score: number }> = [];
 
   for (let iz = 4; iz < GRID_CELLS - 4; iz += 2) {
@@ -924,8 +963,10 @@ function findPreFireScootAndAim(
  *
  * Used for:
  * - Post-fire Scoot to clear spatial `>= 50%` Counter-Battery Lock (`9 m` Howitzer / `14 m` MLRS)
- * - Solo-MLRS Reload Cooldown repositioning
- * - Held-fire defensive repositioning when exposed
+ * - Repositioning a Unit that is exposed or has no shot
+ *
+ * `freeOnly` keeps to Movement Budget already bought, so the Scoot costs no Command Pip.
+ * Whether to Scoot at all is the turn plan's decision (`planAiTurnFromView`).
  */
 export function chooseAiScootDestination(
   view: FactionView,
@@ -933,37 +974,19 @@ export function chooseAiScootDestination(
   unit: FriendlyUnitView,
   memory: AiEpistemicMemory,
   prng: Prng,
-  reason: 'post_fire' | 'reposition',
+  freeOnly = false,
 ): Vec2 | null {
-  if (unit.destroyed || unit.isPinned || unit.remainingBudgetMeters < 2) {
-    return null;
-  }
+  if (unit.destroyed || unit.isPinned) return null;
 
   const preset = AI_DIFFICULTY_PRESETS[difficulty];
-
-  // Decide whether this preset elects to post-fire Scoot
-  if (reason === 'post_fire') {
-    const damaged = unit.hp < unit.maxHp;
-    if (unit.unitClass === 'mlrs') {
-      if (!damaged && prng.next() >= preset.mlrsPostFireScootProbability) {
-        return null;
-      }
-    } else {
-      const forcedByLock = unit.counterBatteryLockLevel >= preset.howitzerMinLockLevelToForceScoot;
-      if (!damaged && !forcedByLock && prng.next() >= preset.howitzerPostFireScootOnExposedProbability) {
-        return null;
-      }
-    }
-  }
-
   const field = computeScootFieldImpl(view, unit.id);
-  if (field.isPinned) return null;
+  const maxCost = freeOnly ? field.remainingBudgetMeters : field.reachBudgetMeters;
+  if (field.isPinned || maxCost < 2) return null;
 
   const siblings = livingSiblings(view, unit.id);
   const prevDir = memory.lastScootDirByUnit[unit.id] ?? null;
   const anchor = unit.lastFiredPosition ?? { x: unit.position.x, z: unit.position.z };
   const clearanceDist = unit.scootClearanceRadiusMeters;
-  const maxCost = unit.remainingBudgetMeters;
 
   // Build quick set of steep-adjacent cells so AI avoids parking right inside a future Pin trap
   const steepCells = new Set<number>();
@@ -994,7 +1017,8 @@ export function chooseAiScootDestination(
 
       // Primary objective: clear spatial >= 50% Lock Reset ring (9m Howitzer / 14m MLRS)
       if (distFromAnchor >= clearanceDist) {
-        score += 110 + Math.min(18, (distFromAnchor - clearanceDist) * 1.1);
+        score +=
+          110 + preset.scootDistanceWeight * Math.min(18, (distFromAnchor - clearanceDist) * 1.1);
       } else {
         score += (distFromAnchor / Math.max(1, clearanceDist)) * 55;
       }
@@ -1034,7 +1058,7 @@ export function chooseAiScootDestination(
         const dirZ = (z - unit.position.z) / distFromCurr;
         const dot = dirX * prevDir.x + dirZ * prevDir.z;
         // Penalize continuing straight (+1) or reversing identically (-1); reward perpendicular turns (dot ~ 0)
-        score -= Math.abs(dot) * 26;
+        score -= Math.abs(dot) * TRACK_REPEAT_PENALTY;
       }
 
       // Small deterministic PRNG jitter so paths vary unpredictably across turns
@@ -1054,10 +1078,157 @@ export function chooseAiScootDestination(
   return sample.valid ? bestDest : null;
 }
 
+// ---------------------------------------------------------------------------
+// 2-Pip turn planning (issue #111, ADR-0006)
+// ---------------------------------------------------------------------------
+
+/** Ladder score at which the AI counts a target as high-confidence, as a fraction of 1000. */
+const HIGH_CONFIDENCE_SHOT = 0.8;
+/** Extra worth per point of confidence above that: what makes a second Fire Action worth its risk. */
+const HIGH_CONFIDENCE_BONUS = 2;
+/** A shot by the Unit that suits its target less (`orderShootersForTarget`) is worth this much of it. */
+const ROLE_MISMATCH_WORTH = 0.9;
+/** Worth of ending the turn with a rack loaded that started it empty. */
+const RELOAD_WORTH = 0.3;
+/** Added when that rack is the only loaded weapon the Battery would have next turn. */
+const SOLE_WEAPON_RELOAD_BONUS = 0.3;
+/** An Origin Zone this wide costs 1 exposure; tighter zones cost more, wider ones less. */
+const EXPOSURE_REFERENCE_RADIUS_METERS = 15;
+/** A Unit still inside a zone it gave away on an earlier turn: the opponent's fix on it has aged. */
+const STALE_EXPOSURE_WEIGHT = 0.5;
+/** A Unit that has already been hit is one the opponent has found. */
+const DAMAGED_EXPOSURE_FACTOR = 1.5;
+/**
+ * How much Veteran dislikes a Scoot along the line of its last one. Strong enough to break ties
+ * between similar spots, not to send a Unit to clearly worse ground.
+ */
+const TRACK_REPEAT_PENALTY = 10;
+/** A Battery down to its last Unit has nothing to protect by hiding: it must trade to win. */
+const LAST_UNIT_EXPOSURE_FACTOR = 0.5;
+
+function shotWorth(region: TargetRegion): number {
+  const confidence = Math.max(0.1, Math.min(1.1, (region.worthScore ?? region.priorityScore) / 1000));
+  return confidence + Math.max(0, confidence - HIGH_CONFIDENCE_SHOT) * HIGH_CONFIDENCE_BONUS;
+}
+
+/** Lock Level the Unit's next Fire Action from where it stands would give its Origin Zone. */
+function nextLockLevel(unit: FriendlyUnitView): CounterBatteryLockLevel {
+  if (unit.lastFiredPosition === null || unit.lockResetCleared) return 1;
+  return unit.counterBatteryLockLevel === 1 ? 2 : 3;
+}
+
+/**
+ * How badly placed a Unit is if it ends the turn where it stands, from the size of the Origin
+ * Zone the opponent holds on it (its own Lock Level and class say how big: ADR-0002).
+ */
+function exposureOf(unit: FriendlyUnitView, firesThisTurn: boolean): number {
+  let level: CounterBatteryLockLevel;
+  let weight: number;
+  if (firesThisTurn) {
+    level = nextLockLevel(unit);
+    weight = 1;
+  } else if (unit.lastFiredPosition !== null && !unit.lockResetCleared) {
+    level = unit.counterBatteryLockLevel;
+    weight = STALE_EXPOSURE_WEIGHT;
+  } else {
+    return 0;
+  }
+  const radius = Math.max(
+    COUNTER_BATTERY_CONFIG.originZoneMinRadiusMeters,
+    COUNTER_BATTERY_CONFIG.originZoneBaseRadiusMeters[unit.unitClass] *
+      COUNTER_BATTERY_CONFIG.lockLevelRadiusMultiplier[level],
+  );
+  return (
+    weight *
+    (EXPOSURE_REFERENCE_RADIUS_METERS / radius) *
+    (unit.hp < unit.maxHp ? DAMAGED_EXPOSURE_FACTOR : 1)
+  );
+}
+
+/**
+ * Finds a safe shot for as many of `shooters` as possible, working down the intel ladder. A Unit
+ * takes the first region it can hit, so two Units usually share the best target.
+ */
+function collectShots(
+  view: FactionView,
+  difficulty: DifficultyPreset,
+  shooters: readonly FriendlyUnitView[],
+  regions: readonly TargetRegion[],
+  memory: AiEpistemicMemory,
+  prng: Prng,
+): Map<UnitId, AiShot> {
+  const shots = new Map<UnitId, AiShot>();
+  for (const region of regions) {
+    const pending = shooters.filter((u) => !shots.has(u.id));
+    if (pending.length === 0) break;
+    const target2d = sampleTargetPointInRegion(view, difficulty, region, memory, prng);
+    const ordered = orderShootersForTarget(view, difficulty, pending, region, target2d);
+    ordered.forEach((shooter, rank) => {
+      const aim = findSafeAimForShooter(view, difficulty, shooter, target2d, prng);
+      if (!aim) return;
+      shots.set(shooter.id, {
+        unitId: shooter.id,
+        aim,
+        worth: shotWorth(region) * (rank === 0 ? 1 : ROLE_MISMATCH_WORTH),
+        preFireMoveDestination: null,
+      });
+    });
+  }
+  return shots;
+}
+
+/** No Unit has an arc from where it stands: the first shot that a pre-fire Scoot opens, if any. */
+function findMovedShot(
+  view: FactionView,
+  difficulty: DifficultyPreset,
+  shooters: readonly FriendlyUnitView[],
+  regions: readonly TargetRegion[],
+  memory: AiEpistemicMemory,
+  prng: Prng,
+): AiShot | null {
+  for (const region of regions) {
+    const target2d = sampleTargetPointInRegion(view, difficulty, region, memory, prng);
+    for (const shooter of orderShootersForTarget(view, difficulty, shooters, region, target2d)) {
+      const moved = findPreFireScootAndAim(view, difficulty, shooter, target2d, prng);
+      if (moved) {
+        return {
+          unitId: shooter.id,
+          aim: moved.aim,
+          worth: shotWorth(region),
+          preFireMoveDestination: moved.destination,
+        };
+      }
+    }
+  }
+  return null;
+}
+
+/** Where a plan leaves one Unit. Two plans that leave every Unit alike are the same plan. */
+interface PlannedUnitState {
+  fired: boolean;
+  loaded: boolean;
+  /** Out of its Origin Zone by the end of the turn: it Scooted and has not fired since, or drives `freeBudget`. */
+  cleared: boolean;
+  /** A Movement Budget that came with a Manual Reload, driven for free once the turn's orders are done. */
+  freeBudget: boolean;
+}
+
+interface PlanDraft {
+  readonly steps: readonly AiPlanStep[];
+  readonly units: ReadonlyMap<UnitId, PlannedUnitState>;
+  readonly fireWorth: number;
+}
+
 /**
  * Full Fair AI Commander turn planner consuming EXCLUSIVELY `FactionView(side)`,
  * explicit `difficulty`, serializable `AiEpistemicMemory`, and its own `sfc32` PRNG
  * (`ADR-0001`, `ADR-0002`, `ADR-0005`).
+ *
+ * It lists every way to spend the turn's Command Pips on Fire Actions, Manual Reloads and Scoots
+ * (`Fire + Scoot`, `Fire + Fire`, `Fire + Reload`, `Reload + Fire`, `Reload + Scoot`,
+ * `Scoot + Scoot` and the shorter ones), and takes the one worth most: the worth of its shots and
+ * of a rack reloaded for next turn, less `exposureAversion` times the exposure of every Unit it
+ * leaves inside an Origin Zone, plus up to `planNoise` of misjudgement.
  */
 export function planAiTurnFromView(
   aiView: FactionView,
@@ -1065,98 +1236,109 @@ export function planAiTurnFromView(
   memory: AiEpistemicMemory,
   prng: Prng,
 ): AiTurnPlan {
+  const preset = AI_DIFFICULTY_PRESETS[difficulty];
   const livingUnits = aiView.friendlyUnits.filter((u) => !u.destroyed);
-  if (livingUnits.length === 0) {
-    return { kind: 'hold_fire', unitId: null, preFireMoveDestination: null, aim: null };
-  }
+  const pips = aiView.remainingCommandPips;
+  if (livingUnits.length === 0 || pips < 1) return { steps: [] };
 
-  const readyUnits = livingUnits.filter(
-    (u) => !u.fireActionSpent && u.reloadCooldownTurns === 0,
+  // An empty rack can be reloaded this turn, so it still gets a shot worked out.
+  const shooters = livingUnits.filter(
+    (u) => UNIT_PROFILES[u.unitClass].salvoCount > 0 && !u.fireActionSpent,
   );
-
-  // If no Unit can legally fire (e.g., solo MLRS on passive Reload Cooldown), perform Scoot-Only repositioning
-  if (readyUnits.length === 0) {
-    const mobileUnit = livingUnits.find((u) => !u.isPinned && u.remainingBudgetMeters >= 2) ?? null;
-    if (mobileUnit) {
-      const dest = chooseAiScootDestination(aiView, difficulty, mobileUnit, memory, prng, 'reposition');
-      if (dest) {
-        return {
-          kind: 'hold_fire',
-          unitId: mobileUnit.id,
-          preFireMoveDestination: dest,
-          aim: null,
-        };
-      }
-    }
-    return { kind: 'hold_fire', unitId: null, preFireMoveDestination: null, aim: null };
-  }
-
   let regions = buildPrioritizedTargetRegions(aiView, difficulty);
-  if (regions.length === 0) {
-    // Zero Battlefield Intel (e.g., flat-terrain fixture with no Deployment Zone or radar contact)
-    return { kind: 'hold_fire', unitId: null, preFireMoveDestination: null, aim: null };
+  if (preset.scootPrediction && regions.length > 0) {
+    regions = applyScootPrediction(aiView, difficulty, regions, shooters, memory, prng);
   }
-  if (AI_DIFFICULTY_PRESETS[difficulty].scootPrediction) {
-    regions = applyScootPrediction(aiView, difficulty, regions, readyUnits, memory, prng);
-  }
+  const shots = collectShots(aiView, difficulty, shooters, regions, memory, prng);
 
-  // Evaluate prioritized intel regions in order until a strictly safe legal shot is found
-  for (const region of regions) {
-    const target2d = sampleTargetPointInRegion(aiView, difficulty, region, memory, prng);
-    const orderedShooters = orderShootersForTarget(aiView, difficulty, readyUnits, region, target2d);
+  const start = new Map<UnitId, PlannedUnitState>(
+    livingUnits.map((u) => [u.id, { fired: false, loaded: !u.needsReload, cleared: false, freeBudget: false }]),
+  );
+  const exposureAt = (unit: FriendlyUnitView, state: PlannedUnitState): number =>
+    state.cleared ? 0 : exposureOf(unit, state.fired);
 
-    // First pass: check direct firing from current position
-    for (const shooter of orderedShooters) {
-      const aim = findSafeAimForShooter(aiView, difficulty, shooter, target2d, prng);
-      if (aim) {
-        return {
-          kind: 'fire',
-          unitId: shooter.id,
-          preFireMoveDestination: null,
-          aim,
-        };
-      }
-    }
+  // Depth-first over the Pips: each draft is extended by every action still open to it.
+  const drafts = new Map<string, PlanDraft>();
+  const visit = (draft: PlanDraft, pipsLeft: number): void => {
+    const key = livingUnits
+      .map((u) => {
+        const st = draft.units.get(u.id)!;
+        return `${st.fired ? 'f' : '-'}${st.loaded ? 'l' : '-'}${st.cleared ? 'c' : '-'}`;
+      })
+      .join('|');
+    if (!drafts.has(key)) drafts.set(key, draft);
+    if (pipsLeft < 1) return;
 
-    // Second pass: spend pre-fire Movement Budget to clear blocked arcs or get in range
-    for (const shooter of orderedShooters) {
-      const movedShot = findPreFireScootAndAim(aiView, difficulty, shooter, target2d, prng);
-      if (movedShot) {
-        return {
-          kind: 'fire',
-          unitId: shooter.id,
-          preFireMoveDestination: movedShot.destination,
-          aim: movedShot.aim,
-        };
-      }
-    }
-  }
-
-  // No safe legal firing solution exists for any Unit -> Scoot Only reposition if mobile, else hold fire
-  const fallbackMobile =
-    readyUnits.find((u) => !u.isPinned && u.remainingBudgetMeters >= 2) ??
-    livingUnits.find((u) => !u.isPinned && u.remainingBudgetMeters >= 2) ??
-    null;
-  if (fallbackMobile) {
-    const dest = chooseAiScootDestination(
-      aiView,
-      difficulty,
-      fallbackMobile,
-      memory,
-      prng,
-      'reposition',
-    );
-    if (dest) {
-      return {
-        kind: 'hold_fire',
-        unitId: fallbackMobile.id,
-        preFireMoveDestination: dest,
-        aim: null,
+    for (const unit of livingUnits) {
+      const st = draft.units.get(unit.id)!;
+      const extend = (step: AiPlanStep, next: PlannedUnitState, worth = 0): void => {
+        const units = new Map(draft.units);
+        units.set(unit.id, next);
+        visit({ steps: [...draft.steps, step], units, fireWorth: draft.fireWorth + worth }, pipsLeft - 1);
       };
+      const shot = shots.get(unit.id);
+      if (shot && st.loaded && !st.fired) {
+        const emptied = UNIT_PROFILES[unit.unitClass].requiresManualReload;
+        extend(
+          { type: 'fire', shot },
+          { ...st, fired: true, loaded: !emptied, cleared: st.freeBudget },
+          shot.worth,
+        );
+      }
+      if (!st.loaded) {
+        const freeBudget = !st.fired && !unit.isPinned;
+        extend(
+          { type: 'reload', unitId: unit.id },
+          { ...st, loaded: true, cleared: st.cleared || freeBudget, freeBudget },
+        );
+      }
+      if (!unit.isPinned && !st.cleared && exposureAt(unit, st) > 0) {
+        extend({ type: 'scoot', unitId: unit.id }, { ...st, cleared: true });
+      }
+    }
+  };
+  visit({ steps: [], units: start, fireWorth: 0 }, pips);
+
+  const lastUnitFactor = livingUnits.length === 1 ? LAST_UNIT_EXPOSURE_FACTOR : 1;
+  let best: PlanDraft | null = null;
+  let bestWorth = Number.NEGATIVE_INFINITY;
+  for (const draft of drafts.values()) {
+    let worth = draft.fireWorth;
+    let exposure = 0;
+    let loadedWeapons = 0;
+    let reloadedRacks = 0;
+    for (const unit of livingUnits) {
+      const st = draft.units.get(unit.id)!;
+      exposure += exposureAt(unit, st);
+      if (UNIT_PROFILES[unit.unitClass].salvoCount > 0 && st.loaded) loadedWeapons += 1;
+      if (unit.needsReload && st.loaded) reloadedRacks += 1;
+    }
+    if (reloadedRacks > 0) {
+      worth += RELOAD_WORTH * reloadedRacks;
+      if (loadedWeapons === reloadedRacks) worth += SOLE_WEAPON_RELOAD_BONUS;
+    }
+    worth -= preset.exposureAversion * lastUnitFactor * exposure;
+    // Always one draw per distinct plan, so the stream does not depend on which plan wins.
+    worth += prng.next() * preset.planNoise;
+    if (worth > bestWorth) {
+      bestWorth = worth;
+      best = draft;
     }
   }
 
-  return { kind: 'hold_fire', unitId: null, preFireMoveDestination: null, aim: null };
+  if (best && best.steps.length > 0) return { steps: best.steps };
+
+  // Nothing worth a Pip from here. If no Unit has an arc at all, a pre-fire Scoot may open one;
+  // failing that, moving a Unit changes the geometry for next turn.
+  if (shots.size === 0 && regions.length > 0) {
+    const loaded = shooters.filter((u) => !u.needsReload);
+    const moved =
+      pips >= 2 ? findMovedShot(aiView, difficulty, loaded, regions, memory, prng) : null;
+    if (moved) return { steps: [{ type: 'fire', shot: moved }] };
+    const mobile = shooters.find((u) => !u.isPinned) ?? livingUnits.find((u) => !u.isPinned);
+    if (mobile) return { steps: [{ type: 'scoot', unitId: mobile.id }] };
+  }
+  return { steps: [] };
 }
 
 /**
@@ -1195,54 +1377,59 @@ export function recordAiScootDirection(
 }
 
 /**
- * Balance-harness diagnostic (issue #74): explains why the AI would hold fire on this view.
+ * Balance-harness diagnostic (issues #74 and #111): explains why the AI held fire on a turn.
  *
- * Pure and PRNG-free: it reads only the AI's own `FactionView` (ADR-0001) and probes the centre
- * of every prioritized target region instead of sampling, so it never perturbs a match. It is a
- * classifier for turns the planner already held on, not a predictor of whether it will hold.
+ * Pure and PRNG-free: it reads only the view the AI planned on (ADR-0001) and what the AI then
+ * did, and probes the centre of every prioritized target region instead of sampling, so it never
+ * perturbs a match. It is a classifier for turns the planner already held on, not a predictor of
+ * whether it will hold.
  *
- * - `reloading`: no living Unit has a Fire Action available (Reload Cooldown or already spent).
- *   This is the deliberate Scoot-only turn.
- * - `no_intel`: a Unit could fire but the view holds no Impact Contact, Origin Zone or Deployment Zone.
- * - `out_of_reach`: intel exists, but no ready Unit has a ballistic solution to any region
- *   from where it stands.
- * - `guardrail`: solutions exist, but every one is rejected by the friendly-Splash / terrain-clip
- *   guardrails.
+ * Unable to shoot:
+ * - `no_intel`: the view holds no Impact Contact, Origin Zone or Deployment Zone.
+ * - `out_of_reach`: intel exists, but no Unit has a ballistic solution to any region from where
+ *   it stands.
+ * - `guardrail`: solutions exist, but the friendly-Splash / terrain-clip guardrails reject them.
+ *
+ * Chose not to (a safe shot was there; an empty rack does not count as unable, since a Manual
+ * Reload and a Fire Action fit in one turn):
+ * - `chose_reload`: the turn went on a Manual Reload, with or without a Scoot.
+ * - `chose_scoot`: the turn went on Scoots alone.
  */
 export function diagnoseAiHoldFire(
   aiView: FactionView,
   difficulty: DifficultyPreset,
+  turn: Pick<AiTurnSummary, 'reloaded'>,
 ): AiHoldFireReason {
-  const readyUnits = aiView.friendlyUnits.filter(
-    (u) => !u.destroyed && !u.fireActionSpent && u.reloadCooldownTurns === 0,
-  );
-  if (readyUnits.length === 0) return 'reloading';
-
   const regions = buildPrioritizedTargetRegions(aiView, difficulty);
   if (regions.length === 0) return 'no_intel';
 
+  const shooters = aiView.friendlyUnits.filter(
+    (u) => !u.destroyed && UNIT_PROFILES[u.unitClass].salvoCount > 0,
+  );
   const preset = AI_DIFFICULTY_PRESETS[difficulty];
+  let solvable = false;
   for (const region of regions) {
     const x = clampPlayable(region.center.x);
     const z = clampPlayable(region.center.z);
     const targetWorld: Vec3 = { x, y: sampleHeight(aiView.terrain.heights, x, z), z };
-    for (const shooter of readyUnits) {
+    for (const shooter of shooters) {
       for (const elDeg of AIM_ELEVATIONS_DEG) {
-        if (
-          solveWindCompensatedAim(
-            aiView,
-            shooter,
-            targetWorld,
-            elDeg,
-            preset.windCompensationFactor,
-          )
-        ) {
-          return 'guardrail';
+        const aim = solveWindCompensatedAim(
+          aiView,
+          shooter,
+          targetWorld,
+          elDeg,
+          preset.windCompensationFactor,
+        );
+        if (!aim) continue;
+        solvable = true;
+        if (isAiAimStrictlySafe(aiView, shooter, aim, { x, z })) {
+          return turn.reloaded ? 'chose_reload' : 'chose_scoot';
         }
       }
     }
   }
-  return 'out_of_reach';
+  return solvable ? 'guardrail' : 'out_of_reach';
 }
 
 // ---------------------------------------------------------------------------
@@ -1317,150 +1504,124 @@ function buildAiCommander(
     difficulty,
 
     playTurn(engine: MatchEngine): AiTurnSummary {
-      if (engine.isMatchOver() !== null) {
-        return { acted: false, fired: false, scooted: false };
-      }
-      const initialView = engine.getFactionView(side);
-      if (initialView.activeSide !== side || initialView.matchOutcome !== null) {
-        return { acted: false, fired: false, scooted: false };
-      }
+      const idle: AiTurnSummary = { acted: false, fired: false, scooted: false, reloaded: false };
+      if (engine.isMatchOver() !== null) return idle;
+      let view = engine.getFactionView(side);
+      if (view.activeSide !== side || view.matchOutcome !== null) return idle;
 
       const preset = AI_DIFFICULTY_PRESETS[difficulty];
-      const plan = planAiTurnFromView(initialView, difficulty, memory, prng);
+      const plan = planAiTurnFromView(view, difficulty, memory, prng);
       let fired = false;
       let scooted = false;
+      let reloaded = false;
 
-      // 1. Optional pre-fire Scoot or Scoot-Only repositioning
-      if (plan.unitId !== null && plan.preFireMoveDestination !== null) {
-        const beforeUnit = initialView.friendlyUnits.find(
-          (u) => u.id === plan.unitId && !u.destroyed,
+      const move = (unitId: UnitId, destination: Vec2): boolean => {
+        const before = view.friendlyUnits.find((u) => u.id === unitId);
+        const res = engine.dispatch(side, { type: 'move', unitId, destination });
+        if (!res.ok || !before) return false;
+        view = res.view;
+        scooted = true;
+        const after = view.friendlyUnits.find((u) => u.id === unitId);
+        if (after) {
+          recordAiScootDirection(
+            memory,
+            unitId,
+            { x: before.position.x, z: before.position.z },
+            { x: after.position.x, z: after.position.z },
+          );
+        }
+        return true;
+      };
+
+      /** Scoots `unitId` from where the current view has it; `freeOnly` spends no Command Pip. */
+      const scoot = (unitId: UnitId, freeOnly: boolean): void => {
+        const unit = view.friendlyUnits.find((u) => u.id === unitId && !u.destroyed);
+        if (!unit) return;
+        const destination = chooseAiScootDestination(view, difficulty, unit, memory, prng, freeOnly);
+        if (destination) move(unitId, destination);
+      };
+
+      const fire = (shot: AiShot): void => {
+        if (shot.preFireMoveDestination && !move(shot.unitId, shot.preFireMoveDestination)) return;
+        const shooter = view.friendlyUnits.find(
+          (u) => u.id === shot.unitId && !u.destroyed && !u.needsReload && !u.fireActionSpent,
         );
-        if (beforeUnit) {
-          const fromPos: Vec2 = { x: beforeUnit.position.x, z: beforeUnit.position.z };
-          const moveRes = engine.dispatch(side, {
-            type: 'move',
-            unitId: plan.unitId,
-            destination: plan.preFireMoveDestination,
-          });
-          if (moveRes.ok) {
-            scooted = true;
-            const afterUnit = moveRes.view.friendlyUnits.find((u) => u.id === plan.unitId);
-            if (afterUnit) {
-              recordAiScootDirection(memory, plan.unitId, fromPos, {
-                x: afterUnit.position.x,
-                z: afterUnit.position.z,
-              });
-            }
+        if (!shooter) return;
+        const preContactIds = new Set(view.intel.impactContacts.map((c) => c.id));
+        const preWreckIds = new Set(view.destroyedWrecks.map((w) => w.id));
+        const turnNumber = view.turnNumber;
+
+        const res = engine.dispatch(side, { type: 'fire', unitId: shooter.id, aim: shot.aim });
+        if (!res.ok) return;
+        fired = true;
+        view = res.view;
+
+        const confirmedHit =
+          view.intel.impactContacts.some((c) => !preContactIds.has(c.id)) ||
+          view.destroyedWrecks.some((w) => !preWreckIds.has(w.id));
+        if (confirmedHit) return;
+
+        // Centroid of the in-bounds landing points, strictly from the AI's own `fire` timeline.
+        let sumX = 0;
+        let sumZ = 0;
+        let count = 0;
+        for (const evt of res.timeline.events) {
+          if (evt.type === 'projectile_impacted' && !evt.outOfBounds) {
+            sumX += evt.position.x;
+            sumZ += evt.position.z;
+            count += 1;
+          }
+        }
+        if (count > 0) {
+          recordAiEmptyProbe(
+            memory,
+            { x: sumX / count, z: sumZ / count },
+            preset.maxRememberedEmptyProbes,
+            {
+              turnNumber,
+              clearRadiusMeters: UNIT_PROFILES[shooter.unitClass].splashRadiusMeters,
+            },
+          );
+        }
+      };
+
+      for (const step of plan.steps) {
+        if (engine.isMatchOver() !== null) break;
+        if (step.type === 'fire') {
+          fire(step.shot);
+        } else if (step.type === 'reload') {
+          const res = engine.dispatch(side, { type: 'reload', unitId: step.unitId });
+          if (res.ok) {
+            reloaded = true;
+            view = res.view;
+          }
+        } else {
+          scoot(step.unitId, false);
+        }
+      }
+
+      // A Manual Reload or a pre-fire Scoot can leave Movement Budget bought and unspent: drive it for
+      // free rather than sit inside the Origin Zone a shot gave away (`reload -> fire -> move`).
+      if (engine.isMatchOver() === null) {
+        for (const unit of view.friendlyUnits) {
+          if (
+            !unit.destroyed &&
+            !unit.isPinned &&
+            unit.remainingBudgetMeters >= 2 &&
+            unit.lastFiredPosition !== null &&
+            !unit.lockResetCleared
+          ) {
+            scoot(unit.id, true);
           }
         }
       }
 
-      // 2. Optional Fire Action + epistemic memory update + post-fire Scoot
-      if (
-        plan.kind === 'fire' &&
-        plan.unitId !== null &&
-        plan.aim !== null &&
-        engine.isMatchOver() === null
-      ) {
-        const preFireView = engine.getFactionView(side);
-        const shooterUnit = preFireView.friendlyUnits.find(
-          (u) =>
-            u.id === plan.unitId &&
-            !u.destroyed &&
-            u.reloadCooldownTurns === 0 &&
-            !u.fireActionSpent,
-        );
-        if (shooterUnit) {
-          const preContactIds = new Set(preFireView.intel.impactContacts.map((c) => c.id));
-          const preWreckIds = new Set(preFireView.destroyedWrecks.map((w) => w.id));
-
-          const fireRes = engine.dispatch(side, {
-            type: 'fire',
-            unitId: shooterUnit.id,
-            aim: plan.aim,
-          });
-
-          if (fireRes.ok) {
-            fired = true;
-            const postFireView = fireRes.view;
-            const confirmedHit =
-              postFireView.intel.impactContacts.some((c) => !preContactIds.has(c.id)) ||
-              postFireView.destroyedWrecks.some((w) => !preWreckIds.has(w.id));
-
-            if (!confirmedHit) {
-              // Compute centroid of non-OOB landing points strictly from own `fire` DispatchResult.timeline
-              let sumX = 0;
-              let sumZ = 0;
-              let count = 0;
-              for (const evt of fireRes.timeline.events) {
-                if (evt.type === 'projectile_impacted' && !evt.outOfBounds) {
-                  sumX += evt.position.x;
-                  sumZ += evt.position.z;
-                  count += 1;
-                }
-              }
-              if (count > 0) {
-                recordAiEmptyProbe(
-                  memory,
-                  { x: sumX / count, z: sumZ / count },
-                  preset.maxRememberedEmptyProbes,
-                  {
-                    turnNumber: preFireView.turnNumber,
-                    clearRadiusMeters: UNIT_PROFILES[shooterUnit.unitClass].splashRadiusMeters,
-                  },
-                );
-              }
-            }
-
-            // Disciplined own-history post-fire Scoot (ADR-0001 / ADR-0002)
-            if (postFireView.matchOutcome === null && engine.isMatchOver() === null) {
-              const postFireUnit = postFireView.friendlyUnits.find(
-                (u) => u.id === shooterUnit.id && !u.destroyed && !u.isPinned,
-              );
-              if (postFireUnit) {
-                const postDest = chooseAiScootDestination(
-                  postFireView,
-                  difficulty,
-                  postFireUnit,
-                  memory,
-                  prng,
-                  'post_fire',
-                );
-                if (postDest) {
-                  const fromPos: Vec2 = {
-                    x: postFireUnit.position.x,
-                    z: postFireUnit.position.z,
-                  };
-                  const scootRes = engine.dispatch(side, {
-                    type: 'move',
-                    unitId: postFireUnit.id,
-                    destination: postDest,
-                  });
-                  if (scootRes.ok) {
-                    scooted = true;
-                    const movedUnit = scootRes.view.friendlyUnits.find(
-                      (u) => u.id === postFireUnit.id,
-                    );
-                    if (movedUnit) {
-                      recordAiScootDirection(memory, postFireUnit.id, fromPos, {
-                        x: movedUnit.position.x,
-                        z: movedUnit.position.z,
-                      });
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      }
-
-      // 3. Conclude turn if match is still live
+      // The turn ends only on an explicit `end_turn`, also when the Pips have run out.
       if (engine.isMatchOver() === null) {
         engine.dispatch(side, { type: 'end_turn' });
       }
 
-      return { acted: true, fired, scooted };
+      return { acted: true, fired, scooted, reloaded };
     },
 
     exportSnapshot(): AiCommanderSnapshot {

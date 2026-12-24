@@ -56,7 +56,7 @@ async function flushMicrotasks(): Promise<void> {
   await Promise.resolve();
 }
 
-describe('MLRS Salvo, Reload Cooldown HUD card, bottom-dock collapse, and cinematic override (#36)', () => {
+describe('MLRS Salvo, Manual Reload HUD, bottom-dock collapse, and cinematic override (#36)', () => {
   let app: AppShellHandle | null = null;
   let dioramaRoot: HTMLDivElement | null = null;
   let hudRoot: HTMLDivElement | null = null;
@@ -82,7 +82,7 @@ describe('MLRS Salvo, Reload Cooldown HUD card, bottom-dock collapse, and cinema
     return { stub, hudRoot };
   }
 
-  it('collapses bottom docks to the Drag or [Esc] to free camera pill during MLRS Salvo flight, routes Esc/Space override, shows Reloading · 1 turn on card, and clears passively after next turn', async () => {
+  it('collapses bottom docks to the Drag or [Esc] to free camera pill during MLRS Salvo flight, routes Esc/Space override, then swaps Fire for a 1 ◆ Reload until the rack is full again', async () => {
     const { stub, hudRoot: root } = setupApp();
 
     const mlrsCard = root.querySelector<HTMLButtonElement>('[data-unit-card="north-mlrs"]')!;
@@ -123,15 +123,15 @@ describe('MLRS Salvo, Reload Cooldown HUD card, bottom-dock collapse, and cinema
     window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
     expect(stub.cancelCinematicCalls).toBe(2);
 
-    // Finish Turn 1 Salvo playback -> docks restore, MLRS card displays "Reloading · 1 turn"
+    // Finish Turn 1 Salvo playback -> docks restore, MLRS card says it needs a Reload
     stub.pendingTimelines.shift()!.resolve();
     await flushMicrotasks();
 
     expect(bottomRow.dataset.playbackActive).toBe('false');
     expect(playbackPill.hidden).toBe(true);
-    expect(mlrsCard.textContent).toContain('Reloading · 1 turn');
+    expect(mlrsCard.textContent).toContain('Needs Reload · 1 ◆');
 
-    // Post-fire Scoot the reloading MLRS (nearly its full Movement Budget, away from the AI) past its
+    // Post-fire Scoot the empty MLRS (nearly its full Movement Budget, away from the AI) past its
     // lock-reset ring so the AI's counter-battery reply misses and the MLRS survives to Turn 3
     // (it stays the selected Unit)
     const scootSync = stub.syncCalls[stub.syncCalls.length - 1]!;
@@ -153,9 +153,9 @@ describe('MLRS Salvo, Reload Cooldown HUD card, bottom-dock collapse, and cinema
       stub.syncCalls[stub.syncCalls.length - 1]!.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!
         .lockResetCleared,
     ).toBe(true);
-    expect(mlrsCard.textContent).toContain('Reloading · 1 turn');
+    expect(mlrsCard.textContent).toContain('Needs Reload · 1 ◆');
 
-    // End Turn 1 + AI Turn 1 -> Turn 2 begins with MLRS still reloading (Fire disabled, card shows Reloading · 1 turn)
+    // End Turn 1 + AI Turn 1 -> the rack is still empty on Turn 2, and Reload stands in for Fire
     endTurnBtn.click();
     await flushMicrotasks();
     while (stub.pendingTimelines.length > 0) {
@@ -163,32 +163,43 @@ describe('MLRS Salvo, Reload Cooldown HUD card, bottom-dock collapse, and cinema
       await flushMicrotasks();
     }
 
+    const reloadBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="reload"]')!;
+    const fireStatus = root.querySelector('[data-hud-fire-status="true"]')!;
+    const pipMeter = root.querySelector<HTMLElement>('[data-hud-command-pips]')!;
     expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 2 · NORTH');
-    expect(mlrsCard.textContent).toContain('Reloading · 1 turn');
-    expect(fireBtn.disabled).toBe(true);
-    expect(root.querySelector('[data-hud-fire-status="true"]')?.textContent).toBe('RELOADING');
+    expect(mlrsCard.textContent).toContain('Needs Reload · 1 ◆');
+    expect(fireStatus.textContent).toBe('RACK EMPTY');
+    expect(fireBtn.hidden).toBe(true);
+    expect(reloadBtn.hidden).toBe(false);
+    expect(reloadBtn.disabled).toBe(false);
+    expect(reloadBtn.textContent).toBe('Reload + Scoot · 1 ◆');
 
-    // Switch to Howitzer on Turn 2 and fire -> Howitzer fires normally while MLRS stays Reloading
+    // The Howitzer never needs a Reload, so its Fire button stays
     howitzerCard.click();
+    expect(fireBtn.hidden).toBe(false);
+    expect(reloadBtn.hidden).toBe(true);
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true }));
+    expect(pipMeter.dataset.pipsLeft).toBe('2');
+
+    // Reload + Fire: R spends one Command Pip and brings a Movement Budget, the Salvo spends the other
+    mlrsCard.click();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true }));
+    await flushMicrotasks();
+    expect(pipMeter.dataset.pipsLeft).toBe('1');
+    expect(mlrsCard.textContent).not.toContain('Needs Reload');
+    expect(mlrsCard.textContent).toContain('28 m free');
+    expect(fireStatus.textContent).toBe('READY');
+    expect(reloadBtn.hidden).toBe(true);
     expect(fireBtn.disabled).toBe(false);
     fireBtn.click();
     await flushMicrotasks();
     stub.pendingTimelines.shift()!.resolve();
     await flushMicrotasks();
-    expect(mlrsCard.textContent).toContain('Reloading · 1 turn');
-
-    // End Turn 2 + AI Turn 2 -> Turn 3: MLRS Reload Cooldown cleared passively!
-    endTurnBtn.click();
-    await flushMicrotasks();
-    while (stub.pendingTimelines.length > 0) {
-      stub.pendingTimelines.shift()!.resolve();
-      await flushMicrotasks();
-    }
-
-    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 3 · NORTH');
-    expect(mlrsCard.textContent).not.toContain('Reloading');
-    mlrsCard.click();
-    expect(fireBtn.disabled).toBe(false);
-    expect(root.querySelector('[data-hud-fire-status="true"]')?.textContent).toBe('READY');
+    expect(pipMeter.dataset.pipsLeft).toBe('0');
+    expect(mlrsCard.textContent).toContain('Needs Reload · 1 ◆');
+    expect(reloadBtn.disabled).toBe(true);
+    expect(reloadBtn.textContent).toBe('Reload · 1 ◆');
+    // The budget is still there to get clear with.
+    expect(mlrsCard.textContent).toContain('28 m free');
   });
 });

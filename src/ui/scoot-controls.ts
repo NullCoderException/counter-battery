@@ -1,40 +1,39 @@
 import type { HudHandlers, HudState, InteractionMode } from '../contracts/client';
-import type { FriendlyUnitView, UnitId } from '../contracts/sim';
+import type { CommandPipCost, FriendlyUnitView, UnitId } from '../contracts/sim';
 
 export const PINNED_CARD_PILL_TEXT = 'Pinned · >32°';
 
-export type SmartModeTrigger = 'post_fire' | 'select_unit' | 'turn_start' | 'post_move';
+/** `0 ◆` / `1 ◆`: how the HUD writes what an action costs (issue #111). */
+export const formatPipCost = (cost: CommandPipCost): string => `${cost} ◆`;
+
+export type SmartModeTrigger =
+  | 'post_fire'
+  | 'select_unit'
+  | 'turn_start'
+  | 'post_move'
+  | 'post_reload';
 
 /**
  * Pure smart mode default resolver:
- * - Auto-enters `scoot` post-fire if remaining Movement Budget > 0 and Unit is not Pinned.
- * - Auto-enters `scoot` when previewing an MLRS on Reload Cooldown (or an already-fired Unit
- *   with budget left) unless Pinned, Standby, or out of budget.
- * - Returns to `aim` for Pinned Units (so Aim & Fire remain accessible), Standby Units,
- *   exhausted Movement Budget, or ready-to-fire Units.
+ * - `aim` for a Unit that cannot Scoot: Pinned, or no bought Movement Budget and no Command Pip.
+ * - `scoot` once the Unit has fired, and after a move that left bought budget to drive for free.
+ * - `aim` for a Unit that can still fire this turn, a Manual Reload first included when both fit
+ *   in the Command Pips left; else `scoot`.
  */
 export function resolveSmartInteractionMode(
   unit: FriendlyUnitView | null,
-  activatedUnitId: UnitId | null,
+  remainingCommandPips: number,
   trigger: SmartModeTrigger,
 ): InteractionMode {
   if (!unit || unit.destroyed || unit.isPinned) {
     return 'aim';
   }
-  const isStandby = activatedUnitId !== null && activatedUnitId !== unit.id;
   const hasBudget = unit.remainingBudgetMeters > 1e-3;
-  if (isStandby || !hasBudget) {
-    return 'aim';
-  }
-
-  switch (trigger) {
-    case 'post_fire':
-    case 'post_move':
-      return 'scoot';
-    case 'select_unit':
-    case 'turn_start':
-      return unit.reloadCooldownTurns > 0 || unit.fireActionSpent ? 'scoot' : 'aim';
-  }
+  if (!hasBudget && remainingCommandPips < 1) return 'aim';
+  if (trigger === 'post_fire' || (trigger === 'post_move' && hasBudget)) return 'scoot';
+  const canStillFire =
+    !unit.fireActionSpent && remainingCommandPips >= (unit.needsReload ? 2 : 1);
+  return canStillFire ? 'aim' : 'scoot';
 }
 
 export function createPinnedCardPill(unitId: UnitId): HTMLSpanElement {
@@ -148,8 +147,12 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
 
       if (selectedUnit?.isPinned) {
         scootBtn.title = 'Pinned by >32° slopes — Aim & Fire still available';
-      } else if (selectedUnit && selectedUnit.remainingBudgetMeters <= 1e-3) {
-        scootBtn.title = 'Movement Budget exhausted for this turn';
+      } else if (
+        selectedUnit &&
+        selectedUnit.remainingBudgetMeters <= 1e-3 &&
+        hudState.remainingCommandPips < 1
+      ) {
+        scootBtn.title = 'No Command Pips left for a Scoot this turn';
       } else {
         scootBtn.title = 'Toggle Scoot mode (M)';
       }
@@ -165,7 +168,10 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
       const remaining = Math.max(0, selectedUnit.remainingBudgetMeters);
       const total = selectedUnit.movementBudgetMeters;
       const pct = total > 0 ? Math.max(0, Math.min(100, (remaining / total) * 100)) : 0;
-      budgetValue.textContent = `${formatMeters(remaining)} / ${total} m`;
+      const canTopUp = hudState.remainingCommandPips >= 1;
+      budgetValue.textContent = canTopUp
+        ? `${formatMeters(remaining)} m free · +${total} m for ${formatPipCost(1)}`
+        : `${formatMeters(remaining)} m free · no ◆ left`;
       barFill.style.width = `${pct}%`;
 
       if (selectedUnit.isPinned) {
@@ -175,13 +181,16 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
       }
 
       const hover = hudState.hoveredScootPath;
+      delete hoverReadout.dataset.pipCost;
       if (hover && hover.valid) {
         hoverReadout.dataset.state = hover.clearsScootLock ? 'lock-clear' : 'valid';
         const costText = formatMeters(hover.costMeters);
         const leftText = formatMeters(hover.remainingBudgetMeters);
+        const pipText = formatPipCost(hover.commandPipCost);
+        hoverReadout.dataset.pipCost = String(hover.commandPipCost);
         hoverReadout.textContent = hover.clearsScootLock
-          ? `Path ${costText} m · ${leftText} m left · Lock Reset ✓`
-          : `Path ${costText} m · ${leftText} m left`;
+          ? `${pipText} · Path ${costText} m · ${leftText} m left · Lock Reset ✓`
+          : `${pipText} · Path ${costText} m · ${leftText} m left`;
       } else if (hover && !hover.valid) {
         hoverReadout.dataset.state = 'invalid';
         hoverReadout.textContent = 'Unreachable · Over budget or >32° slope';

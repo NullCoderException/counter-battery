@@ -152,7 +152,7 @@ describe('Battery rosters (issue #120, public src/sim seam)', () => {
     },
   );
 
-  it('keeps Activation, Reload Cooldown and Origin Zones separate for two Units of one class', () => {
+  it('keeps Fire Actions, empty racks and Origin Zones separate for two Units of one class', () => {
     const engine = createMatch({ seed: 7, flatTerrain: true, rosters: THREE_UNITS });
     const endTurn = (side: FactionSide) =>
       expect(engine.dispatch(side, { type: 'end_turn' }).ok).toBe(true);
@@ -161,18 +161,19 @@ describe('Battery rosters (issue #120, public src/sim seam)', () => {
 
     // Wide of everything, so nobody is hurt.
     fireAt(engine, 'north', 'north-mlrs', { x: 100, z: 20 });
-    const locked = engine.dispatch('north', {
+    expect(unit('north-mlrs')).toMatchObject({ needsReload: true, fireActionSpent: true });
+    expect(unit('north-mlrs-2')).toMatchObject({ needsReload: false, fireActionSpent: false });
+    fireAt(engine, 'north', 'north-mlrs-2', { x: 100, z: 20 });
+
+    // Two Command Pips serve the whole Battery, however many Units it fields.
+    expect(engine.getFactionView('north').remainingCommandPips).toBe(0);
+    const third = engine.dispatch('north', {
       type: 'fire',
-      unitId: 'north-mlrs-2',
+      unitId: 'north-howitzer',
       aim: { azimuthDeg: 90, elevationDeg: 45, powerPct: 50 },
     });
-    expect(locked).toMatchObject({ ok: false, code: 'activation_locked' });
+    expect(third).toMatchObject({ ok: false, code: 'insufficient_command_pips' });
     endTurn('north');
-    endTurn('south');
-
-    expect(unit('north-mlrs').reloadCooldownTurns).toBeGreaterThan(0);
-    expect(unit('north-mlrs-2').reloadCooldownTurns).toBe(0);
-    fireAt(engine, 'north', 'north-mlrs-2', { x: 100, z: 20 });
 
     const zones = engine.getFactionView('south').intel.originZones;
     expect(zones.map((z) => z.sourceUnitId).sort()).toEqual(['north-mlrs', 'north-mlrs-2']);
@@ -265,10 +266,12 @@ describe('Battery rosters (issue #120, public src/sim seam)', () => {
     const view = createMatch({ seed: 3, rosters: THREE_UNITS }).getFactionView('north');
     for (const unit of view.friendlyUnits) {
       const profile = UNIT_PROFILES[unit.unitClass];
-      expect([unit.hp, unit.remainingBudgetMeters]).toEqual([
+      expect([unit.hp, unit.movementBudgetMeters]).toEqual([
         profile.maxHp,
         profile.movementBudgetMeters,
       ]);
+      // Movement Budget is bought with a Command Pip, so no Unit starts a turn with any.
+      expect(unit.remainingBudgetMeters).toBe(0);
     }
   });
 });
