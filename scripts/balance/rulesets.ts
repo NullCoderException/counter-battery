@@ -106,7 +106,7 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'baseline',
     description:
-      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19) with the difficulty-a Fair AI presets (issue #75).',
+      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19), Battery Command Pips and the Fair AI presets re-derived for them (issue #111).',
     overrides: {},
   },
   {
@@ -218,7 +218,7 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'difficulty-a',
     description:
-      'Aiming and prediction knobs of the difficulty separation for scooting play (issue #75, still the shipped defaults, so the same as baseline): Recruit 40% wind compensation, 26 m aim spread; Veteran scoot prediction (far bias 0.5) with Howitzer focus.',
+      'Aiming and prediction knobs of the difficulty separation for scooting play (issue #75), the defaults until Command Pips (issue #111) retuned Recruit: Recruit 40% wind compensation, 26 m aim spread; Veteran scoot prediction (far bias 0.5) with Howitzer focus.',
     overrides: {
       aiDifficulty: {
         recruit: {

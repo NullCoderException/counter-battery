@@ -81,16 +81,17 @@ describe('balance harness ruleset overrides (issue #57)', () => {
     expect(JSON.parse(JSON.stringify(AI_DIFFICULTY_PRESETS))).toEqual(before);
   });
 
-  it('keeps difficulty-a equal to the shipped AI presets and reproduces the presets before it (issue #75)', () => {
-    const difficultyA = findRuleset('difficulty-a').overrides.aiDifficulty!;
-    for (const preset of ['recruit', 'veteran'] as const) {
-      for (const [key, value] of Object.entries(difficultyA[preset]!)) {
-        expect(AI_DIFFICULTY_PRESETS[preset][key as keyof (typeof AI_DIFFICULTY_PRESETS)[typeof preset]]).toBe(
-          value,
-        );
-      }
+  it('applies the AI presets of the #75 difficulty tuning and the ones before it, and restores the shipped ones', () => {
+    const shipped = structuredClone(AI_DIFFICULTY_PRESETS);
+    const restoreA = applyRulesetOverrides(findRuleset('difficulty-a').overrides);
+    try {
+      expect(AI_DIFFICULTY_PRESETS.recruit.windCompensationFactor).toBe(0.4);
+      expect(AI_DIFFICULTY_PRESETS.recruit.aimGroundSpreadMeters).toBe(26);
+      // #111 kept Veteran's half of it and re-derived Recruit's.
+      expect(AI_DIFFICULTY_PRESETS.veteran).toEqual(shipped.veteran);
+    } finally {
+      restoreA();
     }
-    expect(difficultyA.standard).toBeUndefined();
 
     const restore = applyRulesetOverrides(findRuleset('pre-difficulty-2026-12').overrides);
     try {
@@ -101,7 +102,7 @@ describe('balance harness ruleset overrides (issue #57)', () => {
     } finally {
       restore();
     }
-    expect(AI_DIFFICULTY_PRESETS.veteran.scootPrediction).toBe(true);
+    expect(AI_DIFFICULTY_PRESETS).toEqual(shipped);
   });
 
   it('ships a baseline ruleset with no overrides', () => {

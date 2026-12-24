@@ -503,8 +503,8 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
   recruit: {
     preset: 'recruit',
     label: 'Recruit',
-    windCompensationFactor: 0.4,
-    aimGroundSpreadMeters: 26,
+    windCompensationFactor: 0.55,
+    aimGroundSpreadMeters: 20,
     exposureAversion: 0.2,
     planNoise: 0.35,
     avoidPredictableTracks: false,

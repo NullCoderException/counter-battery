@@ -114,11 +114,12 @@ export const TARGET_CELLS: Readonly<Record<string, Cell>> = {
   'Recruit, scooter': scooter('recruit', 400),
   'Standard, scooter': scooter('standard', 800),
   'Veteran, scooter': scooter('veteran', 400),
+  'Recruit, never-scoot': { kind: 'bot', difficulty: 'recruit', bot: 'never-scoot', seeds: 400 },
   'Recruit mirror': duel('recruit', 'recruit', 200),
   'Standard mirror': duel('standard', 'standard', 200),
   'Veteran mirror': duel('veteran', 'veteran', 400),
   'Standard vs Recruit': duel('standard', 'recruit', 80),
-  'Veteran vs Standard': duel('veteran', 'standard', 80),
+  'Veteran vs Standard': duel('veteran', 'standard', 160),
   ...exploitCells(BOTS),
 };
 
@@ -126,7 +127,9 @@ export const TARGET_CELLS: Readonly<Record<string, Cell>> = {
 export const NIGHTLY_EXTRA_CELLS: Readonly<Record<string, Cell>> = {
   ...Object.fromEntries(
     (['recruit', 'standard', 'veteran'] as const).flatMap((difficulty) =>
-      REFERENCE_BOTS.filter((bot) => bot.name !== SCOOTER).map((bot) => [
+      REFERENCE_BOTS.filter(
+        (bot) => bot.name !== SCOOTER && !(difficulty === 'recruit' && bot.name === 'never-scoot'),
+      ).map((bot) => [
         `${difficulty}, ${bot.name}`,
         { kind: 'bot', difficulty, bot: bot.name, seeds: 100 } satisfies BotCell,
       ]),
@@ -155,6 +158,8 @@ export const TARGETS: readonly Target[] = [
     goal: { min: 0.35, max: 0.45 },
   },
   { cell: 'Veteran, scooter', metric: 'win rate', band: { max: 0.25 } },
+  // Sitting still has to lose more often than not even on Recruit (#111). It won 37% in v1.
+  { cell: 'Recruit, never-scoot', metric: 'win rate', band: { max: 0.45 } },
 
   // Pacing on Standard: match length (#73), quiet runs (#119), first blood and endgame drag (#121).
   { cell: 'Standard, scooter', metric: 'median rounds', band: { min: 15, max: 25 } },

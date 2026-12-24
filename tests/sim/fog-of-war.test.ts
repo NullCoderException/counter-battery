@@ -646,7 +646,8 @@ describe('ADR-0001 Fog of War & Qualitative Impact Contacts (public src/sim seam
       },
     });
     // Recruit, because Standard would rather reload and hide these two exposed Units than fire.
-    const southAi = createAiCommander({ side: 'south', difficulty: 'recruit', seed: 999 });
+    // The seed must not leave a friendly Unit on the same HP as a hidden enemy: this check reads bare numbers.
+    const southAi = createAiCommander({ side: 'south', difficulty: 'recruit', seed: 1000 });
 
     const assertNoHiddenEnemyLeaks = (
       label: string,
