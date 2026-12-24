@@ -15,16 +15,16 @@ Fun in this game comes from balance, so automated playtesting is the main eviden
 
 The two differ where the game misses its goal, or sits so near the edge that any change which reshuffles the match PRNG could cross it by luck. A band like that is a "no regression" band: today's value plus room for seed noise. **When a ticket reaches a goal, it should tighten the band to it in the same PR**, unless luck alone could then fail it.
 
-The scooting profile on Standard, in v1, after Command Pips (#111), with the Radar Truck (#112) and with Radar Masking (#106):
+The scooting profile on Standard, in v1, after Command Pips (#111), with the Radar Truck (#112), with Radar Masking (#106) and with Chaff (#107):
 
-| Metric | v1 | #111 | #112 | Now | Band | Goal | |
-|---|--:|--:|--:|--:|--:|--:|---|
-| Win rate | 32% | 41% | 40% | 45% | 35 to 45% | same | met, so the goal is now the band |
-| Median quiet run | 5 rounds | 4 rounds | 4 rounds | 4 rounds | 5 or less | 3 or less | not met |
-| p90 quiet run | 15 rounds | 8 rounds | 9 rounds | 9 rounds | 11 or less | same | met, so the goal is now the band |
-| No-fire turns | 17% | 1% | 1% | 1% | 12% or less | same | met, so the goal is now the band |
+| Metric | v1 | #111 | #112 | #106 | Now | Band | Goal | |
+|---|--:|--:|--:|--:|--:|--:|--:|---|
+| Win rate | 32% | 41% | 40% | 45% | 43% | 35 to 45% | same | met, so the goal is now the band |
+| Median quiet run | 5 rounds | 4 rounds | 4 rounds | 4 rounds | 5 rounds | 5 or less | 3 or less | not met |
+| p90 quiet run | 15 rounds | 8 rounds | 9 rounds | 9 rounds | 10 rounds | 11 or less | same | met, so the goal is now the band |
+| No-fire turns | 17% | 1% | 1% | 1% | 2% | 12% or less | same | met, so the goal is now the band |
 
-On other seeds the win rate averages about 44% (3,900 matches, 41 to 47% from one set to the next), with a median quiet run of 4 to 5 rounds. That is near the 45% limit, so the nightly run may report it.
+On other seeds the win rate averages about 43% (3,600 matches, 42 to 45% from one set to the next), with a median quiet run of 4 to 5 rounds. Both are near their limits, so the nightly run may report them.
 
 **The scooting profile is the `shoot-and-scoot` bot since #111** (v1: `always-scoot`). A Manual Reload before firing now includes a Scoot, which `always-scoot` never uses, and reference bots must not change how they play.
 
@@ -52,12 +52,12 @@ The same seeds always give the same table. The noise that matters is a different
 | Veteran mirror | 800 | North 45 to 53%, opening side 46 to 54% | Its opening side was slightly handicapped in v1, so it got the larger sample |
 | Standard vs Recruit | 320 | 74 to 85% | Well clear of 60% |
 | Veteran vs Standard | 320 | 63 to 76% | Clear of 60% |
-| `howitzer-only`, `mlrs-only` | 600 each | about ±6 points against the scooting profile | `mlrs-only` leads it by 1 point here and by 6 on fresh seeds, so expect the nightly run to report it. See the [report](./ridge-masking-2026-12.md#mlrs-or-howitzer-measured-again) |
+| `howitzer-only`, `mlrs-only` | 600 each | about ±6 points against the scooting profile | `mlrs-only` leads it by 6 points here and by 5 on fresh seeds, so expect the nightly run to report it. See the [report](./chaff-2026-12.md#mlrs-or-howitzer-measured-again) |
 | Each other exploit bot | 200 | about ±7 points against the scooting profile | Every bot adds to the gate's run time |
 
 Mirror bands are wider than the 45 to 55% goal because 400 matches cannot tell 55% from 50% reliably. The nightly run plays 1,600 to 3,200 per mirror: read the goal column there.
 
-A gate run is 6,640 matches and takes just over 3 minutes on 4 cores. Keep it there. If new bots or cells push it over, make room by lowering a count that has margin to spare.
+A gate run is 7,240 matches and takes about 4 minutes on 4 cores. Keep it there. If new bots or cells push it over, make room by lowering a count that has margin to spare.
 
 ## Reading a failure
 
@@ -85,6 +85,7 @@ Every play note on #113 becomes one of these, so that it is tested from then on:
 
 ## Reports
 
+- [chaff-2026-12.md](./chaff-2026-12.md): Chaff, and the guns and the Overclock measured again (#107)
 - [ridge-masking-2026-12.md](./ridge-masking-2026-12.md): Radar Masking, the retuned Standard AI, and the guns and the Overclock measured again (#106)
 - [radar-truck-2026-12.md](./radar-truck-2026-12.md): the Radar Truck, High-Gain Overclock and Battery Silenced, before and after (#112)
 - [command-pips-2026-12.md](./command-pips-2026-12.md): Command Pips, Manual Reload and the retuned Fair AI, before and after (#111)
