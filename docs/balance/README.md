@@ -19,12 +19,14 @@ The scooting profile on Standard, before and after Command Pips (#111):
 
 | Metric | v1 | Now | Band | Goal | |
 |---|--:|--:|--:|--:|---|
-| Win rate | 32% | 36% | 31 to 45% | 35 to 45% | met, but too close to 35% for a band that starts there |
-| Median quiet run | 5 rounds | 5 rounds | 6 or less | 3 or less | not met |
-| p90 quiet run | 15 rounds | 10 rounds | 11 or less | same | met, so the goal is now the band |
-| No-fire turns | 17% | 15% | 18% or less | 12% or less | not met |
+| Win rate | 32% | 41% | 35 to 45% | same | met, so the goal is now the band |
+| Median quiet run | 5 rounds | 4 rounds | 5 or less | 3 or less | not met |
+| p90 quiet run | 15 rounds | 8 rounds | 11 or less | same | met, so the goal is now the band |
+| No-fire turns | 17% | 1% | 12% or less | same | met, so the goal is now the band |
 
-The first and last rows hold on other seeds too: 2,400 matches nobody tuned on gave a 37.0% win rate and 14.6% no-fire turns.
+These hold on other seeds too: 2,400 matches nobody tuned on gave a 40.3% win rate and 1.0% no-fire turns.
+
+**The scooting profile is the `shoot-and-scoot` bot since #111** (v1: `always-scoot`). A Manual Reload before firing now includes a Scoot, which `always-scoot` never uses, and reference bots must not change how they play.
 
 ## Changing a target
 
@@ -42,19 +44,20 @@ The same seeds always give the same table. The noise that matters is a different
 
 | Cell | Gate matches | By luck | Why this count |
 |---|--:|---|---|
-| Standard, scooter | 800 | win rate 33 to 41%, median rounds 20 to 22, quiet run 4 to 5 (median) and 9 to 11 (p90), no-fire 14 to 16%, endgame drag 11 to 13 and 23 to 28 | Most targets read it, and it is the cell the game is tuned on |
-| Recruit, scooter | 400 | win rate 65 to 76%, quiet run 3 to 4 and 7 to 8, no-fire 8 to 10% | 5 points clear of its 60% limit at worst |
-| Recruit, never-scoot | 400 | win rate 29 to 41% | Clear of its 45% limit. Its matches are short |
-| Veteran, scooter | 400 | win rate 15 to 24%, quiet run 4 to 5 and 9 to 11, no-fire 18 to 20% | Just inside its 25% and 20% limits |
-| Recruit mirror, Standard mirror | 400 each | North 41 to 60%, opening side 45 to 60% | Luck alone crosses the 42 to 58% band about once in 50 runs. Standard mirrors are the slowest matches to play |
-| Veteran mirror | 800 | North 45 to 54%, opening side 43 to 53% | Its opening side is slightly handicapped (48% over 2,400 matches), so it needs the larger sample |
-| Standard vs Recruit | 320 | 71 to 82% | Well clear of 60% |
-| Veteran vs Standard | 640 | 59 to 68% | Its margin over 60% halved with #111, so it got twice the matches |
-| Each exploit bot | 200 | about ±7 points against the reference | Every bot adds to the gate's run time |
+| Standard, scooter | 800 | win rate 36 to 45%, median rounds 17 to 19, quiet run 4 (median) and 7 to 9 (p90), no-fire 1 to 2%, endgame drag 9 to 11 and 19 to 23 | Most targets read it, and it is the cell the game is tuned on |
+| Recruit, scooter | 400 | win rate 72 to 83%, quiet run 2 to 3 and 6 to 8, no-fire 4 to 5% | Well clear of its limits |
+| Recruit, never-scoot | 400 | win rate 15 to 27% | Clear of its 35% limit. Its matches are short |
+| Veteran, scooter | 400 | win rate 14 to 23%, quiet run 4 and 7 to 9, no-fire 1% | Inside its 25% limit |
+| Recruit mirror, Standard mirror | 400 each | North 43 to 60%, opening side 46 to 60% | Luck alone crosses the 42 to 58% band in up to 4 of 100 runs |
+| Veteran mirror | 800 | North 45 to 53%, opening side 46 to 54% | Its opening side was slightly handicapped in v1, so it got the larger sample |
+| Standard vs Recruit | 320 | 74 to 85% | Well clear of 60% |
+| Veteran vs Standard | 320 | 63 to 76% | Clear of 60% |
+| `howitzer-only`, `mlrs-only` | 600 each | about ±6 points against the scooting profile | They play level with it, so a small sample would cross the 7-point limit by luck |
+| Each other exploit bot | 200 | about ±7 points against the scooting profile | Every bot adds to the gate's run time |
 
 Mirror bands are wider than the 45 to 55% goal because 400 matches cannot tell 55% from 50% reliably. The nightly run plays 1,600 to 3,200 per mirror: read the goal column there.
 
-A gate run is 5,160 matches and takes about 2 minutes on 4 cores. Keep it under 3. If new bots or cells push it over, make room by lowering a count that has margin to spare.
+A gate run is 5,840 matches and takes about 2 and a half minutes on 4 cores. Keep it under 3. If new bots or cells push it over, make room by lowering a count that has margin to spare.
 
 ## Reading a failure
 
@@ -63,7 +66,7 @@ The table names the cell, the metric, the measured value, the band and how far o
 To look closer, play the failing cell with more seeds:
 
 ```sh
-npm run balance -- --scoot always --difficulty standard --matches 800 --seed 21 --max-rounds 150 --audit
+npm run balance -- --bot shoot-and-scoot --wind on --difficulty standard --matches 800 --seed 21 --max-rounds 150 --audit
 ```
 
 `balance:check` also takes `--ruleset` and `--overrides`, to see which targets a candidate set of constants would break before anyone edits the contracts.
