@@ -145,21 +145,22 @@ const mirrorTargets = (cell: string): Target[] =>
   }));
 
 export const TARGETS: readonly Target[] = [
-  // Win rates of the scooting profile (#75). Standard has sat at 32 to 34% since PR #114, under its goal.
+  // Win rates of the scooting profile (#75). Command Pips (#111) brought Standard to about 36%, just
+  // inside its goal, so the band leaves room for seed noise below it.
   { cell: 'Recruit, scooter', metric: 'win rate', band: { min: 0.6 } },
   {
     cell: 'Standard, scooter',
     metric: 'win rate',
-    band: { min: 0.27, max: 0.45 },
+    band: { min: 0.31, max: 0.45 },
     goal: { min: 0.35, max: 0.45 },
   },
   { cell: 'Veteran, scooter', metric: 'win rate', band: { max: 0.25 } },
 
   // Pacing on Standard: match length (#73), quiet runs (#119), first blood and endgame drag (#121).
   { cell: 'Standard, scooter', metric: 'median rounds', band: { min: 15, max: 25 } },
-  { cell: 'Standard, scooter', metric: 'median quiet run', band: { max: 7 }, goal: { max: 3 } },
-  { cell: 'Standard, scooter', metric: 'p90 quiet run', band: { max: 17 }, goal: { max: 11 } },
-  { cell: 'Standard, scooter', metric: 'no-fire turns', band: { max: 0.2 }, goal: { max: 0.12 } },
+  { cell: 'Standard, scooter', metric: 'median quiet run', band: { max: 6 }, goal: { max: 3 } },
+  { cell: 'Standard, scooter', metric: 'p90 quiet run', band: { max: 11 } },
+  { cell: 'Standard, scooter', metric: 'no-fire turns', band: { max: 0.18 }, goal: { max: 0.12 } },
   { cell: 'Standard, scooter', metric: 'median first blood', band: { max: 3 } },
   { cell: 'Standard, scooter', metric: 'p90 first blood', band: { max: 6 } },
   { cell: 'Standard, scooter', metric: 'median endgame drag', band: { max: 16 } },

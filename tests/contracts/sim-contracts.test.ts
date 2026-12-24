@@ -149,9 +149,10 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     expect(recruit.planNoise).toBeGreaterThan(standard.planNoise);
     expect(standard.planNoise).toBeGreaterThan(veteran.planNoise);
 
-    // Issue #75: only Veteran predicts where a Unit scooted to (a deduction from its own view, ADR-0001).
+    // Standard and Veteran predict where a Unit scooted to (a deduction from their own view, ADR-0001).
     expect(recruit.scootPrediction).toBe(false);
-    expect(standard.scootPrediction).toBe(false);
+    expect(standard.scootPrediction).toBe(true);
+    expect(standard.howitzerFocus).toBe(false);
     expect(veteran.scootPrediction).toBe(true);
     expect(veteran.howitzerFocus).toBe(true);
     expect(veteran.scootPredictionFarBias).toBeGreaterThanOrEqual(0);

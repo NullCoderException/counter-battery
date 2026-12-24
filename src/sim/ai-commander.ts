@@ -1057,7 +1057,7 @@ export function chooseAiScootDestination(
         const dirZ = (z - unit.position.z) / distFromCurr;
         const dot = dirX * prevDir.x + dirZ * prevDir.z;
         // Penalize continuing straight (+1) or reversing identically (-1); reward perpendicular turns (dot ~ 0)
-        score -= Math.abs(dot) * 26;
+        score -= Math.abs(dot) * TRACK_REPEAT_PENALTY;
       }
 
       // Small deterministic PRNG jitter so paths vary unpredictably across turns
@@ -1097,6 +1097,11 @@ const EXPOSURE_REFERENCE_RADIUS_METERS = 15;
 const STALE_EXPOSURE_WEIGHT = 0.5;
 /** A Unit that has already been hit is one the opponent has found. */
 const DAMAGED_EXPOSURE_FACTOR = 1.5;
+/**
+ * How much Veteran dislikes a Scoot along the line of its last one. Strong enough to break ties
+ * between similar spots, not to send a Unit to clearly worse ground.
+ */
+const TRACK_REPEAT_PENALTY = 10;
 /** A Battery down to its last Unit has nothing to protect by hiding: it must trade to win. */
 const LAST_UNIT_EXPOSURE_FACTOR = 0.5;
 

@@ -495,8 +495,9 @@ export const DEFAULT_DIFFICULTY_PRESET: DifficultyPreset = 'standard';
 /**
  * Re-derived for Battery Command Pips in issue #111 (`docs/balance/command-pips-2026-12.md`).
  * Recruit aims loosely and spends its Pips on firing and reloading, so it sits inside its own
- * Origin Zones. Standard keeps a Pip for the Scoot unless a shot is worth the risk. Veteran does
- * the same, predicts where a Unit scooted to and reads the opponent's Pip spends.
+ * Origin Zones. Standard expects its target to Scoot but aims loosely, and trades a Scoot for a
+ * second shot or a Manual Reload when that looks worth it. Veteran aims tightly, nearly always
+ * keeps a Pip for the Scoot, and hunts the Howitzer first.
  */
 export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficultyConfig>> = {
   recruit: {
@@ -520,16 +521,16 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     preset: 'standard',
     label: 'Standard',
     windCompensationFactor: 0.85,
-    aimGroundSpreadMeters: 6,
-    exposureAversion: 0.7,
-    planNoise: 0.12,
+    aimGroundSpreadMeters: 18,
+    exposureAversion: 0.5,
+    planNoise: 0.2,
     avoidPredictableTracks: false,
     maximizeInterUnitSeparation: true,
     maxRememberedEmptyProbes: 8,
     plausibleTerrainSampling: true,
     roleMatchedWeaponSelection: true,
     commandPipDeduction: true,
-    scootPrediction: false,
+    scootPrediction: true,
     scootPredictionFarBias: 0,
     howitzerFocus: false,
   },
