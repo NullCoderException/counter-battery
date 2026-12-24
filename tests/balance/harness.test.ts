@@ -51,7 +51,7 @@ describe('balance harness ruleset overrides (issue #57)', () => {
     const before = JSON.parse(JSON.stringify(AI_DIFFICULTY_PRESETS));
     const restore = applyRulesetOverrides({
       aiDifficulty: {
-        standard: { scootPrediction: true, maxRememberedEmptyProbes: null, howitzerFocus: true },
+        standard: { scootPrediction: true, maxRememberedEmptyProbes: null, mlrsFocus: true },
         veteran: { scootPrediction: false, maxRememberedEmptyProbes: 3 },
       },
     });
@@ -98,7 +98,7 @@ describe('balance harness ruleset overrides (issue #57)', () => {
       expect(AI_DIFFICULTY_PRESETS.recruit.windCompensationFactor).toBe(0.6);
       expect(AI_DIFFICULTY_PRESETS.recruit.aimGroundSpreadMeters).toBe(14);
       expect(AI_DIFFICULTY_PRESETS.veteran.scootPrediction).toBe(false);
-      expect(AI_DIFFICULTY_PRESETS.veteran.howitzerFocus).toBe(false);
+      expect(AI_DIFFICULTY_PRESETS.veteran.mlrsFocus).toBe(false);
     } finally {
       restore();
     }
@@ -265,7 +265,7 @@ describe('Veteran scoot prediction against a scooting player (issue #75)', () =>
 
     const withPrediction = play();
     const restore = applyRulesetOverrides({
-      aiDifficulty: { veteran: { scootPrediction: false, howitzerFocus: false } },
+      aiDifficulty: { veteran: { scootPrediction: false, mlrsFocus: false } },
     });
     let withoutPrediction;
     try {

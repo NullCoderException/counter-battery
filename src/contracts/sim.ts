@@ -451,11 +451,11 @@ export interface AiDifficultyConfig {
    */
   readonly scootDistanceWeight: number;
   /**
-   * With `scootPrediction`, shoot at the opposing Howitzer's Origin Zone ahead of the MLRS's: the
-   * Howitzer fires every turn for one Command Pip while an MLRS Salvo costs two (Fire and Manual
-   * Reload), so destroying it first removes most of the incoming fire. Unused without `scootPrediction`.
+   * With `scootPrediction`, shoot at the opposing MLRS's Origin Zone ahead of the Howitzer's. Both
+   * can shoot and get clear every turn (ADR-0006), but the MLRS has fewer hit points and gives off
+   * the tighter zone, so it is the quicker kill. Unused without `scootPrediction`.
    */
-  readonly howitzerFocus: boolean;
+  readonly mlrsFocus: boolean;
 }
 
 /** Side-neutral opposing-turn playback beat timings (ADR-0005). */
@@ -503,7 +503,7 @@ export const DEFAULT_DIFFICULTY_PRESET: DifficultyPreset = 'standard';
  * Recruit aims loosely and spends its Pips on firing and reloading, so it sits inside its own
  * Origin Zones. Standard expects its target to Scoot but aims loosely, and trades a Scoot for a
  * second shot or a Manual Reload when that looks worth it. Veteran aims tightly, nearly always
- * keeps a Pip for the Scoot, and hunts the Howitzer first.
+ * keeps a Pip for the Scoot, and hunts the MLRS first.
  */
 export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficultyConfig>> = {
   recruit: {
@@ -522,7 +522,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPrediction: false,
     scootPredictionFarBias: 0,
     scootDistanceWeight: 1,
-    howitzerFocus: false,
+    mlrsFocus: false,
   },
   standard: {
     preset: 'standard',
@@ -540,7 +540,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPrediction: true,
     scootPredictionFarBias: 0,
     scootDistanceWeight: 1,
-    howitzerFocus: false,
+    mlrsFocus: false,
   },
   veteran: {
     preset: 'veteran',
@@ -558,7 +558,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPrediction: true,
     scootPredictionFarBias: 0.5,
     scootDistanceWeight: 6,
-    howitzerFocus: true,
+    mlrsFocus: true,
   },
 } as const;
 

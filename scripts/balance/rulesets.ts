@@ -200,7 +200,7 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'pre-difficulty-2026-12',
     description:
-      'Fair AI aiming and prediction knobs before the 2026-12 difficulty tuning (issue #75): Recruit 60% wind compensation, 14 m aim spread; Veteran without scoot prediction or Howitzer focus. The post-fire Scoot chances of that tuning went with Single-Unit Activation (issue #111), so the numbers of its report cannot be reproduced any more.',
+      'Fair AI aiming and prediction knobs before the 2026-12 difficulty tuning (issue #75): Recruit 60% wind compensation, 14 m aim spread; Veteran without scoot prediction or a preferred target. The post-fire Scoot chances of that tuning went with Single-Unit Activation (issue #111), so the numbers of its report cannot be reproduced any more.',
     overrides: {
       aiDifficulty: {
         recruit: {
@@ -210,7 +210,7 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
         veteran: {
           scootPrediction: false,
           scootPredictionFarBias: 0,
-          howitzerFocus: false,
+          mlrsFocus: false,
         },
       },
     },
@@ -218,7 +218,7 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'difficulty-a',
     description:
-      'Aiming and prediction knobs of the difficulty separation for scooting play (issue #75), the defaults until Command Pips (issue #111) retuned Recruit: Recruit 40% wind compensation, 26 m aim spread; Veteran scoot prediction (far bias 0.5) with Howitzer focus.',
+      'Aiming and prediction knobs of the difficulty separation for scooting play (issue #75), the defaults until Command Pips (issue #111) retuned Recruit: Recruit 40% wind compensation, 26 m aim spread; Veteran scoot prediction (far bias 0.5). Its Howitzer focus is gone: an MLRS that reloads on the move fires every turn too.',
     overrides: {
       aiDifficulty: {
         recruit: {
@@ -228,7 +228,6 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
         veteran: {
           scootPrediction: true,
           scootPredictionFarBias: 0.5,
-          howitzerFocus: true,
         },
       },
     },

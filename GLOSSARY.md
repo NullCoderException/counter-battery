@@ -25,7 +25,7 @@ The shared order allowance of a Battery—two per turn, shown as ◆ ◆—of wh
 _Avoid_: AP, Action Points, energy, orders, moves
 
 **Movement Budget**:
-The terrain-weighted driving distance that one Command Pip buys a Unit. It can be split freely before and after firing within the turn, tops up on its own when a path needs it (at most once per move), and never carries over.
+The terrain-weighted driving distance that one Command Pip buys a Unit, or that comes with a Manual Reload before the Unit fires. It can be split freely before and after firing within the turn, tops up on its own when a path needs it (at most once per move), and never carries over.
 _Avoid_: AP, Action Points, fuel, MP, stamina
 
 **Scoot**:
@@ -41,7 +41,7 @@ The v1 win condition where all Units in an opposing Battery reach `0 HP` (simult
 _Avoid_: Wipeout, elimination, team kill
 
 **Manual Reload**:
-Refilling the empty rack of an MLRS for one Command Pip, without which it cannot fire again however many turns pass. It gives off no Radar Signature, and an MLRS may Scoot with an empty rack.
+Refilling the empty rack of an MLRS for one Command Pip, without which it cannot fire again however many turns pass. If the MLRS has not fired this turn, the same Command Pip also buys it a Movement Budget. It gives off no Radar Signature, and an MLRS may Scoot with an empty rack.
 _Avoid_: Recharge, cooldown, lockout, rearm
 
 **Pinned**:

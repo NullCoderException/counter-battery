@@ -152,9 +152,9 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     // Standard and Veteran predict where a Unit scooted to (a deduction from their own view, ADR-0001).
     expect(recruit.scootPrediction).toBe(false);
     expect(standard.scootPrediction).toBe(true);
-    expect(standard.howitzerFocus).toBe(false);
+    expect(standard.mlrsFocus).toBe(false);
     expect(veteran.scootPrediction).toBe(true);
-    expect(veteran.howitzerFocus).toBe(true);
+    expect(veteran.mlrsFocus).toBe(true);
     expect(veteran.scootPredictionFarBias).toBeGreaterThanOrEqual(0);
     expect(veteran.scootPredictionFarBias).toBeLessThanOrEqual(1);
     expect(TIMELINE_CONFIG.preFireBeatSec).toBe(0.8);

@@ -645,7 +645,7 @@ const SCOOT_PREDICTION_EDGE_DISCOUNT = 0.5;
 /** Ranking of predicted zones: above unpredicted zones, below recent Impact Contacts. */
 const SCOOT_PREDICTION_BASE_SCORE = 700;
 const SCOOT_PREDICTION_COVERAGE_SCORE = 250;
-const SCOOT_PREDICTION_HOWITZER_FOCUS_SCORE = 100;
+const SCOOT_PREDICTION_MLRS_FOCUS_SCORE = 100;
 
 /**
  * Scoot prediction (issue #75, `AiDifficultyConfig.scootPrediction`): estimates where the Unit behind
@@ -810,8 +810,8 @@ function applyScootPrediction(
       worthScore,
       priorityScore:
         worthScore +
-        (preset.howitzerFocus && zone.unitClass === 'howitzer'
-          ? SCOOT_PREDICTION_HOWITZER_FOCUS_SCORE
+        (preset.mlrsFocus && zone.unitClass === 'mlrs'
+          ? SCOOT_PREDICTION_MLRS_FOCUS_SCORE
           : 0),
     };
   });

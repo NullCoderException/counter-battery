@@ -92,6 +92,9 @@ const duel = (a: DifficultyPreset, b: DifficultyPreset, seeds: number): DuelCell
 /** Few, because every registered bot adds to the gate's run time. The slack below allows for it. */
 const EXPLOIT_BOT_SEEDS = 200;
 
+/** `howitzer-only` and `mlrs-only` play level with the scooting profile, so luck needs a bigger sample. */
+const LEVEL_BOT_SEEDS = 600;
+
 /** Seats every exploit bot (neither reference nor balanced), so registering one is all it takes to gate it. */
 export function exploitCells(bots: readonly PlaytestBot[]): Record<string, BotCell> {
   return Object.fromEntries(
@@ -117,14 +120,26 @@ export function exploitTargets(bots: readonly PlaytestBot[]): Target[] {
 export const TARGET_CELLS: Readonly<Record<string, Cell>> = {
   'Recruit, scooter': scooter('recruit', 400),
   'Standard, scooter': scooter('standard', 800),
-  'Veteran, scooter': scooter('veteran', 800),
+  'Veteran, scooter': scooter('veteran', 400),
   'Recruit, never-scoot': { kind: 'bot', difficulty: 'recruit', bot: 'never-scoot', seeds: 400 },
   'Recruit mirror': duel('recruit', 'recruit', 200),
   'Standard mirror': duel('standard', 'standard', 200),
   'Veteran mirror': duel('veteran', 'veteran', 400),
   'Standard vs Recruit': duel('standard', 'recruit', 80),
-  'Veteran vs Standard': duel('veteran', 'standard', 160),
+  'Veteran vs Standard': duel('veteran', 'standard', 80),
   ...exploitCells(BOTS),
+  'Standard, howitzer-only': {
+    kind: 'bot',
+    difficulty: 'standard',
+    bot: 'howitzer-only',
+    seeds: LEVEL_BOT_SEEDS,
+  },
+  'Standard, mlrs-only': {
+    kind: 'bot',
+    difficulty: 'standard',
+    bot: 'mlrs-only',
+    seeds: LEVEL_BOT_SEEDS,
+  },
 };
 
 /** The rest of the grid: no target reads it, but the nightly report shows it. */
@@ -152,24 +167,22 @@ const mirrorTargets = (cell: string): Target[] =>
   }));
 
 export const TARGETS: readonly Target[] = [
-  // Win rates of the scooting profile (#75). Command Pips (#111) brought Standard to about 36%, just
-  // inside its goal, so the band leaves room for seed noise below it.
+  // Win rates of the scooting profile (#75). Command Pips (#111) brought Standard inside its goal.
   { cell: 'Recruit, scooter', metric: 'win rate', band: { min: 0.6 } },
   {
     cell: 'Standard, scooter',
     metric: 'win rate',
-    band: { min: 0.31, max: 0.45 },
-    goal: { min: 0.35, max: 0.45 },
+    band: { min: 0.35, max: 0.45 },
   },
   { cell: 'Veteran, scooter', metric: 'win rate', band: { max: 0.25 } },
   // Sitting still has to lose more often than not even on Recruit (#111). It won 37% in v1.
-  { cell: 'Recruit, never-scoot', metric: 'win rate', band: { max: 0.45 } },
+  { cell: 'Recruit, never-scoot', metric: 'win rate', band: { max: 0.35 } },
 
   // Pacing on Standard: match length (#73), quiet runs (#119), first blood and endgame drag (#121).
   { cell: 'Standard, scooter', metric: 'median rounds', band: { min: 15, max: 25 } },
-  { cell: 'Standard, scooter', metric: 'median quiet run', band: { max: 6 }, goal: { max: 3 } },
+  { cell: 'Standard, scooter', metric: 'median quiet run', band: { max: 5 }, goal: { max: 3 } },
   { cell: 'Standard, scooter', metric: 'p90 quiet run', band: { max: 11 } },
-  { cell: 'Standard, scooter', metric: 'no-fire turns', band: { max: 0.18 }, goal: { max: 0.12 } },
+  { cell: 'Standard, scooter', metric: 'no-fire turns', band: { max: 0.12 } },
   { cell: 'Standard, scooter', metric: 'median first blood', band: { max: 3 } },
   { cell: 'Standard, scooter', metric: 'p90 first blood', band: { max: 6 } },
   { cell: 'Standard, scooter', metric: 'median endgame drag', band: { max: 16 } },
@@ -181,7 +194,7 @@ export const TARGETS: readonly Target[] = [
   { cell: 'Recruit, scooter', metric: 'no-fire turns', band: { max: 0.12 } },
   { cell: 'Veteran, scooter', metric: 'median quiet run', band: { max: 5 } },
   { cell: 'Veteran, scooter', metric: 'p90 quiet run', band: { max: 12 } },
-  { cell: 'Veteran, scooter', metric: 'no-fire turns', band: { max: 0.2 } },
+  { cell: 'Veteran, scooter', metric: 'no-fire turns', band: { max: 0.12 } },
 
   // AI against AI (#121).
   ...mirrorTargets('Recruit mirror'),

@@ -648,7 +648,7 @@ describe('ADR-0001 Fog of War & Qualitative Impact Contacts (public src/sim seam
     // Recruit, because Standard would rather reload and hide these two exposed Units than fire.
     // This check compares bare numbers, so the seed must keep whole secret coordinates and HP apart from
     // public values such as crater grid indices (`dirtyRect`) and friendly HP.
-    const southAi = createAiCommander({ side: 'south', difficulty: 'recruit', seed: 1001 });
+    const southAi = createAiCommander({ side: 'south', difficulty: 'recruit', seed: 1015 });
 
     const assertNoHiddenEnemyLeaks = (
       label: string,
