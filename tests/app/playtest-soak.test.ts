@@ -164,7 +164,7 @@ function shortLeg(view: FactionView, unit: FriendlyUnitView): Vec2 | null {
 
 /**
  * Works through the ways to spend two Command Pips, one per turn: `Fire + Fire`, a Scoot split
- * around a Fire Action, `Reload + Fire` and `Scoot + Scoot`. A step that is not open is skipped.
+ * around a Fire Action, `Reload + Fire` with the Reload's free Scoot, and `Scoot + Scoot`. A step that is not open is skipped.
  */
 const pipDrill: PlaytestBot = {
   name: 'pip-drill',
@@ -209,6 +209,8 @@ const pipDrill: PlaytestBot = {
             return destination ? ({ type: 'move', unitId: last.unitId, destination } as const) : null;
           }
           case 3:
+            // The Movement Budget that came with the Reload gets the shooter clear afterwards.
+            if (last?.type === 'fire' && done.length > 1) return scoot(living.find((u) => u.id === last.unitId));
             return done.length === 0 ? (reload() ?? fire()) : (fire() ?? scoot());
           default:
             return view.remainingCommandPips > 0 ? scoot() : null;
@@ -477,7 +479,7 @@ describe('full-match playtest soak (#121)', () => {
     expect(seen.defeat).toBeGreaterThan(0);
     expect(seen.shots).toBeGreaterThan(20);
     expect(seen.scoots).toBeGreaterThan(20);
-    for (const shape of ['fire move', 'fire fire', 'move fire move', 'reload fire', 'move move']) {
+    for (const shape of ['fire move', 'fire fire', 'move fire move', 'reload fire move', 'move move']) {
       expect(turnShapes.get(shape) ?? 0, `turns played as ${shape}`).toBeGreaterThan(0);
     }
     expect(consoleError.mock.calls).toEqual([]);

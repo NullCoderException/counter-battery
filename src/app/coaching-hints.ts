@@ -50,7 +50,7 @@ export const COACHING_HINT_MESSAGES: Readonly<Record<CoachingHintId, string>> = 
   impact_contact:
     'An Impact Contact marks a hit that damaged a hidden Unit. It stays put and ages over time.',
   empty_rack:
-    'The MLRS rack is empty after a Salvo. Reload it (R) for 1 Command Pip before it can fire again.',
+    'The MLRS rack is empty after a Salvo. Reload it (R) for 1 Command Pip: before it fires, that includes a free Scoot.',
   strong_wind: 'Strong wind this turn. Check the wind compass before you fire.',
 };
 

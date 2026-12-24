@@ -47,7 +47,7 @@ const HOTKEY_GROUPS: readonly HotkeyGroup[] = [
       { keys: 'M', description: 'Toggle Aim / Scoot mode' },
       { keys: 'P', description: 'Toggle Pin mode (place or remove chalk map pins)' },
       { keys: 'LMB inside Cyan Footprint', description: 'Scoot the selected Unit: 1 ◆ buys a Movement Budget, the rest of it is free' },
-      { keys: 'R', description: 'Reload an empty MLRS rack (1 ◆)' },
+      { keys: 'R', description: 'Reload an empty MLRS rack (1 ◆), with a free Scoot if it has not fired this turn' },
       { keys: '◆ ◆', description: 'Command Pips per turn: Fire, Scoot and Reload cost 1 each, one Fire Action per Unit' },
     ],
   },

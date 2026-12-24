@@ -236,6 +236,10 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
 
         // No Radar Signature: nothing is added to the opponent's recap (ADR-0006).
         unit.needsReload = false;
+        // The crew reloads on the move: before it fires, the same Pip buys a Movement Budget as well.
+        if (!unit.fireActionSpent) {
+          unit.remainingBudgetMeters += UNIT_PROFILES[unit.unitClass].movementBudgetMeters;
+        }
         state.remainingCommandPips -= 1;
         recordReload(state, unit);
         recordTurnUnits(state);

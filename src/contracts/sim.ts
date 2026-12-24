@@ -738,7 +738,10 @@ export type TurnCommand =
       readonly aim: AimSolution;
     }
   | {
-      /** Manual Reload of an empty rack (MLRS). Emits no Radar Signature. */
+      /**
+       * Manual Reload of an empty rack (MLRS). Emits no Radar Signature. Before the Unit fires this
+       * turn, the same Command Pip also buys it one Movement Budget.
+       */
       readonly type: 'reload';
       readonly unitId: UnitId;
     }

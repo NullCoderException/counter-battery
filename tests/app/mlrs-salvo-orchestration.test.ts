@@ -172,7 +172,7 @@ describe('MLRS Salvo, Manual Reload HUD, bottom-dock collapse, and cinematic ove
     expect(fireBtn.hidden).toBe(true);
     expect(reloadBtn.hidden).toBe(false);
     expect(reloadBtn.disabled).toBe(false);
-    expect(reloadBtn.textContent).toBe('Reload · 1 ◆');
+    expect(reloadBtn.textContent).toBe('Reload + Scoot · 1 ◆');
 
     // The Howitzer never needs a Reload, so its Fire button stays
     howitzerCard.click();
@@ -181,12 +181,13 @@ describe('MLRS Salvo, Manual Reload HUD, bottom-dock collapse, and cinematic ove
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true }));
     expect(pipMeter.dataset.pipsLeft).toBe('2');
 
-    // Reload + Fire: R spends one Command Pip, the Salvo the other
+    // Reload + Fire: R spends one Command Pip and brings a Movement Budget, the Salvo spends the other
     mlrsCard.click();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true }));
     await flushMicrotasks();
     expect(pipMeter.dataset.pipsLeft).toBe('1');
     expect(mlrsCard.textContent).not.toContain('Needs Reload');
+    expect(mlrsCard.textContent).toContain('28 m free');
     expect(fireStatus.textContent).toBe('READY');
     expect(reloadBtn.hidden).toBe(true);
     expect(fireBtn.disabled).toBe(false);
@@ -197,5 +198,8 @@ describe('MLRS Salvo, Manual Reload HUD, bottom-dock collapse, and cinematic ove
     expect(pipMeter.dataset.pipsLeft).toBe('0');
     expect(mlrsCard.textContent).toContain('Needs Reload · 1 ◆');
     expect(reloadBtn.disabled).toBe(true);
+    expect(reloadBtn.textContent).toBe('Reload · 1 ◆');
+    // The budget is still there to get clear with.
+    expect(mlrsCard.textContent).toContain('28 m free');
   });
 });

@@ -78,8 +78,6 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
   reloadBtn.type = 'button';
   reloadBtn.className = 'cb-btn cb-btn--reload';
   reloadBtn.dataset.hudAction = 'reload';
-  reloadBtn.textContent = `Reload · ${formatPipCost(1)}`;
-  reloadBtn.title = 'Manual Reload (R)';
   reloadBtn.hidden = true;
   reloadBtn.addEventListener('click', () => handlers.onReload());
 
@@ -155,6 +153,11 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
       fireBtn.hidden = needsReload;
       reloadBtn.hidden = !needsReload;
       reloadBtn.disabled = !isPlayerIdle || !hudState.canReload;
+      const bringsScoot = needsReload && !selectedUnit.fireActionSpent && !selectedUnit.isPinned;
+      reloadBtn.textContent = `${bringsScoot ? 'Reload + Scoot' : 'Reload'} · ${formatPipCost(1)}`;
+      reloadBtn.title = bringsScoot
+        ? `Manual Reload (R). Before firing it includes ${selectedUnit.movementBudgetMeters} m of free Scoot.`
+        : 'Manual Reload (R)';
       fireBtn.disabled = !isPlayerIdle || !hudState.canFire;
       fireBtn.dataset.clipRisk = hudState.clipRisk?.hasRisk ? 'true' : 'false';
       endTurnBtn.disabled = !isPlayerIdle;

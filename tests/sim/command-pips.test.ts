@@ -139,6 +139,39 @@ describe('Battery Command Pips (ADR-0006, issue #111)', () => {
     ]);
   });
 
+  it('buys a Movement Budget with a Manual Reload before the Unit fires, for the same Pip', () => {
+    const { movementBudgetMeters } = UNIT_PROFILES.mlrs;
+    const engine = flatMatch({ 'north-mlrs': { needsReload: true } });
+    order(engine, reload('north-mlrs'));
+    expect(unit(engine, 'north-mlrs').remainingBudgetMeters).toBe(movementBudgetMeters);
+    expect(unit(engine, 'north-howitzer').remainingBudgetMeters).toBe(0);
+    // A lone MLRS can shoot and get clear on every turn: move, fire, move on one Reload and one Fire.
+    expect(drive(engine, 'north-mlrs', 8).commandPipCost).toBe(0);
+    order(engine, fire('north-mlrs'));
+    expect(drive(engine, 'north-mlrs', 15)).toMatchObject({ commandPipCost: 0, lockResetCleared: true });
+    expect(pips(engine)).toBe(0);
+
+    // The budget is not kept for later turns.
+    order(engine, { type: 'end_turn' });
+    order(engine, { type: 'end_turn' }, 'south');
+    expect(unit(engine, 'north-mlrs').remainingBudgetMeters).toBe(0);
+  });
+
+  it('buys no Movement Budget with a Manual Reload after the Unit has fired', () => {
+    const engine = flatMatch();
+    order(engine, fire('north-mlrs'));
+    order(engine, reload('north-mlrs'));
+    expect(unit(engine, 'north-mlrs')).toMatchObject({ needsReload: false, remainingBudgetMeters: 0 });
+  });
+
+  it('adds the budget of a Manual Reload to what a Scoot has left', () => {
+    const { movementBudgetMeters } = UNIT_PROFILES.mlrs;
+    const engine = flatMatch({ 'north-mlrs': { needsReload: true } });
+    drive(engine, 'north-mlrs', 10);
+    order(engine, reload('north-mlrs'));
+    expect(unit(engine, 'north-mlrs').remainingBudgetMeters).toBeCloseTo(2 * movementBudgetMeters - 10, 3);
+  });
+
   it('rejects a Manual Reload of a wreck or without a Pip', () => {
     const engine = flatMatch({ 'north-mlrs': { hp: 0, needsReload: true } });
     expect(engine.dispatch('north', reload('north-mlrs'))).toMatchObject({

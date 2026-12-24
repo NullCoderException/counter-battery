@@ -1206,8 +1206,10 @@ function findMovedShot(
 interface PlannedUnitState {
   fired: boolean;
   loaded: boolean;
-  /** Scooted, and has not fired since. */
+  /** Out of its Origin Zone by the end of the turn: it Scooted and has not fired since, or drives `freeBudget`. */
   cleared: boolean;
+  /** A Movement Budget that came with a Manual Reload, driven for free once the turn's orders are done. */
+  freeBudget: boolean;
 }
 
 interface PlanDraft {
@@ -1249,7 +1251,7 @@ export function planAiTurnFromView(
   const shots = collectShots(aiView, difficulty, shooters, regions, memory, prng);
 
   const start = new Map<UnitId, PlannedUnitState>(
-    livingUnits.map((u) => [u.id, { fired: false, loaded: !u.needsReload, cleared: false }]),
+    livingUnits.map((u) => [u.id, { fired: false, loaded: !u.needsReload, cleared: false, freeBudget: false }]),
   );
   const exposureAt = (unit: FriendlyUnitView, state: PlannedUnitState): number =>
     state.cleared ? 0 : exposureOf(unit, state.fired);
@@ -1276,10 +1278,18 @@ export function planAiTurnFromView(
       const shot = shots.get(unit.id);
       if (shot && st.loaded && !st.fired) {
         const emptied = UNIT_PROFILES[unit.unitClass].requiresManualReload;
-        extend({ type: 'fire', shot }, { fired: true, loaded: !emptied, cleared: false }, shot.worth);
+        extend(
+          { type: 'fire', shot },
+          { ...st, fired: true, loaded: !emptied, cleared: st.freeBudget },
+          shot.worth,
+        );
       }
       if (!st.loaded) {
-        extend({ type: 'reload', unitId: unit.id }, { ...st, loaded: true });
+        const freeBudget = !st.fired && !unit.isPinned;
+        extend(
+          { type: 'reload', unitId: unit.id },
+          { ...st, loaded: true, cleared: st.cleared || freeBudget, freeBudget },
+        );
       }
       if (!unit.isPinned && !st.cleared && exposureAt(unit, st) > 0) {
         extend({ type: 'scoot', unitId: unit.id }, { ...st, cleared: true });
@@ -1589,8 +1599,8 @@ function buildAiCommander(
         }
       }
 
-      // A pre-fire Scoot can leave Movement Budget bought and unspent: drive it for free rather
-      // than sit inside the Origin Zone the shot gave away (`move -> fire -> move`).
+      // A Manual Reload or a pre-fire Scoot can leave Movement Budget bought and unspent: drive it for
+      // free rather than sit inside the Origin Zone a shot gave away (`reload -> fire -> move`).
       if (engine.isMatchOver() === null) {
         for (const unit of view.friendlyUnits) {
           if (
