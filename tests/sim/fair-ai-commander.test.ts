@@ -278,45 +278,50 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     expect(Math.hypot(shells[0]!.position.x - -45, shells[0]!.position.z - -75)).toBeLessThan(8);
     expect(deductionImpacts).toHaveLength(1 + UNIT_PROFILES.mlrs.salvoCount);
 
-    // 2. Role-matched MLRS saturation on a wide Fresh Howitzer Origin Zone in range (Standard preset)
-    const saturationSnap = createCustomFlatSnapshot({
-      turnNumber: 2,
-      activeSide: 'south',
-      wind: { x: 0, z: 0, speed: 0, headingDeg: 0 },
-      deploymentZones: { north: null, south: null },
-      originZones: {
-        north: [],
-        south: [
-          {
-            id: 'oz-wide-how',
-            sourceUnitId: 'north-howitzer',
-            unitClass: 'howitzer',
-            center: { x: -20, z: -70 },
-            radiusMeters: 36,
-            lockLevel: 1,
-            createdOnTurn: 2,
-            ageTurns: 0,
-          },
-        ],
-      },
-    });
-    const saturationEngine = restoreMatch(saturationSnap);
-    const saturationAi = createAiCommander({ side: 'south', difficulty: 'standard', seed: 4040 });
-    const satSummary = saturationAi.playTurn(saturationEngine);
-    expect(satSummary).toEqual({ acted: true, fired: true, scooted: true, reloaded: false });
-    const satIncoming = saturationEngine.getIncomingTimeline('north')!;
-    const satLaunches = satIncoming.events.filter(
-      (e): e is MaskedProjectileLaunchedEvent =>
-        e.type === 'projectile_launched' && e.visibility === 'masked_incoming',
-    );
-    expect(satLaunches).toHaveLength(UNIT_PROFILES.mlrs.salvoCount);
-    expect(satLaunches.every((l) => l.unitClass === 'mlrs')).toBe(true);
-    expect(satIncoming.events.some((e) => e.type === 'unit_moved')).toBe(false);
-    const southMlrsPost = saturationEngine
-      .getFactionView('south')
-      .friendlyUnits.find((u) => u.id === 'south-mlrs')!;
-    expect(southMlrsPost.lockResetCleared).toBe(true);
-    expect(southMlrsPost.needsReload).toBe(true);
+    // 2. Role-matched ordnance on a Fresh Howitzer Origin Zone in range: the Howitzer answers a tight
+    //    zone, an MLRS Salvo saturates a wide one, and the second Pip pays for a Scoot either way
+    for (const { radiusMeters, unitClass, launches } of [
+      { radiusMeters: 10, unitClass: 'howitzer', launches: 1 },
+      { radiusMeters: 36, unitClass: 'mlrs', launches: UNIT_PROFILES.mlrs.salvoCount },
+    ] as const) {
+      const roleSnap = createCustomFlatSnapshot({
+        turnNumber: 2,
+        activeSide: 'south',
+        wind: { x: 0, z: 0, speed: 0, headingDeg: 0 },
+        deploymentZones: { north: null, south: null },
+        originZones: {
+          north: [],
+          south: [
+            {
+              id: 'oz-how',
+              sourceUnitId: 'north-howitzer',
+              unitClass: 'howitzer',
+              center: { x: -20, z: -70 },
+              radiusMeters,
+              lockLevel: 1,
+              createdOnTurn: 2,
+              ageTurns: 0,
+            },
+          ],
+        },
+      });
+      const roleEngine = restoreMatch(roleSnap);
+      const roleAi = createAiCommander({ side: 'south', difficulty: 'veteran', seed: 4040 });
+      expect(roleAi.playTurn(roleEngine)).toEqual({ acted: true, fired: true, scooted: true, reloaded: false });
+      const roleIncoming = roleEngine.getIncomingTimeline('north')!;
+      const roleLaunches = roleIncoming.events.filter(
+        (e): e is MaskedProjectileLaunchedEvent =>
+          e.type === 'projectile_launched' && e.visibility === 'masked_incoming',
+      );
+      expect(roleLaunches).toHaveLength(launches);
+      expect(roleLaunches.every((l) => l.unitClass === unitClass)).toBe(true);
+      expect(roleIncoming.events.some((e) => e.type === 'unit_moved')).toBe(false);
+      const shooter = roleEngine
+        .getFactionView('south')
+        .friendlyUnits.find((u) => u.id === `south-${unitClass}`)!;
+      expect(shooter.lockResetCleared).toBe(true);
+      expect(shooter.needsReload).toBe(unitClass === 'mlrs');
+    }
 
     // 3. A solo MLRS with an empty rack and nothing to shoot at reloads and scoots, unseen and unheard
     const soloMlrsSnap = createCustomFlatSnapshot({
@@ -410,9 +415,9 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     expect(soloMlrsAfter.needsReload).toBe(false);
 
     // 4. Snapshot export/restore parity preserves MatchEngine + AiCommander memory & PRNG deterministically
-    const snapBefore = JSON.parse(JSON.stringify(saturationEngine.exportSnapshot())) as MatchSnapshot;
+    const snapBefore = JSON.parse(JSON.stringify(deductionEngine.exportSnapshot())) as MatchSnapshot;
     const aiSnapBefore = JSON.parse(
-      JSON.stringify(saturationAi.exportSnapshot()),
+      JSON.stringify(deductionAi.exportSnapshot()),
     ) as AiCommanderSnapshot;
     const restoredA = restoreMatch(snapBefore);
     const restoredB = restoreMatch(JSON.parse(JSON.stringify(snapBefore)) as MatchSnapshot);

@@ -280,8 +280,8 @@ describe('bot registry (issue #121)', () => {
   });
 
   it('keeps the reference bots playing exactly as recorded', () => {
-    // Recorded on `main` before the registry existed (8c4b344). A change here means the fixed
-    // reference moved: fine for a rules change, never for a harness change.
+    // Recorded for Battery Command Pips and the retuned Fair AI (#111). A change here means the fixed
+    // reference moved: fine for a rules or AI change, never for a harness change.
     const seen = (['never', 'always', 'half'] as const).map((scoot) => {
       const m = runMatch({
         seed: 11,
@@ -292,9 +292,9 @@ describe('bot registry (issue #121)', () => {
       return [m.result, m.rounds, m.playerFireActions, m.playerScoots, m.damageToAi, m.damageToPlayer];
     });
     expect(seen).toEqual([
-      ['loss', 5, 5, 0, 31, 170],
-      ['unfinished', 10, 10, 10, 126, 135],
-      ['loss', 8, 7, 4, 109, 170],
+      ['loss', 10, 10, 0, 58, 170],
+      ['unfinished', 10, 10, 10, 88, 11],
+      ['unfinished', 10, 10, 6, 102, 169],
     ]);
   });
 

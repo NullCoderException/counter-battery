@@ -199,7 +199,8 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
   });
 
   it('keeps an empty MLRS in Aim while Reload + Fire still fits in the turn, and enters Scoot once it does not', async () => {
-    const { stub, hudRoot: root } = setupApp();
+    // A seed whose AI leaves the player's MLRS alive after Turn 1
+    const { stub, hudRoot: root } = setupApp('?fixture=two-unit-battery', { seed: 3, flatTerrain: true });
 
     const mlrsCard = root.querySelector<HTMLButtonElement>('[data-unit-card="north-mlrs"]')!;
     const howitzerCard = root.querySelector<HTMLButtonElement>('[data-unit-card="north-howitzer"]')!;

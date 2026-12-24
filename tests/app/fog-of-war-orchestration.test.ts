@@ -117,7 +117,7 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
   }
 
   it('triggers qualitative Impact Contact toast via onCue (never exact enemy damage), updates Enemy Battery & Intel strip with click-to-focus, and clears contact on Destroyed reveal', async () => {
-    const engine = createMatch({ seed: 35, flatTerrain: true });
+    const engine = createMatch({ seed: 36, flatTerrain: true });
     const { stub, hudRoot: root } = setupApp('?fixture=two-unit-battery', engine);
 
     const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
