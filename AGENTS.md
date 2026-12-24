@@ -17,7 +17,7 @@ Take the first open sub-issue of #58 that is labelled `ready-for-agent`, has no 
 
 - `npm ci` to install, `npm run dev` to run locally.
 - `npm run typecheck`, `npm test`, `npm run build`, `npm run balance:check` before opening a PR.
-- `npm run balance:check` plays the cells behind `scripts/balance/targets.ts` and fails when a number leaves its band (issue #122, about 2 minutes on 4 cores). CI runs it on every PR. `docs/balance/README.md` explains bands, goals and seed counts.
+- `npm run balance:check` plays the cells behind `scripts/balance/targets.ts` and fails when a number leaves its band (issue #122, about 3 minutes on 4 cores). CI runs it on every PR. `docs/balance/README.md` explains bands, goals and seed counts.
   - A mechanic or balance PR that means to move a number updates `targets.ts` in the same PR and lists the change in the PR body; the owner accepts it by merging. If you did not mean to move it, fix the change, never the band or the seeds.
   - A PR that reaches a `goal` tightens the `band` to it.
   - The `Nightly playtest` workflow checks the same targets on other, larger seed sets, lists the worst seeds and runs `test:e2e:playtest`. Do not tune on its seeds (100001 and up).

@@ -174,7 +174,7 @@ Key architectural guarantees:
 | `npm run test:e2e` | Playwright headless-Chromium WebGL smoke test (separate from Vitest) |
 | `npm run test:e2e:playtest` | Five full rounds in headless Chromium, checking for errors and leaked GPU buffers (a few minutes, run nightly) |
 | `npm run balance` | Headless scripted-player vs. Fair AI balance harness (separate from Vitest) |
-| `npm run balance:check` | Balance gate: fails when a number in `scripts/balance/targets.ts` leaves its band (about 2 minutes) |
+| `npm run balance:check` | Balance gate: fails when a number in `scripts/balance/targets.ts` leaves its band (about 3 minutes) |
 
 ### Dev Fixtures & Audio Soundboard
 
