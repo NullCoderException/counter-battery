@@ -1135,8 +1135,8 @@ const DAMAGED_EXPOSURE_FACTOR = 1.5;
 const TRACK_REPEAT_PENALTY = 10;
 /** Score per metre climbed when a Radar Truck picks a Scoot destination. */
 const RADAR_HIGH_GROUND_WEIGHT = 2.5;
-/** Losing the Radar Truck hurts, but only losing the guns loses the match. */
-const RADAR_TRUCK_EXPOSURE_FACTOR = 0.7;
+/** A Radar Truck has the fewest hit points in the Battery and cannot shoot back. */
+const RADAR_TRUCK_EXPOSURE_FACTOR = 1.1;
 /** What an Overclock is worth against an opponent without a Howitzer, whose zones are tight anyway. */
 const OVERCLOCK_MLRS_ONLY_FACTOR = 0.6;
 /** A Battery down to its last firing Unit has nothing to protect by hiding: it must trade to win. */
@@ -1184,7 +1184,8 @@ function exposureOf(
     weight = 1;
   } else if (unit.lastFiredPosition !== null && !unit.lockResetCleared) {
     level = unit.counterBatteryLockLevel;
-    weight = STALE_EXPOSURE_WEIGHT;
+    // Guns draw fresh fire elsewhere. A truck's zone stays the best fix on it until it moves.
+    weight = hasRadar(unit.unitClass) ? 1 : STALE_EXPOSURE_WEIGHT;
   } else {
     return 0;
   }

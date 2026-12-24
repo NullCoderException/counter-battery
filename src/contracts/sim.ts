@@ -603,7 +603,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPredictionFarBias: 0,
     scootDistanceWeight: 1,
     mlrsFocus: false,
-    overclockWorth: 0.25,
+    overclockWorth: 0.2,
     emZoneFocus: 0,
   },
   standard: {
@@ -623,8 +623,8 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPredictionFarBias: 0,
     scootDistanceWeight: 1,
     mlrsFocus: false,
-    overclockWorth: 0.45,
-    emZoneFocus: 60,
+    overclockWorth: 0.5,
+    emZoneFocus: 40,
   },
   veteran: {
     preset: 'veteran',
@@ -643,8 +643,8 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPredictionFarBias: 0.5,
     scootDistanceWeight: 6,
     mlrsFocus: true,
-    overclockWorth: 0.6,
-    emZoneFocus: 100,
+    overclockWorth: 0.75,
+    emZoneFocus: 40,
   },
 } as const;
 

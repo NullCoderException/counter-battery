@@ -1,10 +1,11 @@
 /**
  * The Radar Truck bots of issue #112. Registered in `bots.ts`, which documents the interface and
- * the rules for bots. All of them play `shoot-and-scoot` (`pip-bots.ts`) around the truck.
+ * the rules for bots. All of them play `shoot-and-scoot` (`pip-bots.ts`) around the truck,
+ * which itself never Overclocks.
  */
 
 import { hasRadar, type FactionView, type TurnCommand } from '../../src/contracts/sim';
-import type { ActionCommand, BotSetup, PlaytestBot } from './bots';
+import type { PlaytestBot } from './bots';
 import { createShootAndScoot, END_TURN, isExposed, livingGuns, scoot } from './pip-bots';
 import { collectTargets, reloadWithSparePip } from './player-bot';
 
@@ -20,29 +21,34 @@ function overclock(view: FactionView): TurnCommand | null {
 const enemyOverclocked = (view: FactionView) =>
   view.intel.originZones.some((z) => hasRadar(z.unitClass) && z.ageTurns === 0);
 
-/** policy experiments */
-function operate(view: FactionView, done: readonly ActionCommand[], _s: BotSetup): TurnCommand | null {
-  const last = done.at(-1);
-  if (!last || last.type !== 'fire') return null;
-  const shooter = view.friendlyUnits.find((u) => u.id === last.unitId)!;
-  const truck = truckOf(view);
-  if (!truck) return null;
-  const t = ((globalThis as any).POL ?? '').split(',');
-  if (t.includes('how') && shooter.unitClass !== 'howitzer') return null;
-  if (t.includes('l1') && shooter.counterBatteryLockLevel !== 1) return null;
-  if (t.includes('clr') && isExposed(truck)) return null;
-  if (t.includes('l2t') && isExposed(truck) && truck.counterBatteryLockLevel > 1) return null;
-  if (t.includes('ehow') && !view.opposingUnits.some((u) => u.unitClass === 'howitzer' && u.visibility === 'hidden')) return null;
-  if (t.includes('safe') && enemyOverclocked(view)) return null;
-  if (t.includes('full') && shooter.hp < shooter.maxHp) return null;
-  return overclock(view);
-}
-
-export const RADAR_OPERATOR: PlaytestBot = createShootAndScoot({
+/**
+ * Balanced use of the radar. An Overclock takes the Command Pip that would get the shooter clear, so
+ * this bot makes one only after a Howitzer shot from a new position: that zone is wide, and one more
+ * turn inside it costs little. After an MLRS Salvo, or from a spot the enemy has a Lock on, it scoots.
+ * It stops when its truck's own EM Origin Zone would tighten a second time.
+ */
+const RADAR_OPERATOR = createShootAndScoot({
   name: 'radar-operator',
-  description: 'experiment',
-  interject: operate,
+  description:
+    'Balanced radar play: shoot-and-scoot that Overclocks instead of the Scoot after a Howitzer shot from a new position, at most twice from one truck position.',
+  interject(view, done) {
+    const last = done.at(-1);
+    if (last?.type !== 'fire') return null;
+    const shooter = view.friendlyUnits.find((u) => u.id === last.unitId);
+    const truck = truckOf(view);
+    if (shooter?.unitClass !== 'howitzer' || shooter.counterBatteryLockLevel > 1) return null;
+    if (!truck || (isExposed(truck) && truck.counterBatteryLockLevel > 1)) return null;
+    return overclock(view);
+  },
 });
+
+/** The scooting profile itself, under the name the radar comparisons use. */
+const DARK_RADAR = createShootAndScoot({
+  name: 'dark-radar',
+  description: 'shoot-and-scoot by another name: it never Overclocks. The control for the radar bots.',
+});
+
+export const RADAR_BALANCED_BOTS: readonly PlaytestBot[] = [RADAR_OPERATOR, DARK_RADAR];
 
 export const RADAR_EXPLOIT_BOTS: readonly PlaytestBot[] = [
   createShootAndScoot({
