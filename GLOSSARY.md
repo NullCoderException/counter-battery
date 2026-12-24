@@ -100,8 +100,12 @@ _Avoid_: Noise, loudness, heat, detection level
 Cover from the opposing Counter-Battery Radar: high ground between a Unit and the opposing half that makes the Origin Zone of anything it emits there wider, never tighter. The HUD grades a spot **Exposed**, **Partial** or **Masked** for the Unit's own side only. A High-Gain Overclock sees past it.
 _Avoid_: Stealth, invisibility, hull-down, radar shadow, defilade
 
+**Chaff Cloud**:
+The area over which a Howitzer's Chaff round has spread its foil. For the rest of that turn and its side's next two, whatever its own side emits from inside it gives a wider Origin Zone. It deals no damage and leaves no Crater, and both sides see where it hangs but not what is under it. Chaff rounds are few and are not replaced.
+_Avoid_: Smoke, smokescreen, jammer, decoy, stealth field
+
 **Origin Zone**:
-The circular, randomly offset Battlefield Intel area plotted on the opposing Faction View when a Unit fires, guaranteed to contain its true launch coordinate and tagged by firing Unit class. How tight it is depends on the Radar Signature, the Counter-Battery Lock, the shooter's Radar Masking and the viewer's Counter-Battery Radar. A High-Gain Overclock plots one of its own kind, the EM Origin Zone.
+The circular, randomly offset Battlefield Intel area plotted on the opposing Faction View when a Unit fires, guaranteed to contain its true launch coordinate and tagged by firing Unit class. How tight it is depends on the Radar Signature, the Counter-Battery Lock, the shooter's Radar Masking and Chaff Clouds and the viewer's Counter-Battery Radar. A High-Gain Overclock plots one of its own kind, the EM Origin Zone.
 _Avoid_: Radar ping, radar blip, blast circle, enemy marker
 
 **Counter-Battery Radar**:
