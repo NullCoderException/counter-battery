@@ -6,6 +6,7 @@ import type {
   RevealDamageEntry,
   RevealOverlayModel,
   RevealPipSpends,
+  RevealRadarLoss,
   RevealStep,
   RevealStepAction,
 } from '../contracts/client';
@@ -102,6 +103,7 @@ const ACTION_NAMES: Readonly<Record<RevealStepAction['type'], string>> = {
   fire: 'Fire',
   scoot: 'Scoot',
   reload: 'Reload',
+  overclock: 'Overclock',
 };
 
 function actionRow(action: RevealStepAction): HTMLElement {
@@ -126,8 +128,19 @@ function pipSpendRow(spends: RevealPipSpends, viewerSide: FactionSide): HTMLElem
     el(
       'span',
       'cb-reveal__row-value',
-      `Fire ${spends.fire} · Scoot ${spends.scoot} · Reload ${spends.reload}`,
+      `Fire ${spends.fire} · Scoot ${spends.scoot} · Reload ${spends.reload} · Overclock ${spends.overclock}`,
     ),
+  );
+  return row;
+}
+
+/** The switch to Acoustic Fallback (issue #112). */
+function radarLossRow(loss: RevealRadarLoss, viewerSide: FactionSide): HTMLElement {
+  const row = el('li', 'cb-reveal__row');
+  row.dataset.revealRadarLoss = loss.side;
+  row.append(
+    el('span', 'cb-reveal__row-label', loss.side === viewerSide ? 'Your radar' : 'Enemy radar'),
+    el('span', 'cb-reveal__row-value', `Lost on turn ${loss.turnNumber} · Acoustic Fallback`),
   );
   return row;
 }
@@ -172,6 +185,7 @@ function renderRevealStep(
   actionList.dataset.revealStepActions = 'true';
   if (step.actions.length === 0) actionList.append(el('li', 'cb-reveal__empty', 'No actions.'));
   for (const action of step.actions) actionList.append(actionRow(action));
+  for (const loss of model.radarLosses) actionList.append(radarLossRow(loss, viewerSide));
   bodyEl.append(actionList);
 
   // One line, so the damage below stays in view without scrolling the panel.

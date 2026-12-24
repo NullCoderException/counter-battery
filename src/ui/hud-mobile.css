@@ -400,3 +400,27 @@
     padding-right: 7px;
   }
 }
+
+/* Radar Truck (issue #112). Selecting the truck puts Overclock in the dock, so the card's own button
+   gives its height back to the Battlefield. The radar status only shows while it says something new. */
+@media (max-width: 760px) and (orientation: portrait), (max-height: 520px) and (orientation: landscape) {
+  .cb-unit-slot__overclock,
+  .cb-radar-status[data-radar-status='passive'] {
+    display: none;
+  }
+
+  .cb-radar-status {
+    align-self: auto;
+  }
+}
+
+@media (max-width: 760px) and (orientation: portrait) {
+  .cb-unit-slot {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .cb-unit-slot > .cb-unit-card {
+    width: 100%;
+  }
+}

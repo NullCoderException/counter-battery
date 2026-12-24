@@ -104,6 +104,38 @@ export function createWreckMesh(
     hullGroup.add(pod);
 
     disposables.geometries.push(deckGeo, cabGeo, podGeo);
+  } else if (initialWreck.unitClass === 'radar') {
+    const deckGeo = new THREE.BoxGeometry(2.6, 0.55, 5.4);
+    const deck = new THREE.Mesh(deckGeo, charredHullMat);
+    deck.position.set(0, 0.68, 0);
+    deck.castShadow = true;
+    deck.receiveShadow = true;
+    hullGroup.add(deck);
+
+    const cabGeo = new THREE.BoxGeometry(2.3, 1.1, 1.45);
+    const cab = new THREE.Mesh(cabGeo, scorchDarkMat);
+    cab.position.set(-0.1, 1.35, -1.95);
+    cab.rotation.z = 0.16;
+    cab.castShadow = true;
+    hullGroup.add(cab);
+
+    // Snapped mast, with the dish fallen edge-down against the deck
+    const mastGeo = new THREE.CylinderGeometry(0.2, 0.4, 1.3, 8);
+    const mast = new THREE.Mesh(mastGeo, scorchDarkMat);
+    mast.position.set(0.1, 1.4, 1.4);
+    mast.rotation.z = -0.5;
+    hullGroup.add(mast);
+    const dishGeo = new THREE.SphereGeometry(2.4, 10, 3, 0, Math.PI * 1.55, 0, Math.PI / 4.2);
+    dishGeo.translate(0, -2.4, 0);
+    const dish = new THREE.Mesh(dishGeo, emberRustMat);
+    dish.position.set(1.7, 1.25, 1.1);
+    dish.rotation.set(0.3, 0.2, -1.15);
+    dish.castShadow = true;
+    hullGroup.add(dish);
+    // The bowl is a single sheet, and its hollow side shows.
+    emberRustMat.side = THREE.DoubleSide;
+
+    disposables.geometries.push(deckGeo, cabGeo, mastGeo, dishGeo);
   } else {
     const hullGeo = new THREE.BoxGeometry(3.2, 1.1, 4.7);
     const hull = new THREE.Mesh(hullGeo, charredHullMat);

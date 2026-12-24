@@ -1,5 +1,12 @@
 import * as THREE from 'three';
-import type { AimSolution, FriendlyUnitView, TerrainView, UnitClass, Vec3 } from '../contracts/sim';
+import {
+  hasRadar,
+  type AimSolution,
+  type FriendlyUnitView,
+  type TerrainView,
+  type UnitClass,
+  type Vec3,
+} from '../contracts/sim';
 
 export interface TerrainSurfaceSample {
   readonly y: number;
@@ -26,7 +33,9 @@ export interface UnitMeshHandle {
    * snaps immediately. The preview arc and the fired shot never read these rotations.
    */
   setTurretSlewSec(seconds: number): void;
-  /** Advances the turret slew and any barrel recoil. No-op when both are at rest. */
+  /** Stops the radar dish and holds its Overclock glow steady, for reduced motion. On by default. */
+  setDishMotion(enabled: boolean): void;
+  /** Advances the turret slew, any barrel recoil and the radar dish. No-op when all are at rest. */
   tick(dtSec: number): void;
   settleOnTerrain(terrain: TerrainView): void;
   setWorldPose(position: Vec3, terrain: TerrainView | null, headingRad?: number): void;
@@ -38,7 +47,7 @@ export interface UnitMeshHandle {
   /**
    * Starts the cosmetic Howitzer barrel recoil (#83). It slides the barrel back along its own
    * axis and returns it to exactly zero offset; the aim rotations are never touched. No-op for
-   * the MLRS, whose pod does not recoil.
+   * Units without a barrel.
    */
   triggerRecoil(): void;
   /** Current recoil slide in metres (0 at rest). */
@@ -64,16 +73,35 @@ export function sampleHowitzerRecoilOffset(elapsedSec: number): number {
   return HOWITZER_RECOIL_TRAVEL_METERS * eased;
 }
 
+/** Turn rate of the radar dish, listening and in a High-Gain Overclock (issue #112). */
+export const DISH_SPIN_RAD_PER_SEC = 0.7;
+export const DISH_OVERCLOCK_SPIN_RAD_PER_SEC = 3.2;
+/** Seconds per pulse of the Overclock glow. */
+const OVERCLOCK_PULSE_SEC = 1.1;
+
+/** The Radar Truck's moving parts. */
+interface RadarParts {
+  readonly dishMat: THREE.MeshStandardMaterial;
+  /** Ground ring that pulses during an Overclock. */
+  readonly pulseRing: THREE.Mesh;
+  readonly pulseMat: THREE.MeshBasicMaterial;
+}
+
 interface WeaponParts {
   readonly mountOffset: THREE.Vector3;
   /** Muzzle point in `weaponPivot` local space (the weapon fires along local -Z). */
   readonly muzzleLocal: THREE.Vector3;
   /** Group that slides along the barrel axis for recoil, or null when the weapon has none. */
   readonly recoilGroup: THREE.Group | null;
+  readonly radar?: RadarParts;
 }
 
 /** Backwards-compatible alias for walking skeleton imports. */
 export type HowitzerMeshHandle = UnitMeshHandle;
+
+/** Magenta of everything electromagnetic: the Overclock glow and the EM Origin Zone it causes (issue #112). */
+export const EM_SIGNATURE_COLOR = '#f056e8';
+const DISH_TILT_RAD = 0.5;
 
 const DEG_TO_RAD = Math.PI / 180;
 const TWO_PI = Math.PI * 2;
@@ -341,6 +369,126 @@ function createMlrsParts(
   };
 }
 
+/**
+ * Radar Truck (issue #112): a flatbed with a cab, an equipment shelter and a mast that carries a
+ * big tilted dish. `turretPivot` is the mast, so the dish turns with it, and `weaponPivot` holds
+ * the dish at its fixed tilt.
+ */
+function createRadarParts(
+  chassisGroup: THREE.Group,
+  turretPivot: THREE.Group,
+  weaponPivot: THREE.Group,
+  disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] },
+): WeaponParts {
+  const standard = (
+    color: string,
+    roughness: number,
+    metalness: number,
+  ): THREE.MeshStandardMaterial => {
+    const mat = new THREE.MeshStandardMaterial({ color, flatShading: true, roughness, metalness });
+    disposables.materials.push(mat);
+    return mat;
+  };
+  const hullMat = standard('#5b6b55', 0.76, 0.16);
+  const shelterMat = standard('#7a8468', 0.8, 0.1);
+  const wheelMat = standard('#20262c', 0.92, 0.08);
+  const visorMat = standard('#1b2b38', 0.3, 0.55);
+  const dishMat = standard('#d5dccb', 0.55, 0.25);
+  dishMat.side = THREE.DoubleSide;
+  dishMat.emissive.set(EM_SIGNATURE_COLOR);
+  dishMat.emissiveIntensity = 0;
+
+  const addMesh = (
+    parent: THREE.Group,
+    geometry: THREE.BufferGeometry,
+    material: THREE.Material,
+    x: number,
+    y: number,
+    z: number,
+  ): THREE.Mesh => {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    parent.add(mesh);
+    return mesh;
+  };
+
+  const deckGeo = new THREE.BoxGeometry(2.6, 0.55, 5.6);
+  addMesh(chassisGroup, deckGeo, hullMat, 0, 0.92, 0).receiveShadow = true;
+  const cabGeo = new THREE.BoxGeometry(2.4, 1.3, 1.5);
+  addMesh(chassisGroup, cabGeo, hullMat, 0, 1.75, -2.0);
+  const visorGeo = new THREE.BoxGeometry(2.05, 0.45, 0.16);
+  addMesh(chassisGroup, visorGeo, visorMat, 0, 1.95, -2.78);
+  const shelterGeo = new THREE.BoxGeometry(2.35, 1.15, 1.7);
+  addMesh(chassisGroup, shelterGeo, shelterMat, 0, 1.75, -0.2);
+
+  const wheelGeo = new THREE.CylinderGeometry(0.55, 0.55, 0.46, 8);
+  wheelGeo.rotateZ(Math.PI / 2);
+  for (const wz of [-1.95, 0.7, 2.0]) {
+    for (const side of [-1, 1]) addMesh(chassisGroup, wheelGeo, wheelMat, side * 1.38, 0.55, wz);
+  }
+
+  // Outriggers mark it as a sensor at a glance: no gun truck has them.
+  const outriggerGeo = new THREE.BoxGeometry(4.6, 0.18, 0.3);
+  addMesh(chassisGroup, outriggerGeo, wheelMat, 0, 0.72, 1.35);
+
+  const mastGeo = new THREE.CylinderGeometry(0.22, 0.42, 1.9, 8);
+  addMesh(turretPivot, mastGeo, wheelMat, 0, 0.95, 0);
+
+  // A shallow bowl facing -Z, tilted up. The feed horn sits at its focus.
+  weaponPivot.position.set(0, 2.35, 0);
+  weaponPivot.rotation.x = DISH_TILT_RAD;
+  const dishGeo = new THREE.SphereGeometry(2.6, 12, 4, 0, Math.PI * 2, 0, Math.PI / 4.2);
+  dishGeo.translate(0, -2.6, 0);
+  dishGeo.rotateX(Math.PI / 2);
+  addMesh(weaponPivot, dishGeo, dishMat, 0, 0, 0.35);
+  const feedGeo = new THREE.CylinderGeometry(0.07, 0.07, 1.5, 6);
+  feedGeo.rotateX(Math.PI / 2);
+  addMesh(weaponPivot, feedGeo, wheelMat, 0, 0, -0.4);
+  const hornGeo = new THREE.BoxGeometry(0.34, 0.34, 0.3);
+  addMesh(weaponPivot, hornGeo, dishMat, 0, 0, -1.2);
+  turretPivot.add(weaponPivot);
+
+  // Built with the truck and only ever shown or hidden, so an Overclock allocates nothing.
+  const pulseGeo = new THREE.RingGeometry(0.93, 1, 48);
+  pulseGeo.rotateX(-Math.PI / 2);
+  const pulseMat = new THREE.MeshBasicMaterial({
+    color: EM_SIGNATURE_COLOR,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const pulseRing = new THREE.Mesh(pulseGeo, pulseMat);
+  pulseRing.name = 'radar-overclock-pulse';
+  pulseRing.position.y = 0.3;
+  pulseRing.visible = false;
+  chassisGroup.add(pulseRing);
+
+  disposables.geometries.push(
+    deckGeo,
+    cabGeo,
+    visorGeo,
+    shelterGeo,
+    wheelGeo,
+    outriggerGeo,
+    mastGeo,
+    dishGeo,
+    feedGeo,
+    hornGeo,
+    pulseGeo,
+  );
+  disposables.materials.push(pulseMat);
+
+  return {
+    mountOffset: new THREE.Vector3(0, 1.2, 1.55),
+    muzzleLocal: new THREE.Vector3(0, 0, -1.4),
+    recoilGroup: null,
+    radar: { dishMat, pulseRing, pulseMat },
+  };
+}
+
 function createReloadCueSprite(): {
   sprite: THREE.Sprite;
   texture: THREE.CanvasTexture | null;
@@ -415,10 +563,17 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
     materials: [],
   };
 
-  const { mountOffset, muzzleLocal, recoilGroup } =
-    unitClass === 'mlrs'
-      ? createMlrsParts(chassisGroup, turretPivot, weaponPivot, disposables)
-      : createHowitzerParts(chassisGroup, turretPivot, weaponPivot, disposables);
+  const createParts = hasRadar(unitClass)
+    ? createRadarParts
+    : unitClass === 'mlrs'
+      ? createMlrsParts
+      : createHowitzerParts;
+  const { mountOffset, muzzleLocal, recoilGroup, radar } = createParts(
+    chassisGroup,
+    turretPivot,
+    weaponPivot,
+    disposables,
+  );
 
   // Friendly cyan base selection ring (conforms to terrain slope with chassisGroup)
   const ringGeo = new THREE.RingGeometry(2.7, 3.18, 32);
@@ -456,6 +611,9 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
   let targetYawRad = 0;
   let targetPitchRad = 0;
   let hasAimedOnce = false;
+  let dishMotion = true;
+  let overclocked = false;
+  let pulseClockSec = 0;
 
   const tickRecoil = (dtSec: number): void => {
     if (!recoilGroup || recoilElapsedSec < 0) return;
@@ -467,6 +625,27 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
     }
     // The barrel points along local -Z, so recoil slides it toward +Z.
     recoilGroup.position.z = sampleHowitzerRecoilOffset(recoilElapsedSec);
+  };
+
+  /** The dish always turns; an Overclock spins it up and adds a glow that pulses out from the truck. */
+  const tickRadar = (dtSec: number): void => {
+    if (!radar) return;
+    const dt = Math.max(0, dtSec);
+    if (dishMotion) {
+      const rate = overclocked ? DISH_OVERCLOCK_SPIN_RAD_PER_SEC : DISH_SPIN_RAD_PER_SEC;
+      turretPivot.rotation.y = (turretPivot.rotation.y - rate * dt) % TWO_PI;
+      pulseClockSec = (pulseClockSec + dt) % OVERCLOCK_PULSE_SEC;
+    }
+    radar.pulseRing.visible = overclocked;
+    if (!overclocked) {
+      radar.dishMat.emissiveIntensity = 0;
+      return;
+    }
+    const k = dishMotion ? pulseClockSec / OVERCLOCK_PULSE_SEC : 0.4;
+    radar.dishMat.emissiveIntensity = 0.55 + 0.45 * Math.cos(k * TWO_PI);
+    const radius = 2.6 + 4.4 * k;
+    radar.pulseRing.scale.set(radius, 1, radius);
+    radar.pulseMat.opacity = 0.85 * (1 - k);
   };
 
   const snapTurret = (): void => {
@@ -537,7 +716,11 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
         reloadCueSprite.visible = isRackEmpty;
       }
 
-      if (isRackEmpty && unitClass === 'mlrs') {
+      if (radar) {
+        // The dish follows its own rotation, never the drafted aim.
+        overclocked = unit.overclocked && !unit.destroyed;
+        tickRadar(0);
+      } else if (isRackEmpty && unitClass === 'mlrs') {
         // Stow MLRS rocket pod flat along flatbed while its rack is empty
         aimTurretAt(0, 0);
       } else if (draftAim) {
@@ -556,8 +739,14 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
       }
     },
 
+    setDishMotion(enabled: boolean): void {
+      dishMotion = enabled;
+      tickRadar(0);
+    },
+
     tick(dtSec: number): void {
       tickRecoil(dtSec);
+      tickRadar(dtSec);
       if (slewRemainingSec <= 0) return;
       const dt = Math.max(0, dtSec);
       if (dt >= slewRemainingSec) {

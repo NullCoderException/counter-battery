@@ -12,10 +12,14 @@ import {
   type RevealOverlayModel,
 } from '../contracts/client';
 import {
+  COUNTER_BATTERY_CONFIG,
   DEFAULT_DIFFICULTY_PRESET,
+  hasRadar,
+  isArmed,
   unitDisplayName,
   type AiCommander,
   type AimPreviewResult,
+  type DestroyedWreckView,
   type DifficultyPreset,
   type FactionSide,
   type FactionView,
@@ -159,7 +163,10 @@ export function createAppCoordinator(
   };
 
   const computeCurrentAimPreview = (): AimPreviewResult | null => {
-    if (!session.selectedUnitId || session.mode !== 'aim') return null;
+    const unit = getSelectedLivingUnit();
+    if (!unit || !isArmed(unit.unitClass) || !session.selectedUnitId || session.mode !== 'aim') {
+      return null;
+    }
     return previewAim(currentView, session.selectedUnitId, session.draftAim);
   };
 
@@ -359,6 +366,27 @@ export function createAppCoordinator(
     updateHudOnly();
   };
 
+  /** Losing the last Radar Truck changes the match for that side, so it gets its own message. */
+  const announceRadarLoss = (wreck: DestroyedWreckView): void => {
+    const isEnemy = wreck.side !== currentView.viewerSide;
+    const standsAnother = isEnemy
+      ? currentView.opposingUnits.some(
+          (u) => u.id !== wreck.id && hasRadar(u.unitClass) && u.visibility === 'hidden',
+        )
+      : currentView.friendlyUnits.some(
+          (u) => u.id !== wreck.id && hasRadar(u.unitClass) && !u.destroyed,
+        );
+    if (standsAnother) return;
+    const factor = COUNTER_BATTERY_CONFIG.acousticFallbackMultiplier;
+    hud.pushToast({
+      message: isEnemy
+        ? `Enemy radar down — their Origin Zones on you are ×${factor} wider`
+        : `Radar down — Acoustic Fallback, enemy Origin Zones ×${factor} wider`,
+      tone: isEnemy ? 'success' : 'danger',
+      durationMs: 5000,
+    });
+  };
+
   const handlePlaybackCue = (cue: PlaybackCue): void => {
     if (disposed) return;
     // Audio hears the match only through these cues (ADR-0004), so it cannot leak hidden state.
@@ -367,7 +395,8 @@ export function createAppCoordinator(
       session = { ...session, playbackPhase: 'turn_held_fire' };
       updateHudOnly();
       hud.pushToast({
-        message: 'Enemy battery held fire — no radar contact',
+        // An EM Origin Zone may still follow (issue #112), so this speaks of shots only.
+        message: 'Enemy battery held fire — no shots traced',
         tone: 'info',
         durationMs: 3000,
       });
@@ -394,7 +423,9 @@ export function createAppCoordinator(
     } else if (cue.type === 'origin_zone_plotted') {
       const name = unitDisplayName(cue.intel.sourceUnitId, cue.intel.unitClass);
       hud.pushToast({
-        message: `Radar Contact — Enemy ${name} Origin Zone (L${cue.intel.lockLevel})`,
+        message: hasRadar(cue.intel.unitClass)
+          ? `EM Contact — Enemy ${name} Overclocked (L${cue.intel.lockLevel})`
+          : `Radar Contact — Enemy ${name} Origin Zone (L${cue.intel.lockLevel})`,
         tone: 'warning',
         durationMs: 3000,
       });
@@ -406,6 +437,7 @@ export function createAppCoordinator(
         tone: isEnemy ? 'success' : 'danger',
         durationMs: 3000,
       });
+      if (hasRadar(cue.wreck.unitClass)) announceRadarLoss(cue.wreck);
     }
   };
 
@@ -555,6 +587,29 @@ export function createAppCoordinator(
     showCoachingHint(viewBeforeReload, result.timeline);
   };
 
+  /** High-Gain Overclock (issue #112): the selected Radar Truck, else the first living one. */
+  const runOverclock = (): void => {
+    if (!isMatchInteractionIdle()) return;
+    const trucks = currentView.friendlyUnits.filter((u) => !u.destroyed && hasRadar(u.unitClass));
+    const truck = trucks.find((u) => u.id === session.selectedUnitId) ?? trucks[0];
+    if (!truck) return;
+    const viewBeforeOverclock = currentView;
+    const result = engine.dispatch(HUMAN_SIDE, { type: 'overclock_radar', unitId: truck.id });
+    if (!result.ok) {
+      hud.pushToast({ message: result.message, tone: 'warning', durationMs: 2500 });
+      return;
+    }
+
+    audio.playInterfaceSound?.('fire_confirm');
+    currentView = result.view;
+    session = { ...session, confirmingEndTurn: false };
+    // The Pip may have been the last one, which changes what the selected Unit can still do.
+    if (truck.id === session.selectedUnitId) applySmartMode('post_overclock');
+    else rebuildScootField(true);
+    syncAll();
+    showCoachingHint(viewBeforeOverclock, result.timeline);
+  };
+
   const runEndTurn = async (): Promise<void> => {
     if (
       disposed ||
@@ -639,7 +694,8 @@ export function createAppCoordinator(
     ) {
       return false;
     }
-    return getSelectedLivingUnit() !== null;
+    const unit = getSelectedLivingUnit();
+    return unit !== null && isArmed(unit.unitClass);
   };
 
   const handlers: HudHandlers = {
@@ -660,10 +716,16 @@ export function createAppCoordinator(
       applySmartMode('select_unit');
       syncAll();
     },
-    onSetMode: (mode) => {
+    onSetMode: (requestedMode) => {
       if (disposed || isAnimatingMove || session.playbackPhase !== 'idle' || currentView.matchOutcome !== null) {
         return;
       }
+      // An unarmed Unit has nothing to aim: leaving Scoot or Pin mode puts it back in its smart mode.
+      const selected = getSelectedLivingUnit();
+      const mode =
+        requestedMode === 'aim' && selected && !isArmed(selected.unitClass)
+          ? resolveSmartInteractionMode(selected, currentView.remainingCommandPips, 'select_unit')
+          : requestedMode;
       if (mode === 'scoot') {
         const unit = getSelectedLivingUnit();
         if (!unit) return;
@@ -743,6 +805,9 @@ export function createAppCoordinator(
     },
     onReload: () => {
       void runReload();
+    },
+    onOverclock: () => {
+      runOverclock();
     },
     onEndTurn: () => {
       void runEndTurn();
@@ -892,6 +957,10 @@ export function createAppCoordinator(
       if (!isMatchInteractionIdle()) return;
       event.preventDefault();
       handlers.onReload();
+    } else if (event.key.toLowerCase() === 'o') {
+      if (!isMatchInteractionIdle()) return;
+      event.preventDefault();
+      handlers.onOverclock();
     } else if (event.key.toLowerCase() === 'p') {
       if (!isMatchInteractionIdle()) return;
       event.preventDefault();

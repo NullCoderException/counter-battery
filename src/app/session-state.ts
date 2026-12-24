@@ -8,15 +8,19 @@ import {
   type MapPin,
   type HudRevealScrubberState,
   type PlaybackPhase,
+  type RadarStatus,
   type RevealOverlayModel,
 } from '../contracts/client';
 import {
   BALLISTICS_CONFIG,
   DEFAULT_DIFFICULTY_PRESET,
+  hasRadar,
+  isArmed,
   type AimPreviewResult,
   type AimSolution,
   type DifficultyPreset,
   type FactionView,
+  type FriendlyUnitView,
   type Vec2,
 } from '../contracts/sim';
 
@@ -159,6 +163,14 @@ function getStatusPillText(phase: PlaybackPhase): string | null {
   }
 }
 
+export function resolveRadarStatus(friendlyUnits: readonly FriendlyUnitView[]): RadarStatus | null {
+  const trucks = friendlyUnits.filter((u) => hasRadar(u.unitClass));
+  if (trucks.length === 0) return null;
+  const living = trucks.filter((u) => !u.destroyed);
+  if (living.length === 0) return 'fallback';
+  return living.some((u) => u.overclocked) ? 'overclocked' : 'passive';
+}
+
 export function projectHudState(
   view: FactionView,
   session: ClientSessionState,
@@ -176,6 +188,7 @@ export function projectHudState(
     view.matchOutcome === null &&
     session.playbackPhase === 'idle' &&
     selectedUnit !== null &&
+    isArmed(selectedUnit.unitClass) &&
     !selectedUnit.fireActionSpent &&
     !selectedUnit.needsReload &&
     view.remainingCommandPips >= 1;
@@ -196,12 +209,24 @@ export function projectHudState(
     !selectedUnit.isPinned &&
     (selectedUnit.remainingBudgetMeters > 1e-3 || view.remainingCommandPips >= 1);
 
+  const canOverclock =
+    isViewerTurn &&
+    view.matchOutcome === null &&
+    session.playbackPhase === 'idle' &&
+    view.remainingCommandPips >= 1 &&
+    !view.friendlyUnits.some((u) => u.overclocked) &&
+    view.friendlyUnits.some((u) => !u.destroyed && hasRadar(u.unitClass));
+
   const hasUnspentCommandPips =
     isViewerTurn &&
     view.matchOutcome === null &&
     view.remainingCommandPips >= 1 &&
     view.friendlyUnits.some(
-      (u) => !u.destroyed && (!u.isPinned || u.needsReload || !u.fireActionSpent),
+      (u) =>
+        !u.destroyed &&
+        (!u.isPinned ||
+          u.needsReload ||
+          (hasRadar(u.unitClass) ? !u.overclocked : !u.fireActionSpent)),
     );
 
   const lastShot = session.selectedUnitId
@@ -231,6 +256,8 @@ export function projectHudState(
     canFire,
     canScoot,
     canReload,
+    canOverclock,
+    radarStatus: resolveRadarStatus(view.friendlyUnits),
     hasUnspentCommandPips,
     confirmingEndTurn: session.confirmingEndTurn,
     lastShotAim: lastShot,

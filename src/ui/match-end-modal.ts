@@ -23,11 +23,11 @@ function resolveViewerResult(outcome: MatchOutcome, viewerSide: FactionSide): Vi
 function outcomeCopy(result: ViewerMatchResult): { title: string; subtitle: string } {
   switch (result) {
     case 'victory':
-      return { title: 'Victory', subtitle: 'Enemy Battery Annihilated' };
+      return { title: 'Victory', subtitle: 'Enemy Battery Silenced' };
     case 'defeat':
-      return { title: 'Defeat', subtitle: 'Friendly Battery Annihilated' };
+      return { title: 'Defeat', subtitle: 'Friendly Battery Silenced' };
     case 'draw':
-      return { title: 'Draw', subtitle: 'Mutual Battery Annihilation' };
+      return { title: 'Draw', subtitle: 'Both Batteries Silenced' };
   }
 }
 

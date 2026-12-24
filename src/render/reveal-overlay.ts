@@ -6,6 +6,7 @@ import type {
   RevealUnitMarker,
 } from '../contracts/client';
 import {
+  hasRadar,
   unitDisplayName,
   type FactionSide,
   type TerrainView,
@@ -39,8 +40,8 @@ export interface RevealOverlayHandle {
 
 /**
  * Violet, pale cyan and lime appear in no live intel overlay (Origin Zones and Impact Contacts
- * are rose to amber, the Deployment Zone tan), so Reveal layers cannot be mistaken for live
- * intel. The HUD legend in `src/ui/hud.css` uses the same three colours.
+ * are rose to amber, EM Origin Zones hot magenta, the Deployment Zone tan), so Reveal layers
+ * cannot be mistaken for live intel. The HUD legend in `src/ui/hud.css` uses the same three colours.
  */
 export const REVEAL_COLORS = {
   enemy: '#c084fc',
@@ -392,24 +393,31 @@ export function createRevealOverlay(): RevealOverlayHandle {
     });
 
     // Issued Origin Zones: a bare outline in the observer's Reveal colour, unlike the filled
-    // rose-to-amber discs of live Origin Zones.
+    // rose-to-amber discs of live Origin Zones. An EM Origin Zone gets a second ring inside, as
+    // it has in live play.
     step.issuedOriginZones.forEach((zone, i) => {
-      const outline: Vec2[] = [];
-      for (let k = 0; k <= ZONE_OUTLINE_SAMPLES; k += 1) {
-        const angle = (k / ZONE_OUTLINE_SAMPLES) * Math.PI * 2;
-        outline.push({
-          x: zone.center.x + Math.cos(angle) * zone.radiusMeters,
-          z: zone.center.z + Math.sin(angle) * zone.radiusMeters,
-        });
+      const addOutline = (name: string, radiusMeters: number): void => {
+        const outline: Vec2[] = [];
+        for (let k = 0; k <= ZONE_OUTLINE_SAMPLES; k += 1) {
+          const angle = (k / ZONE_OUTLINE_SAMPLES) * Math.PI * 2;
+          outline.push({
+            x: zone.center.x + Math.cos(angle) * radiusMeters,
+            z: zone.center.z + Math.sin(angle) * radiusMeters,
+          });
+        }
+        addThickLine(
+          name,
+          outline,
+          sideColor(zone.observerSide, viewerSide),
+          2,
+          terrain,
+          RENDER_ORDER.intel,
+        );
+      };
+      addOutline(`reveal-issued-origin-zone-${zone.observerSide}-${i}`, zone.radiusMeters);
+      if (hasRadar(zone.unitClass)) {
+        addOutline(`reveal-issued-em-ring-${zone.observerSide}-${i}`, zone.radiusMeters * 0.9);
       }
-      addThickLine(
-        `reveal-issued-origin-zone-${zone.observerSide}-${i}`,
-        outline,
-        sideColor(zone.observerSide, viewerSide),
-        2,
-        terrain,
-        RENDER_ORDER.intel,
-      );
     });
 
     for (const side of ['north', 'south'] as const) {

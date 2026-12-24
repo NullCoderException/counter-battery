@@ -1,5 +1,5 @@
 import type { HudHandlers, HudState, InteractionMode } from '../contracts/client';
-import type { CommandPipCost, FriendlyUnitView, UnitId } from '../contracts/sim';
+import { isArmed, type CommandPipCost, type FriendlyUnitView, type UnitId } from '../contracts/sim';
 
 export const PINNED_CARD_PILL_TEXT = 'Pinned · >32°';
 
@@ -11,14 +11,15 @@ export type SmartModeTrigger =
   | 'select_unit'
   | 'turn_start'
   | 'post_move'
-  | 'post_reload';
+  | 'post_reload'
+  | 'post_overclock';
 
 /**
  * Pure smart mode default resolver:
  * - `aim` for a Unit that cannot Scoot: Pinned, or no bought Movement Budget and no Command Pip.
  * - `scoot` once the Unit has fired, and after a move that left bought budget to drive for free.
  * - `aim` for a Unit that can still fire this turn, a Manual Reload first included when both fit
- *   in the Command Pips left; else `scoot`.
+ *   in the Command Pips left; else `scoot`. An unarmed Unit (the Radar Truck) never aims.
  */
 export function resolveSmartInteractionMode(
   unit: FriendlyUnitView | null,
@@ -32,6 +33,7 @@ export function resolveSmartInteractionMode(
   if (!hasBudget && remainingCommandPips < 1) return 'aim';
   if (trigger === 'post_fire' || (trigger === 'post_move' && hasBudget)) return 'scoot';
   const canStillFire =
+    isArmed(unit.unitClass) &&
     !unit.fireActionSpent && remainingCommandPips >= (unit.needsReload ? 2 : 1);
   return canStillFire ? 'aim' : 'scoot';
 }
@@ -134,7 +136,11 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
 
       aimBtn.dataset.active = isAimMode ? 'true' : 'false';
       aimBtn.setAttribute('aria-pressed', isAimMode ? 'true' : 'false');
-      aimBtn.disabled = !isPlayerIdle || !selectedUnit || selectedUnit.destroyed;
+      aimBtn.disabled =
+        !isPlayerIdle ||
+        !selectedUnit ||
+        selectedUnit.destroyed ||
+        !isArmed(selectedUnit.unitClass);
 
       scootBtn.dataset.active = isScootMode ? 'true' : 'false';
       scootBtn.setAttribute('aria-pressed', isScootMode ? 'true' : 'false');

@@ -1,8 +1,10 @@
-import type {
-  FactionView,
-  FriendlyUnitView,
-  ResolutionTimeline,
-  UnitId,
+import {
+  hasRadar,
+  isArmed,
+  type FactionView,
+  type FriendlyUnitView,
+  type ResolutionTimeline,
+  type UnitId,
 } from '../contracts/sim';
 
 /**
@@ -19,7 +21,10 @@ import type {
 
 export type CoachingHintId =
   | 'command_pips'
+  | 'radar_lost'
   | 'unmoved_damage'
+  | 'em_origin_zone'
+  | 'overclock'
   | 'lock_level'
   | 'origin_zone'
   | 'impact_contact'
@@ -29,7 +34,10 @@ export type CoachingHintId =
 /** Highest priority first: when several triggers land together, the rest wait for their next trigger. */
 export const COACHING_HINT_PRIORITY: readonly CoachingHintId[] = [
   'command_pips',
+  'radar_lost',
   'unmoved_damage',
+  'em_origin_zone',
+  'overclock',
   'lock_level',
   'origin_zone',
   'impact_contact',
@@ -40,7 +48,13 @@ export const COACHING_HINT_PRIORITY: readonly CoachingHintId[] = [
 /** One line each, in GLOSSARY.md terms. */
 export const COACHING_HINT_MESSAGES: Readonly<Record<CoachingHintId, string>> = {
   command_pips:
-    'You have 2 Command Pips (◆ ◆) each turn. Fire, Scoot and Reload cost 1 each, and each Unit can fire once.',
+    'You have 2 Command Pips (◆ ◆) each turn. Fire, Scoot, Reload and Overclock cost 1 each, and each Unit can fire once.',
+  radar_lost:
+    'Your Radar Truck is gone. On Acoustic Fallback, enemy Origin Zones are wider and Counter-Battery Lock no longer tightens them.',
+  em_origin_zone:
+    'An EM Origin Zone: the enemy Radar Truck Overclocked in there, so your next shots will be traced more closely. Destroy it and their radar is gone.',
+  overclock:
+    "Overclock tightens the Origin Zones of the enemy's next shots, but it hands them an EM Origin Zone around your Radar Truck. Scoot the truck clear.",
   origin_zone:
     'Every Fire Action reveals roughly where you are: the enemy now holds an Origin Zone around this Unit.',
   lock_level:
@@ -95,7 +109,8 @@ function hasNotMovedSinceFiring(unit: FriendlyUnitView): boolean {
 /** A friendly Unit completed a Fire Action in this step (its firing coordinate changed). */
 function friendlyUnitFired(previous: FactionView, next: FactionView): boolean {
   return next.friendlyUnits.some((unit) => {
-    if (unit.lastFiredPosition === null) return false;
+    // A Radar Truck's `lastFiredPosition` is where it last Overclocked.
+    if (!isArmed(unit.unitClass) || unit.lastFiredPosition === null) return false;
     const before = findUnit(previous, unit.id);
     if (!before) return false;
     if (before.lastFiredPosition === null) return true;
@@ -125,7 +140,8 @@ function unmovedUnitTookDamage(next: FactionView, timeline: ResolutionTimeline |
     for (const report of event.friendlyDamage) {
       if (report.damage <= 0) continue;
       const unit = findUnit(next, report.unitId);
-      if (unit && !unit.destroyed && !unit.isPinned && hasNotMovedSinceFiring(unit)) return true;
+      if (!unit || !isArmed(unit.unitClass)) continue;
+      if (!unit.destroyed && !unit.isPinned && hasNotMovedSinceFiring(unit)) return true;
     }
   }
   return false;
@@ -135,6 +151,21 @@ function gainedImpactContact(previous: FactionView, next: FactionView): boolean 
   const known = new Set(previous.intel.impactContacts.map((contact) => contact.id));
   return next.intel.impactContacts.some((contact) => !known.has(contact.id));
 }
+
+function gainedEmOriginZone(previous: FactionView, next: FactionView): boolean {
+  const known = new Set(previous.intel.originZones.map((zone) => zone.id));
+  return next.intel.originZones.some((zone) => hasRadar(zone.unitClass) && !known.has(zone.id));
+}
+
+function overclockedNow(previous: FactionView, next: FactionView): boolean {
+  return (
+    next.friendlyUnits.some((u) => u.overclocked) &&
+    !previous.friendlyUnits.some((u) => u.overclocked)
+  );
+}
+
+const hasLivingRadar = (view: FactionView): boolean =>
+  view.friendlyUnits.some((u) => !u.destroyed && hasRadar(u.unitClass));
 
 const hasEmptyRack = (unit: FriendlyUnitView): boolean => !unit.destroyed && unit.needsReload;
 
@@ -161,6 +192,12 @@ function isTriggered(id: CoachingHintId, input: CoachingHintInput): boolean {
       return previous === null && next.activeSide === next.viewerSide;
     case 'unmoved_damage':
       return unmovedUnitTookDamage(next, timeline);
+    case 'radar_lost':
+      return previous !== null && hasLivingRadar(previous) && !hasLivingRadar(next);
+    case 'em_origin_zone':
+      return previous !== null && gainedEmOriginZone(previous, next);
+    case 'overclock':
+      return previous !== null && overclockedNow(previous, next);
     case 'lock_level':
       return previous !== null && lockLevelRose(previous, next);
     case 'origin_zone':
