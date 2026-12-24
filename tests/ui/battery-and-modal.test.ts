@@ -149,3 +149,79 @@ describe('Battery cards and Match-End modal HUD states (Defeat, Draw, Destroyed 
     container.remove();
   });
 });
+
+describe('Command Pips and Manual Reload in the HUD (#111)', () => {
+  const [howitzer, mlrs] = makeHudState().friendlyUnits;
+  const alive = [
+    { ...howitzer!, hp: 100, destroyed: false, fireActionSpent: false, remainingBudgetMeters: 0 },
+    { ...mlrs!, hp: 70, destroyed: false, remainingBudgetMeters: 0 },
+  ];
+
+  function mount() {
+    const container = document.createElement('div');
+    const handlers = makeHandlers();
+    const hud = mountHud(container, handlers);
+    const show = (overrides: Partial<HudState>): void =>
+      hud.update(makeHudState({ friendlyUnits: alive, canFire: true, canScoot: true, ...overrides }));
+    const find = (selector: string) => container.querySelector<HTMLElement>(selector)!;
+    const button = (action: string) =>
+      container.querySelector<HTMLButtonElement>(`[data-hud-action="${action}"]`)!;
+    return { handlers, show, find, button };
+  }
+
+  it('shows every Pip of the turn as spent or available, in signs and in words', () => {
+    const { show, find } = mount();
+    const meter = () => find('[data-hud-command-pips]');
+    const signs = () => [...meter().querySelectorAll('[data-pip]')].map((el) => el.textContent).join('');
+    for (const [left, expected] of [[2, '◆◆'], [1, '◆◇'], [0, '◇◇']] as const) {
+      show({ remainingCommandPips: left });
+      expect(signs()).toBe(expected);
+      expect(meter().getAttribute('aria-label')).toBe(`${left} of 2 Command Pips left`);
+    }
+    expect(find('[data-hud-fire-status="true"]').textContent).toBe('NO PIPS LEFT');
+  });
+
+  it('puts Reload where Fire was while the rack is empty', () => {
+    const { handlers, show, find, button } = mount();
+    const empty = [alive[0]!, { ...alive[1]!, needsReload: true }];
+    show({ friendlyUnits: empty, selectedUnitId: 'north-mlrs', canFire: false, canReload: true });
+    expect(button('fire').hidden).toBe(true);
+    expect(button('reload').hidden).toBe(false);
+    expect(find('[data-unit-needs-reload="north-mlrs"]').textContent).toBe('Needs Reload · 1 ◆');
+    button('reload').click();
+    expect(handlers.onReload).toHaveBeenCalledTimes(1);
+
+    show({ friendlyUnits: empty, selectedUnitId: 'north-mlrs', canReload: false, remainingCommandPips: 0 });
+    expect(button('reload').disabled).toBe(true);
+    show({ friendlyUnits: empty, selectedUnitId: 'north-howitzer' });
+    expect([button('fire').hidden, button('reload').hidden]).toEqual([false, true]);
+  });
+
+  it('prices the hovered Scoot path at 0 or 1 Pip', () => {
+    const { show, find } = mount();
+    const path = {
+      valid: true,
+      waypoints: [],
+      costMeters: 10,
+      remainingBudgetMeters: 8,
+      clearsScootLock: true,
+    };
+    show({ mode: 'scoot', hoveredScootPath: { ...path, commandPipCost: 1 } });
+    expect(find('[data-hud-scoot-hover="true"]').textContent).toContain('1 ◆');
+    expect(find('[data-hud-scoot-hover="true"]').dataset.pipCost).toBe('1');
+    show({ mode: 'scoot', hoveredScootPath: { ...path, commandPipCost: 0 } });
+    expect(find('[data-hud-scoot-hover="true"]').textContent).toContain('0 ◆');
+  });
+
+  it('asks before ending a turn with Pips unspent, naming how many', () => {
+    const { show, button } = mount();
+    show({ confirmingEndTurn: true });
+    expect(button('end-turn').textContent).toBe('Confirm Hold Fire?');
+    show({
+      confirmingEndTurn: true,
+      remainingCommandPips: 1,
+      friendlyUnits: [{ ...alive[0]!, fireActionSpent: true }, alive[1]!],
+    });
+    expect(button('end-turn').textContent).toBe('Leave 1 ◆ unspent?');
+  });
+});

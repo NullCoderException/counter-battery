@@ -21,7 +21,9 @@ import {
 import {
   ACTION_MIX,
   measureActionMix,
+  measurePipSpends,
   measureShape,
+  pipSpendOf,
   playLoggedMatch,
   type LoggedAction,
   type MatchLog,
@@ -133,6 +135,22 @@ describe('match-shape metrics (issue #121)', () => {
       reload: 0,
     });
     expect(measureActionMix([])).toEqual(ACTION_MIX.map(() => 0));
+  });
+
+  it('names how each turn spent its Command Pips, and measures how mixed the turns are', () => {
+    const turn = (...actions: LoggedAction[]) => ({ ...SAMPLE.turns[0]!, actions });
+    const RELOAD_M: LoggedAction = { ...FIRE_M, type: 'reload' };
+    expect(pipSpendOf(turn())).toBe('none');
+    expect(pipSpendOf(turn(FIRE_H, FIRE_M))).toBe('Fire + Fire');
+    expect(pipSpendOf(turn(RELOAD_M, FIRE_M))).toBe('Reload + Fire');
+    // The free leg of a split Scoot spends nothing.
+    expect(pipSpendOf(turn(SCOOT_H, FIRE_H, FREE_SCOOT_H))).toBe('Scoot + Fire');
+
+    const same = measurePipSpends([turn(FIRE_H), turn(FIRE_H)]);
+    expect(same.entropyBits).toBe(0);
+    const mixed = measurePipSpends([turn(FIRE_H, FIRE_M), turn(FIRE_H, SCOOT_H)]);
+    expect(mixed.entropyBits).toBe(1);
+    expect(mixed.shares.reduce((a, b) => a + b, 0)).toBeCloseTo(1);
   });
 
   it('reports the columns for a bot-vs-ai cell', () => {
@@ -278,6 +296,30 @@ describe('bot registry (issue #121)', () => {
       ['unfinished', 10, 10, 10, 126, 135],
       ['loss', 8, 7, 4, 109, 170],
     ]);
+  });
+
+  it('plays each 2-Pip bot the way its name says', () => {
+    const spendsOf = (bot: string) => {
+      const profile = makeBotProfile(findBot(bot), true);
+      const turns = [1, 2, 3].flatMap(
+        (seed) =>
+          runMatch({ seed, difficulty: 'recruit', profile, maxRounds: 12 }).log.turns.filter(
+            (t) => t.side === 'north',
+          ),
+      );
+      return { turns, spends: new Set(turns.map(pipSpendOf)) };
+    };
+    const greedy = spendsOf('double-salvo-greedy');
+    expect(greedy.spends).toContain('Fire + Fire');
+    expect(greedy.turns.flatMap((t) => t.actions).some((a) => a.type === 'scoot')).toBe(false);
+    expect(spendsOf('double-scoot-kiter').spends).toContain('Scoot + Scoot');
+    expect(spendsOf('shoot-and-scoot').spends).toContain('Fire + Scoot');
+    const silent = spendsOf('howitzer-only').turns.filter((t) =>
+      t.actions.some((a) => a.type === 'fire' && a.unitClass === 'mlrs'),
+    );
+    for (const t of silent) {
+      expect(t.units.north.find((u) => u.unitClass === 'howitzer')!.hp).toBe(0);
+    }
   });
 
   it('lets a new bot take several actions in a turn and remember earlier turns', () => {

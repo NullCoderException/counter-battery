@@ -428,6 +428,64 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     expect(restoredAiA.exportSnapshot()).toEqual(restoredAiB.exportSnapshot());
   });
 
+  it('names a deliberate hold apart from a turn it could not shoot on (#111)', () => {
+    const zone = {
+      id: 'oz-north-mlrs',
+      sourceUnitId: 'north-mlrs',
+      unitClass: 'mlrs',
+      center: { x: 20, z: -68 },
+      radiusMeters: 15,
+      lockLevel: 1,
+      createdOnTurn: 2,
+      ageTurns: 0,
+    };
+    const engine = restoreMatch(
+      createCustomFlatSnapshot({
+        turnNumber: 2,
+        activeSide: 'south',
+        remainingCommandPips: 2,
+        originZones: { north: [], south: [zone] },
+      }),
+    );
+    const view = engine.getFactionView('south');
+    expect(diagnoseAiHoldFire(view, 'standard', { reloaded: true })).toBe('chose_reload');
+    expect(diagnoseAiHoldFire(view, 'standard', { reloaded: false })).toBe('chose_scoot');
+    const blind = createMatch({ seed: 4040, flatTerrain: true }).getFactionView('south');
+    expect(diagnoseAiHoldFire(blind, 'standard', { reloaded: true })).toBe('no_intel');
+  });
+
+  it('plays only legal 2-Pip turns, and uses every kind of action on every preset (#111)', () => {
+    for (const preset of ALL_PRESETS) {
+      const seen = new Set<string>();
+      for (const seed of [11, 12, 13]) {
+        const engine = createMatch({ seed });
+        let pipsSpent = 0;
+        const checked: typeof engine = {
+          ...engine,
+          dispatch: (side, command) => {
+            const before = engine.getFactionView(side).remainingCommandPips;
+            const result = engine.dispatch(side, command);
+            expect(result.ok, `${preset} seed ${seed}: ${command.type}`).toBe(true);
+            if (command.type !== 'end_turn' && result.ok) {
+              seen.add(command.type);
+              pipsSpent += before - result.view.remainingCommandPips;
+            }
+            return result;
+          },
+        };
+        const ais = (['north', 'south'] as const).map((side) =>
+          createAiCommander({ side, difficulty: preset, seed }),
+        );
+        for (let turn = 0; turn < 40 && engine.isMatchOver() === null; turn += 1) {
+          pipsSpent = 0;
+          ais[turn % 2]!.playTurn(checked);
+          expect(pipsSpent).toBeLessThanOrEqual(2);
+        }
+      }
+      expect([...seen].sort()).toEqual(['fire', 'move', 'reload']);
+    }
+  });
+
   it('MULTI-TURN DETERMINISTIC SOAK across Recruit, Standard, and Veteran: 100% legal actions, zero AI friendly-fire breaches, TurnHeldFire verified, and zero Fog of War leakage', () => {
     const archetypes = ['central_ridge_passes', 'twin_ridges_valley', 'rolling_highlands'] as const;
     let totalAiTurns = 0;

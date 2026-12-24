@@ -164,6 +164,10 @@ describe('Reveal control and panel (#79)', () => {
       'Enemy MLRS-70 HP · Destroyed',
     ]);
 
+    const spends = container.querySelectorAll<HTMLElement>('[data-reveal-pip-spends]');
+    expect([...spends].map((row) => row.dataset.revealPipSpends)).toEqual(['north', 'south']);
+    expect(spends[0]!.textContent).toContain('Fire 4');
+
     // Back to a live match (New Match): gone again.
     hud.update(makeHudState());
     expect(toggle()).toBeNull();
