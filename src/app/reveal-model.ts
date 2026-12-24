@@ -4,6 +4,7 @@ import type {
   RevealImpactPoint,
   RevealOverlayModel,
   RevealPipSpends,
+  RevealRadarLoss,
   RevealScootTrack,
   RevealUnitMarker,
 } from '../contracts/client';
@@ -35,17 +36,19 @@ export function buildRevealOverlayModel(
   const damageLog: RevealDamageEntry[] = [];
   const closestByUnit = new Map<string, RevealClosestMiss>();
   const spends = {
-    north: { fire: 0, scoot: 0, reload: 0 },
-    south: { fire: 0, scoot: 0, reload: 0 },
+    north: { fire: 0, scoot: 0, reload: 0, overclock: 0 },
+    south: { fire: 0, scoot: 0, reload: 0, overclock: 0 },
   };
+  const radarLosses: RevealRadarLoss[] = [];
 
   let units: readonly RevealedUnitState[] = history.initialUnits;
 
   for (const turn of history.turns) {
     const unitsAtStart = units;
+    for (const side of turn.radarLost) radarLosses.push({ side, turnNumber: turn.turnNumber });
     for (const action of turn.actions) {
       spends[action.side][action.type] += action.type === 'scoot' ? action.commandPipCost : 1;
-      if (action.type === 'reload') continue;
+      if (action.type === 'reload' || action.type === 'overclock') continue;
       if (action.type === 'scoot') {
         scootTracks.push({
           unitId: action.unitId,
@@ -129,5 +132,14 @@ export function buildRevealOverlayModel(
     ...spends[side],
   }));
 
-  return { viewerSide, enemyUnits, scootTracks, impacts, closestMisses, damageLog, pipSpends };
+  return {
+    viewerSide,
+    enemyUnits,
+    scootTracks,
+    impacts,
+    closestMisses,
+    damageLog,
+    pipSpends,
+    radarLosses,
+  };
 }

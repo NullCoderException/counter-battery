@@ -105,7 +105,7 @@ export function buildRevealStepModel(
         commandPipCost: action.type === 'scoot' ? action.commandPipCost : 1,
       });
     }
-    if (action.type === 'reload') continue;
+    if (action.type === 'reload' || action.type === 'overclock') continue;
     if (action.type === 'scoot') {
       scootTracks.push({
         unitId: action.unitId,
@@ -139,7 +139,12 @@ export function buildRevealStepModel(
     for (const observerSide of ['north', 'south'] as const) {
       const issued = turn.intelIssued[observerSide];
       for (const zone of issued.originZones) {
-        issuedOriginZones.push({ observerSide, center: zone.center, radiusMeters: zone.radiusMeters });
+        issuedOriginZones.push({
+          observerSide,
+          unitClass: zone.unitClass,
+          center: zone.center,
+          radiusMeters: zone.radiusMeters,
+        });
       }
       for (const contact of issued.impactContacts) {
         issuedImpactContacts.push({ observerSide, position: contact.position });
@@ -159,6 +164,7 @@ export function buildRevealStepModel(
         )
       : [],
     pipSpends: whole.pipSpends,
+    radarLosses: (turn?.radarLost ?? []).map((side) => ({ side, turnNumber: turn!.turnNumber })),
     step: {
       stepIndex: index,
       turnNumber: turn?.turnNumber ?? 0,
@@ -258,6 +264,10 @@ export function projectRevealStepView(
   });
   const byId = new Map(step.units.map((u) => [u.unitId, u]));
   const destroyedOn = destroyedOnTurn(history, step.stepIndex);
+  // The truck glows on the step in which it Overclocked.
+  const overclocked = new Set(
+    step.actions.filter((a) => a.type === 'overclock').map((a) => a.unitId),
+  );
 
   const destroyedWrecks: DestroyedWreckView[] = step.units
     .filter((u) => u.destroyed)
@@ -276,7 +286,13 @@ export function projectRevealStepView(
     friendlyUnits: finalView.friendlyUnits.map((unit) => {
       const then = byId.get(unit.id);
       if (!then) return unit;
-      return { ...unit, position: at(then), hp: then.hp, destroyed: then.destroyed };
+      return {
+        ...unit,
+        position: at(then),
+        hp: then.hp,
+        destroyed: then.destroyed,
+        overclocked: overclocked.has(unit.id),
+      };
     }),
     destroyedWrecks,
     intel: { deploymentZone: null, originZones: [], impactContacts: [] },

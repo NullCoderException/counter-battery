@@ -60,6 +60,7 @@ export function impactParticleCount(ordnanceType: OrdnanceType, quality: Effects
 export function maxSalvoParticleCount(): number {
   let max = 0;
   for (const profile of Object.values(UNIT_PROFILES)) {
+    if (profile.ordnanceType === null) continue;
     max = Math.max(max, profile.salvoCount * impactParticleCount(profile.ordnanceType, 'high'));
   }
   return max;

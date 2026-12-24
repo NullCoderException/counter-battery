@@ -26,9 +26,10 @@ const MODEL: RevealOverlayModel = {
   scootTracks: [],
   impacts: [],
   pipSpends: [
-    { side: 'north', fire: 4, scoot: 2, reload: 1 },
-    { side: 'south', fire: 3, scoot: 1, reload: 1 },
+    { side: 'north', fire: 4, scoot: 2, reload: 1, overclock: 1 },
+    { side: 'south', fire: 3, scoot: 1, reload: 1, overclock: 1 },
   ],
+  radarLosses: [{ side: 'south', turnNumber: 3 }],
   closestMisses: [
     {
       targetUnitId: 'south-howitzer',
@@ -71,6 +72,8 @@ function makeHudState(overrides: Partial<HudState> = {}): HudState {
     canFire: false,
     canScoot: false,
     canReload: false,
+    canOverclock: false,
+    radarStatus: null,
     hasUnspentCommandPips: false,
     confirmingEndTurn: false,
     lastShotAim: null,
@@ -95,6 +98,7 @@ function makeHandlers(): HudHandlers {
     onToggleGhostArc: vi.fn(),
     onFire: vi.fn(),
     onReload: vi.fn(),
+    onOverclock: vi.fn(),
     onEndTurn: vi.fn(),
     onFocusBookmark: vi.fn(),
     onFocusIntel: vi.fn(),

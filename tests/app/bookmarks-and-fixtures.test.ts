@@ -66,7 +66,7 @@ describe('Sector Bookmarks HUD strip, 1/2/3 keyboard routing, and procedural see
     const { stub } = mountWithSearch('?seed=valley-42&archetype=twin_ridges_valley');
     expect(stub.initialView).not.toBeNull();
     expect(stub.initialView!.archetype).toBe('twin_ridges_valley');
-    expect(stub.initialView!.friendlyUnits).toHaveLength(2);
+    expect(stub.initialView!.friendlyUnits).toHaveLength(3);
     expect(stub.initialView!.intel.deploymentZone).not.toBeNull();
     expect(stub.initialView!.intel.deploymentZone!.radiusMeters).toBe(60);
   });

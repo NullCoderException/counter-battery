@@ -300,6 +300,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       if (!handle) {
         handle = createUnitMesh(unit.id, unit.unitClass);
         handle.setTurretSlewSec(turretSlewSec());
+        handle.setDishMotion(!clientSettings.reducedMotion);
         unitMeshes.set(unit.id, handle);
         scene.add(handle.group);
       }
@@ -924,6 +925,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
       unitLifeEffects?.setQuality(settings.effectsQuality);
       for (const handle of unitMeshes.values()) {
         handle.setTurretSlewSec(turretSlewSec());
+        handle.setDishMotion(!clientSettings.reducedMotion);
       }
       cameraShake.setEnabled(!settings.reducedMotion);
       if (settings.reducedMotion && shotCamera?.isActive()) {

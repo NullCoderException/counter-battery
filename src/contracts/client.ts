@@ -157,6 +157,8 @@ export interface RevealShotArc {
 /** An Origin Zone as `observerSide` was first issued it during a Reveal Step (issue #85). */
 export interface RevealIssuedOriginZone {
   readonly observerSide: FactionSide;
+  /** Class of the Unit it was issued for: a Radar Truck marks an EM Origin Zone (issue #112). */
+  readonly unitClass: UnitClass;
   readonly center: Vec2;
   readonly radiusMeters: number;
 }
@@ -169,7 +171,7 @@ export interface RevealIssuedImpactContact {
 
 /** One action of a Reveal Step and the Command Pips it spent (issue #111). */
 export interface RevealStepAction {
-  readonly type: 'scoot' | 'fire' | 'reload';
+  readonly type: 'scoot' | 'fire' | 'reload' | 'overclock';
   readonly unitId: UnitId;
   readonly unitClass: UnitClass;
   readonly commandPipCost: CommandPipCost;
@@ -181,6 +183,13 @@ export interface RevealPipSpends {
   readonly fire: number;
   readonly scoot: number;
   readonly reload: number;
+  readonly overclock: number;
+}
+
+/** A side lost its last Radar Truck, which put it on Acoustic Fallback (issue #112). */
+export interface RevealRadarLoss {
+  readonly side: FactionSide;
+  readonly turnNumber: number;
 }
 
 /**
@@ -199,7 +208,7 @@ export interface RevealStep {
   /** Every Unit of both sides at the end of the step. */
   readonly units: readonly RevealStepUnit[];
   readonly shotArcs: readonly RevealShotArc[];
-  /** The turn's Scoots, Fire Actions and Manual Reloads in order, with what each cost (issue #111). */
+  /** The turn's Scoots, Fire Actions, Manual Reloads and Overclocks in order, with what each cost (issue #111). */
   readonly actions: readonly RevealStepAction[];
   readonly commandPipsSpent: number;
   readonly issuedOriginZones: readonly RevealIssuedOriginZone[];
@@ -225,6 +234,8 @@ export interface RevealOverlayModel {
   readonly damageLog: readonly RevealDamageEntry[];
   /** Command Pips spent per action over the whole match, one entry per side (issue #111). */
   readonly pipSpends: readonly RevealPipSpends[];
+  /** When each side switched to Acoustic Fallback, if it did (issue #112). On a Reveal Step, that turn's switch only. */
+  readonly radarLosses: readonly RevealRadarLoss[];
   /**
    * Set when this model shows one Reveal Step (issue #85): the layers above then hold only that
    * turn's Scoots, impacts and damage, and `enemyUnits` is where the enemy stood at its end.
@@ -440,6 +451,12 @@ export interface HudToast {
   readonly durationMs?: number;
 }
 
+/**
+ * State of the player's own Counter-Battery Radar (issue #112): listening, in a High-Gain
+ * Overclock, or lost, which leaves the Battery on Acoustic Fallback.
+ */
+export type RadarStatus = 'passive' | 'overclocked' | 'fallback';
+
 export interface HudState {
   readonly turnNumber: number;
   readonly viewerSide: FactionSide;
@@ -467,6 +484,10 @@ export interface HudState {
   readonly canScoot: boolean;
   /** The selected Unit's rack is empty and a Command Pip is left for its Manual Reload. */
   readonly canReload: boolean;
+  /** A living Radar Truck has not Overclocked this turn and a Command Pip is left (issue #112). */
+  readonly canOverclock: boolean;
+  /** The player's own Counter-Battery Radar; `null` for a Battery that never had a Radar Truck. */
+  readonly radarStatus: RadarStatus | null;
   /** A Command Pip is left and some living Unit could still spend it: End Turn asks first. */
   readonly hasUnspentCommandPips: boolean;
   readonly confirmingEndTurn: boolean;
@@ -499,6 +520,8 @@ export interface HudHandlers {
   readonly onFire: () => void;
   /** Manual Reload of the selected Unit (issue #111). */
   readonly onReload: () => void;
+  /** High-Gain Overclock of the Radar Truck, whichever Unit is selected (issue #112). */
+  readonly onOverclock: () => void;
   readonly onEndTurn: () => void;
   readonly onFocusBookmark: (bookmark: SectorBookmark) => void;
   readonly onFocusIntel: (intelId: IntelId) => void;

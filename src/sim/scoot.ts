@@ -37,6 +37,7 @@ const BUDGET_EPS = 1e-5;
 const MOVE_SPEED_METERS_PER_SEC: Readonly<Record<UnitClass, number>> = {
   howitzer: 18,
   mlrs: 26,
+  radar: 32,
 };
 
 const DX_8 = new Int8Array([-1, 1, 0, 0, -1, 1, -1, 1]);

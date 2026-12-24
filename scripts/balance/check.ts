@@ -26,6 +26,7 @@ import {
   botAuditEntry,
   duelAuditEntry,
   formatDuelTable,
+  formatRadarTable,
   formatShapeTable,
   formatTable,
   parseList,
@@ -209,9 +210,11 @@ export function formatReport(results: ReadonlyMap<string, CellResult>, audit: bo
     '### Scripted bots against the Fair AI',
     formatTable(bots, MAX_ROUNDS),
     formatShapeTable(bots.map((c) => c.shape), MAX_ROUNDS),
+    formatRadarTable(bots.map((c) => c.shape)),
     '### AI against AI, sides swapped',
     formatDuelTable(duels, MAX_ROUNDS),
     formatShapeTable(duels.map((c) => c.shape), MAX_ROUNDS),
+    formatRadarTable(duels.map((c) => c.shape)),
   ];
   if (audit) {
     sections.push(

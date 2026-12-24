@@ -1,5 +1,7 @@
-import type { HudHandlers, HudState } from '../contracts/client';
+import type { HudHandlers, HudState, RadarStatus } from '../contracts/client';
 import {
+  COUNTER_BATTERY_CONFIG,
+  hasRadar,
   unitDisplayName,
   unitTag,
   type ImpactContactIntel,
@@ -85,6 +87,22 @@ function groupImpactContactsForStrip(
   return chips;
 }
 
+const RADAR_STATUS_COPY: Readonly<Record<RadarStatus, { text: string; title: string }>> = {
+  passive: {
+    text: 'Radar passive',
+    title: 'Your Radar Truck is listening. Origin Zones come at their normal size.',
+  },
+  overclocked: {
+    text: 'Radar high-gain',
+    title: "Overclocked: Origin Zones from the enemy's next shots will be tighter.",
+  },
+  fallback: {
+    text: `Acoustic Fallback ×${COUNTER_BATTERY_CONFIG.acousticFallbackMultiplier}`,
+    title:
+      'Your Radar Truck is destroyed. Origin Zones are wider, and Counter-Battery Lock no longer tightens them.',
+  },
+};
+
 function freshnessLabel(freshness: IntelFreshness): string {
   switch (freshness) {
     case 'fresh':
@@ -116,7 +134,14 @@ export function createIntelFeed(handlers: HudHandlers): IntelFeedView {
   indicatorsRow.className = 'cb-intel-feed__indicators';
   indicatorsRow.dataset.intelIndicators = 'true';
 
-  container.append(batteryRow, indicatorsRow);
+  // The player's own radar (issue #112): it decides how good every chip beside it is.
+  const radarEl = document.createElement('span');
+  radarEl.className = 'cb-radar-status';
+  radarEl.dataset.hudRadarStatus = 'true';
+  radarEl.setAttribute('role', 'status');
+  radarEl.hidden = true;
+
+  container.append(batteryRow, radarEl, indicatorsRow);
 
   return {
     element: container,
@@ -173,6 +198,13 @@ export function createIntelFeed(handlers: HudHandlers): IntelFeedView {
         batteryRow.appendChild(btn);
       }
 
+      radarEl.hidden = hudState.radarStatus === null;
+      if (hudState.radarStatus !== null && radarEl.dataset.radarStatus !== hudState.radarStatus) {
+        radarEl.dataset.radarStatus = hudState.radarStatus;
+        radarEl.textContent = RADAR_STATUS_COPY[hudState.radarStatus].text;
+        radarEl.title = RADAR_STATUS_COPY[hudState.radarStatus].title;
+      }
+
       indicatorsRow.replaceChildren();
       let hasAnyIndicator = false;
 
@@ -199,7 +231,11 @@ export function createIntelFeed(handlers: HudHandlers): IntelFeedView {
         ozBtn.dataset.lockLevel = String(oz.lockLevel);
         ozBtn.dataset.intelAge = String(oz.ageTurns);
         ozBtn.dataset.intelFreshness = oz.freshness;
-        const clsTag = unitTag(oz.sourceUnitId, oz.unitClass);
+        const isEm = hasRadar(oz.unitClass);
+        const clsTag = `${isEm ? 'EM ' : ''}${unitTag(oz.sourceUnitId, oz.unitClass)}`;
+        if (isEm) {
+          ozBtn.title = 'EM Origin Zone: the enemy Radar Truck Overclocked somewhere inside it';
+        }
         const ageSuffix = oz.ageTurns > 0 ? ` (${oz.ageTurns}t)` : '';
         ozBtn.textContent = `${clsTag} · L${oz.lockLevel} · ${freshnessLabel(oz.freshness)}${ageSuffix}`;
         ozBtn.addEventListener('click', () => handlers.onFocusIntel(oz.id));

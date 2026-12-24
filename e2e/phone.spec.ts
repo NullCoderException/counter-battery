@@ -24,17 +24,19 @@ async function expectInsideViewport(page: Page, locator: Locator, name: string):
   expect(box!.y + box!.height, `${name} bottom`).toBeLessThanOrEqual(viewport.height);
 }
 
-async function expectHudFits(page: Page): Promise<void> {
+async function expectHudFits(page: Page, order: 'fire' | 'overclock' = 'fire'): Promise<void> {
   for (const selector of [
     '[data-hud-status]',
     '[data-hud-action="toggle-settings"]',
     '[data-hud-action="toggle-hotkeys"]',
     '[data-unit-card="north-howitzer"]',
     '[data-unit-card="north-mlrs"]',
+    '[data-unit-card="north-radar"]',
+    '[data-enemy-unit="south-radar"]',
     '[data-hud-fire-dock]',
     '[data-hud-mode-btn="scoot"]',
     '[data-hud-command-pips]',
-    '[data-hud-action="fire"]',
+    `[data-hud-action="${order}"]`,
     '[data-hud-action="end-turn"]',
   ]) {
     await expectInsideViewport(page, page.locator(selector), selector);
@@ -70,6 +72,14 @@ test('a phone can start a match, see every control and play a turn by touch', as
   await expectHudFits(page);
   await page.setViewportSize(PORTRAIT);
   await expectHudFits(page);
+
+  // The Radar Truck has Overclock where a gun has Fire (issue #112).
+  await page.locator('[data-unit-card="north-radar"]').tap();
+  await expectHudFits(page, 'overclock');
+  await page.setViewportSize(LANDSCAPE);
+  await expectHudFits(page, 'overclock');
+  await page.setViewportSize(PORTRAIT);
+  await page.locator('[data-unit-card="north-howitzer"]').tap();
 
   // A tap on the Battlefield aims the selected Howitzer.
   const before = await readAzimuth(page);

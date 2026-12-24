@@ -15,16 +15,16 @@ Fun in this game comes from balance, so automated playtesting is the main eviden
 
 The two differ where the game misses its goal, or sits so near the edge that any change which reshuffles the match PRNG could cross it by luck. A band like that is a "no regression" band: today's value plus room for seed noise. **When a ticket reaches a goal, it should tighten the band to it in the same PR**, unless luck alone could then fail it.
 
-The scooting profile on Standard, before and after Command Pips (#111):
+The scooting profile on Standard, in v1, after Command Pips (#111) and with the Radar Truck (#112):
 
-| Metric | v1 | Now | Band | Goal | |
-|---|--:|--:|--:|--:|---|
-| Win rate | 32% | 41% | 35 to 45% | same | met, so the goal is now the band |
-| Median quiet run | 5 rounds | 4 rounds | 5 or less | 3 or less | not met |
-| p90 quiet run | 15 rounds | 8 rounds | 11 or less | same | met, so the goal is now the band |
-| No-fire turns | 17% | 1% | 12% or less | same | met, so the goal is now the band |
+| Metric | v1 | #111 | Now | Band | Goal | |
+|---|--:|--:|--:|--:|--:|---|
+| Win rate | 32% | 41% | 40% | 35 to 45% | same | met, so the goal is now the band |
+| Median quiet run | 5 rounds | 4 rounds | 4 rounds | 5 or less | 3 or less | not met |
+| p90 quiet run | 15 rounds | 8 rounds | 9 rounds | 11 or less | same | met, so the goal is now the band |
+| No-fire turns | 17% | 1% | 1% | 12% or less | same | met, so the goal is now the band |
 
-These hold on other seeds too: 2,400 matches nobody tuned on gave a 40.3% win rate and 1.0% no-fire turns.
+These hold on other seeds too: 1,200 matches nobody tuned on gave a 37.5% win rate and 1.5% no-fire turns.
 
 **The scooting profile is the `shoot-and-scoot` bot since #111** (v1: `always-scoot`). A Manual Reload before firing now includes a Scoot, which `always-scoot` never uses, and reference bots must not change how they play.
 
@@ -40,7 +40,7 @@ Changing a target is a reviewed diff to `targets.ts`. The owner accepts it by me
 
 The gate plays seeds from 21 up, the ones behind the December 2026 baselines. The nightly run plays four times as many, from seed 100001 up, plus the rest of the grid. A change tuned until the gate passes still has to hold on seeds it was not tuned on.
 
-The same seeds always give the same table. The noise that matters is a different one: any change to the rules or the AI reshuffles the match PRNG, so every match of a cell is drawn again. The "by luck" column is the middle 99% of what a cell of the gate's size can show without any real change, resampled by seed from three times as many matches on seeds the gate does not play (10001 and up).
+The same seeds always give the same table. The noise that matters is a different one: any change to the rules or the AI reshuffles the match PRNG, so every match of a cell is drawn again. The "by luck" column is the middle 99% of what a cell of the gate's size can show without any real change, resampled by seed from three times as many matches on seeds the gate does not play (10001 and up). It was measured for #111. The Radar Truck moved some middles by a few points (Recruit scooter and never-scoot up, Veteran vs Standard down), and the widths still hold.
 
 | Cell | Gate matches | By luck | Why this count |
 |---|--:|---|---|
@@ -52,12 +52,12 @@ The same seeds always give the same table. The noise that matters is a different
 | Veteran mirror | 800 | North 45 to 53%, opening side 46 to 54% | Its opening side was slightly handicapped in v1, so it got the larger sample |
 | Standard vs Recruit | 320 | 74 to 85% | Well clear of 60% |
 | Veteran vs Standard | 320 | 63 to 76% | Clear of 60% |
-| `howitzer-only`, `mlrs-only` | 600 each | about ±6 points against the scooting profile | They play level with it, so a small sample would cross the 7-point limit by luck |
+| `howitzer-only`, `mlrs-only` | 600 each | about ±6 points against the scooting profile | `mlrs-only` leads it by 4 points here and by 10 on fresh seeds since #112, so expect the nightly run to report it. See the [report](./radar-truck-2026-12.md#mlrs-or-howitzer) |
 | Each other exploit bot | 200 | about ±7 points against the scooting profile | Every bot adds to the gate's run time |
 
 Mirror bands are wider than the 45 to 55% goal because 400 matches cannot tell 55% from 50% reliably. The nightly run plays 1,600 to 3,200 per mirror: read the goal column there.
 
-A gate run is 5,840 matches and takes about 2 and a half minutes on 4 cores. Keep it under 3. If new bots or cells push it over, make room by lowering a count that has margin to spare.
+A gate run is 6,440 matches and takes just under 3 minutes on 4 cores. Keep it there. If new bots or cells push it over, make room by lowering a count that has margin to spare.
 
 ## Reading a failure
 
@@ -85,6 +85,7 @@ Every play note on #113 becomes one of these, so that it is tested from then on:
 
 ## Reports
 
+- [radar-truck-2026-12.md](./radar-truck-2026-12.md): the Radar Truck, High-Gain Overclock and Battery Silenced, before and after (#112)
 - [command-pips-2026-12.md](./command-pips-2026-12.md): Command Pips, Manual Reload and the retuned Fair AI, before and after (#111)
 - [playtest-baseline-2026-12.md](./playtest-baseline-2026-12.md): AI against AI, match shape and worst seeds (#121)
 - [quiet-run-baseline-2026-12.md](./quiet-run-baseline-2026-12.md): quiet runs and no-fire turns (#119)

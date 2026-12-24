@@ -2,6 +2,7 @@ import {
   BATTERY_COMMAND_CONFIG,
   TIMELINE_CONFIG,
   UNIT_PROFILES,
+  hasRadar,
   type DispatchResult,
   type FactionSide,
   type FactionView,
@@ -10,6 +11,7 @@ import {
   type MatchOutcome,
   type MatchSnapshot,
   type ResolutionTimeline,
+  type RadarOverclockedEvent,
   type RevealedMatchHistory,
   type TerrainArchetype,
   type TurnCommand,
@@ -20,13 +22,21 @@ import {
 import { isValidAim } from './ballistics';
 import { createBatteryUnits, createFlatBatteryUnits, resolveRosters } from './battery';
 import { evaluateMatchOutcome } from './combat';
+import { recordOverclockOriginZone } from './counter-battery';
 import {
   ageObserverIntelOnOpposingTurnEnd,
+  announceEmOriginZone,
   concatMaskedIncomingTimelines,
   oppositeSide,
   projectFactionView,
 } from './fog-of-war';
-import { createHistory, recordReload, recordTurnUnits, revealHistory } from './history';
+import {
+  createHistory,
+  recordOverclock,
+  recordReload,
+  recordTurnUnits,
+  revealHistory,
+} from './history';
 import { createPrng, normalizeSeed } from './prng';
 import { resolveFireSalvo } from './salvo';
 import { refreshPinnedStates, resolveScootMove } from './scoot';
@@ -43,16 +53,22 @@ import { createInitialWind, shiftWind } from './wind';
 
 /** Seconds the acting side's view holds on a Manual Reload. */
 const RELOAD_BEAT_SEC = 0.6;
+/** Seconds the acting side's view holds on an Overclock. */
+const OVERCLOCK_BEAT_SEC = 0.6;
 
 /**
  * Starts `side`'s turn (ADR-0006): a full Battery Command Pool, no Unit has fired, and no
- * Movement Budget is bought yet. Budget the other side bought and did not drive is lost.
+ * Movement Budget is bought yet. Budget the other side bought and did not drive is lost. An
+ * Overclock from `side`'s last turn has covered the opponent's turn in between and runs out.
  */
 function resetSideTurnResources(state: InternalMatchState, side: FactionSide): void {
   state.remainingCommandPips = BATTERY_COMMAND_CONFIG.pipsPerTurn;
   for (const unit of state.units) {
     unit.remainingBudgetMeters = 0;
-    if (unit.side === side) unit.fireActionSpent = false;
+    if (unit.side === side) {
+      unit.fireActionSpent = false;
+      unit.overclocked = false;
+    }
   }
 }
 
@@ -147,6 +163,11 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
             events: [heldFireEvent, opposingTurnEnded],
           };
         }
+        state.lastIncomingTimeline = announceEmOriginZone(
+          state.lastIncomingTimeline,
+          state.pendingEmOriginZone,
+        );
+        state.pendingEmOriginZone = null;
 
         return {
           ok: true,
@@ -166,6 +187,14 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
             ok: false,
             code: 'unit_destroyed',
             message: `Unit '${command.unitId}' is unavailable or destroyed.`,
+          };
+        }
+        const { ordnanceType } = UNIT_PROFILES[unit.unitClass];
+        if (ordnanceType === null) {
+          return {
+            ok: false,
+            code: 'unit_unarmed',
+            message: 'This unit carries no weapon.',
           };
         }
         if (unit.fireActionSpent) {
@@ -191,7 +220,12 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
           };
         }
 
-        const { actorTimeline, opposingTimeline } = resolveFireSalvo(state, unit, command.aim);
+        const { actorTimeline, opposingTimeline } = resolveFireSalvo(
+          state,
+          unit,
+          ordnanceType,
+          command.aim,
+        );
         refreshPinnedStates(state);
 
         // A second Fire Action of the turn plays after the first in the opponent's recap.
@@ -201,8 +235,9 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
             : concatMaskedIncomingTimelines(state.pendingIncomingFireTimeline, opposingTimeline);
         if (evaluateMatchOutcome(state) !== null) {
           // A match-ending Fire Action concludes the turn immediately (no `end_turn` follows).
-          state.lastIncomingTimeline = recap;
+          state.lastIncomingTimeline = announceEmOriginZone(recap, state.pendingEmOriginZone);
           state.pendingIncomingFireTimeline = null;
+          state.pendingEmOriginZone = null;
         } else {
           state.pendingIncomingFireTimeline = recap;
         }
@@ -254,6 +289,53 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
         return {
           ok: true,
           timeline: { viewerSide: side, durationSec: RELOAD_BEAT_SEC, events: [reloaded] },
+          view: projectFactionView(state, side),
+        };
+      }
+
+      if (command.type === 'overclock_radar') {
+        const unit = state.units.find((u) => u.id === command.unitId && u.side === side);
+        if (!unit || unit.hp <= 0) {
+          return {
+            ok: false,
+            code: 'unit_destroyed',
+            message: `Unit '${command.unitId}' is unavailable or destroyed.`,
+          };
+        }
+        if (!hasRadar(unit.unitClass)) {
+          return {
+            ok: false,
+            code: 'no_radar',
+            message: 'Only a Radar Truck can Overclock.',
+          };
+        }
+        // Set until this side's next turn starts, so any truck that has it did so this turn.
+        if (state.units.some((u) => u.side === side && u.overclocked)) {
+          return {
+            ok: false,
+            code: 'already_overclocked',
+            message: 'The radar is already Overclocked this turn.',
+          };
+        }
+        if (state.remainingCommandPips < 1) return rejectNoPips();
+
+        unit.overclocked = true;
+        state.remainingCommandPips -= 1;
+        // The opponent hears of it in the recap of this turn; the acting side never sees the zone.
+        state.pendingEmOriginZone = recordOverclockOriginZone(state, unit);
+        recordOverclock(state, unit);
+        recordTurnUnits(state);
+
+        const overclocked: RadarOverclockedEvent = {
+          type: 'radar_overclocked',
+          timeSec: 0,
+          durationSec: OVERCLOCK_BEAT_SEC,
+          side,
+          unitId: unit.id,
+        };
+        return {
+          ok: true,
+          timeline: { viewerSide: side, durationSec: OVERCLOCK_BEAT_SEC, events: [overclocked] },
           view: projectFactionView(state, side),
         };
       }
@@ -371,6 +453,7 @@ export function createMatchEngine(config: MatchConfig): MatchEngine {
     nextProjectileSeq: 1,
     nextIntelSeq: 1,
     pendingIncomingFireTimeline: null,
+    pendingEmOriginZone: null,
     lastIncomingTimeline: null,
     history: config.recordHistory === false ? null : createHistory(units),
   };

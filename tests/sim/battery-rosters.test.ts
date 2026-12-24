@@ -60,7 +60,7 @@ function fireAt(
 }
 
 describe('Battery rosters (issue #120, public src/sim seam)', () => {
-  it('defaults to one Howitzer and one MLRS, exactly as an explicit default roster does', () => {
+  it('defaults to a Howitzer, an MLRS and a Radar Truck, exactly as an explicit default roster does', () => {
     for (const config of [{ seed: 7 }, { seed: 7, flatTerrain: true }] satisfies MatchConfig[]) {
       const implicit = createMatch(config);
       const explicit = createMatch({
@@ -68,8 +68,8 @@ describe('Battery rosters (issue #120, public src/sim seam)', () => {
         rosters: { north: DEFAULT_BATTERY_ROSTER, south: DEFAULT_BATTERY_ROSTER },
       });
       expect(explicit.exportSnapshot()).toEqual(implicit.exportSnapshot());
-      expect(idsOf(implicit, 'north')).toEqual(['north-howitzer', 'north-mlrs']);
-      expect(idsOf(implicit, 'south')).toEqual(['south-howitzer', 'south-mlrs']);
+      expect(idsOf(implicit, 'north')).toEqual(['north-howitzer', 'north-mlrs', 'north-radar']);
+      expect(idsOf(implicit, 'south')).toEqual(['south-howitzer', 'south-mlrs', 'south-radar']);
     }
   });
 
@@ -79,7 +79,7 @@ describe('Battery rosters (issue #120, public src/sim seam)', () => {
     expect(idsOf(engine, 'south')).toEqual(THREE_UNIT_IDS.south);
 
     const oneSided = createMatch({ seed: 7, rosters: { south: ['mlrs'] } });
-    expect(idsOf(oneSided, 'north')).toEqual(['north-howitzer', 'north-mlrs']);
+    expect(idsOf(oneSided, 'north')).toEqual(['north-howitzer', 'north-mlrs', 'north-radar']);
     expect(idsOf(oneSided, 'south')).toEqual(['south-mlrs']);
 
     expect(unitDisplayName('north-mlrs', 'mlrs')).toBe('MLRS');

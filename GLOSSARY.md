@@ -5,11 +5,11 @@ Core domain language for the 3D turn-based modern artillery duel ruleset and sim
 ## Language
 
 **Battery**:
-The roster of artillery units controlled by one side in a match—by default one Howitzer and one MLRS.
+The roster of artillery units controlled by one side in a match—by default one Howitzer, one MLRS and one Radar Truck.
 _Avoid_: Squad, team, army, platoon
 
 **Unit**:
-An individual self-propelled artillery vehicle on the battlefield, either a Howitzer or an MLRS.
+An individual self-propelled artillery vehicle on the battlefield, a Howitzer, an MLRS or a Radar Truck. The Howitzer and the MLRS are armed; the Radar Truck is not.
 _Avoid_: Tank, piece, entity, actor, vehicle
 
 **Howitzer**:
@@ -20,8 +20,12 @@ _Avoid_: SPG, cannon, gun, mortar
 The faster, lighter-armored rocket artillery unit that fires high-signature saturation salvos, each of which empties its rack until a Manual Reload.
 _Avoid_: Rocket truck, launcher, HIMARS
 
+**Radar Truck**:
+The unarmed Unit that carries a Battery's Counter-Battery Radar. It drives further than any other Unit, is hidden like any other Unit, and gives off no Radar Signature unless it Overclocks.
+_Avoid_: Radar unit, dish, sensor, scout, support vehicle
+
 **Command Pips**:
-The shared order allowance of a Battery—two per turn, shown as ◆ ◆—of which a Fire Action, a Manual Reload and each Movement Budget top-up spend one, on any of its Units in any order. Unspent Command Pips are lost at the end of the turn.
+The shared order allowance of a Battery—two per turn, shown as ◆ ◆—of which a Fire Action, a Manual Reload, a High-Gain Overclock and each Movement Budget top-up spend one, on any of its Units in any order. Unspent Command Pips are lost at the end of the turn.
 _Avoid_: AP, Action Points, energy, orders, moves
 
 **Movement Budget**:
@@ -36,9 +40,9 @@ _Avoid_: Dash, retreat, evade, relocate
 A Unit's weapon discharge (one Howitzer shell or one MLRS Salvo) for one Command Pip, at most once per Unit per turn, so that a Battery with two loaded Units can fire both. It emits a Radar Signature even if shots land out of bounds.
 _Avoid_: Attack, shoot action, firing charge
 
-**Battery Annihilation**:
-The v1 win condition where all Units in an opposing Battery reach `0 HP` (simultaneous last-Unit destruction on both sides results in a Draw).
-_Avoid_: Wipeout, elimination, team kill
+**Battery Silenced**:
+The win condition: every armed Unit in the opposing Battery is at `0 HP`, whether or not its Radar Truck still stands (both Batteries silenced by the same shot is a Draw).
+_Avoid_: Battery Annihilation (the v1 name, when every Unit had to go), wipeout, elimination, team kill
 
 **Manual Reload**:
 Refilling the empty rack of an MLRS for one Command Pip, without which it cannot fire again however many turns pass. If the MLRS has not fired this turn, the same Command Pip also buys it a Movement Budget. It gives off no Radar Signature, and an MLRS may Scoot with an empty rack.
@@ -61,11 +65,11 @@ An indirect, point-in-time clue about opposing unit location—such as a Deploym
 _Avoid_: Vision, unit tracking, spotted marker
 
 **Deployment Zone**:
-The coarse starting region shown at match start indicating roughly where an opposing battery deployed, cleared once counter-battery intel is obtained.
+The coarse starting region shown at match start indicating roughly where an opposing battery deployed, which contains every opposing Unit, the Radar Truck included, and is cleared once a Fire Action gives an Origin Zone or a hit gives an Impact Contact. An EM Origin Zone does not clear it.
 _Avoid_: Starting radar ping, spawn box
 
 **Impact Contact**:
-A static Battlefield Intel marker anchored to an impact point where a shot confirmed damage against a hidden opposing unit.
+A static Battlefield Intel marker anchored to an impact point where a shot confirmed damage against a hidden opposing unit. It gives the hit band and never the class of the Unit hit.
 _Avoid_: Hit reveal, spotted unit
 
 **Faction View**:
@@ -93,15 +97,31 @@ The weapon-specific detectability emitted when a Unit fires—low for a Howitzer
 _Avoid_: Noise, loudness, heat, detection level
 
 **Origin Zone**:
-The circular, randomly offset Battlefield Intel area plotted on the opposing Faction View when a Unit fires, guaranteed to contain its true launch coordinate and tagged by firing Unit class.
+The circular, randomly offset Battlefield Intel area plotted on the opposing Faction View when a Unit fires, guaranteed to contain its true launch coordinate and tagged by firing Unit class. How tight it is depends on the Radar Signature, the Counter-Battery Lock and the viewer's Counter-Battery Radar. A High-Gain Overclock plots one of its own kind, the EM Origin Zone.
 _Avoid_: Radar ping, radar blip, blast circle, enemy marker
+
+**Counter-Battery Radar**:
+What turns an opposing Fire Action into an Origin Zone, carried by the Radar Truck. It works passively, for no Command Pips and without giving anything away, for as long as the truck stands.
+_Avoid_: Radar ping, active radar, sweep, scan
+
+**High-Gain Overclock**:
+Running the Counter-Battery Radar at full power for one Command Pip, at most once per turn: every Origin Zone from the opponent's next turn comes out tighter, and tighter still when the Radar Truck stands on high ground. It gives the opponent an EM Origin Zone around the truck.
+_Avoid_: Boost, active ping, scan, power-up, jamming
+
+**EM Origin Zone**:
+The Origin Zone that a High-Gain Overclock plots around the Radar Truck on the opposing Faction View. It ages, tightens through the Lock Levels and resets on a Scoot like any other, but marks an emission and not a shot, so it does not clear the Deployment Zone.
+_Avoid_: Radar blip, jam zone, EMP, radar contact
+
+**Acoustic Fallback**:
+What a Battery detects with once its Radar Truck is destroyed: sound ranging, which still plots an Origin Zone for every opposing Fire Action, but a wide one that never tightens with the Counter-Battery Lock.
+_Avoid_: Blind, radar offline, no radar, sound radar
 
 **Counter-Battery Lock**:
 The progressive tightening of a Unit's Origin Zone radius across three Lock Levels (`L1` 100%, `L2` 65%, `L3` 40%) on consecutive shots when it fires again without scooting past its friendly scoot-clearance ring (`≥ 50%` of its Movement Budget from its prior firing coordinate, indicated as `Lock Reset ✓`).
 _Avoid_: Lock-on, triangulation stack, camping penalty, Scoot Clear
 
 **Revealed History**:
-The true, unmasked record of a finished match—every Unit position and HP per turn, every Scoot path, every Manual Reload and Command Pip spent, every Fire Action with its real launch point, flight and impacts, and the Battlefield Intel each side was issued—which the simulation hands out only once the match is decided.
+The true, unmasked record of a finished match—every Unit position and HP per turn, every Scoot path, every Manual Reload, High-Gain Overclock and Command Pip spent, the turn a Battery lost its Counter-Battery Radar, every Fire Action with its real launch point, flight and impacts, and the Battlefield Intel each side was issued—which the simulation hands out only once the match is decided.
 _Avoid_: Replay data, match log, debug view, truth view
 
 **Reveal**:

@@ -1,5 +1,5 @@
 import type { HudHandlers, HudState } from '../contracts/client';
-import { unitDisplayName, type FriendlyUnitView } from '../contracts/sim';
+import { hasRadar, unitDisplayName, type FriendlyUnitView } from '../contracts/sim';
 import { createPinnedCardPill, formatPipCost } from './scoot-controls';
 
 export interface BatteryCardsView {
@@ -8,10 +8,15 @@ export interface BatteryCardsView {
   dispose(): void;
 }
 
-type CardState = 'ready' | 'empty' | 'fired' | 'destroyed';
+export const OVERCLOCK_LABEL = `Overclock · ${formatPipCost(1)}`;
+export const OVERCLOCK_TITLE =
+  "High-Gain Overclock (O): the enemy's next shots give you tighter Origin Zones, but the enemy gets an EM Origin Zone around this truck.";
+
+type CardState = 'ready' | 'empty' | 'fired' | 'destroyed' | 'passive' | 'overclocked';
 
 function resolveCardState(unit: FriendlyUnitView): CardState {
   if (unit.destroyed) return 'destroyed';
+  if (hasRadar(unit.unitClass)) return unit.overclocked ? 'overclocked' : 'passive';
   if (unit.fireActionSpent) return 'fired';
   return unit.needsReload ? 'empty' : 'ready';
 }
@@ -26,6 +31,10 @@ function stateBadgeLabel(state: CardState): string {
       return 'DESTROYED';
     case 'ready':
       return 'READY';
+    case 'passive':
+      return 'PASSIVE';
+    case 'overclocked':
+      return 'HIGH-GAIN';
   }
 }
 
@@ -38,7 +47,10 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
   const cardEls = new Map<
     string,
     {
+      /** The card itself, or for a Radar Truck the slot that also holds its Overclock button. */
+      root: HTMLElement;
       button: HTMLButtonElement;
+      overclockBtn: HTMLButtonElement | null;
       badge: HTMLSpanElement;
       hpText: HTMLSpanElement;
       hpFill: HTMLDivElement;
@@ -99,9 +111,25 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
     pills.className = 'cb-unit-card__pills';
 
     button.append(header, hpRow, budgetRow, pills);
-    container.appendChild(button);
 
-    const entry = { button, badge, hpText, hpFill, budgetText, budgetFill, pills };
+    // A button cannot sit inside the card, which is one itself, so the two share a slot.
+    let root: HTMLElement = button;
+    let overclockBtn: HTMLButtonElement | null = null;
+    if (hasRadar(unit.unitClass)) {
+      root = document.createElement('div');
+      root.className = 'cb-unit-slot';
+      overclockBtn = document.createElement('button');
+      overclockBtn.type = 'button';
+      overclockBtn.className = 'cb-unit-slot__overclock';
+      overclockBtn.dataset.hudAction = 'overclock-card';
+      overclockBtn.title = OVERCLOCK_TITLE;
+      overclockBtn.textContent = OVERCLOCK_LABEL;
+      overclockBtn.addEventListener('click', () => handlers.onOverclock());
+      root.append(button, overclockBtn);
+    }
+    container.appendChild(root);
+
+    const entry = { root, button, overclockBtn, badge, hpText, hpFill, budgetText, budgetFill, pills };
     cardEls.set(unit.id, entry);
     return entry;
   };
@@ -140,7 +168,21 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
             : `Scoot ${unit.movementBudgetMeters} m · ${formatPipCost(1)}`;
         refs.budgetFill.style.width = `${budgetPct}%`;
 
+        if (refs.overclockBtn) {
+          refs.overclockBtn.hidden = unit.destroyed;
+          refs.overclockBtn.disabled = isPlayback || !hudState.canOverclock;
+          refs.overclockBtn.dataset.overclocked = unit.overclocked ? 'true' : 'false';
+          refs.overclockBtn.textContent = unit.overclocked ? 'Overclocked' : OVERCLOCK_LABEL;
+        }
+
         refs.pills.replaceChildren();
+        if (unit.destroyed && hudState.radarStatus === 'fallback' && hasRadar(unit.unitClass)) {
+          const pill = document.createElement('span');
+          pill.className = 'cb-unit-pill cb-unit-pill--danger';
+          pill.dataset.unitFallback = unit.id;
+          pill.textContent = 'Acoustic Fallback';
+          refs.pills.appendChild(pill);
+        }
         if (!unit.destroyed) {
           if (unit.needsReload) {
             const pill = document.createElement('span');
@@ -186,7 +228,7 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
 
       for (const [id, refs] of cardEls.entries()) {
         if (!seen.has(id)) {
-          refs.button.remove();
+          refs.root.remove();
           cardEls.delete(id);
         }
       }

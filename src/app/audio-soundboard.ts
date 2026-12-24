@@ -43,7 +43,15 @@ interface SoundButton {
 
 let cueSeq = 0;
 
-function launchCue(unitClass: UnitClass): PlaybackCue {
+/** The classes that make weapon sounds. */
+type FiringClass = Exclude<UnitClass, 'radar'>;
+
+const ORDNANCE: Readonly<Record<FiringClass, OrdnanceType>> = {
+  howitzer: 'howitzer_shell_155mm',
+  mlrs: 'mlrs_rocket',
+};
+
+function launchCue(unitClass: FiringClass): PlaybackCue {
   cueSeq += 1;
   return {
     type: 'projectile_launched',
@@ -51,7 +59,7 @@ function launchCue(unitClass: UnitClass): PlaybackCue {
     projectileId: `soundboard-${cueSeq}`,
     unitId: `soundboard-${unitClass}`,
     unitClass,
-    ordnanceType: UNIT_PROFILES[unitClass].ordnanceType,
+    ordnanceType: ORDNANCE[unitClass],
     position: ORIGIN,
   };
 }
@@ -77,14 +85,14 @@ const WHISTLE_WINDOW_SEC = 0.9;
  * projectile when the window closes, which is what ends the whistle.
  */
 function incoming(
-  unitClass: UnitClass,
+  unitClass: FiringClass,
   emit: (cue: PlaybackCue) => void,
   later: (delayMs: number, fn: () => void) => void,
   withImpact: boolean,
 ): void {
   cueSeq += 1;
   const projectileId = `soundboard-${cueSeq}`;
-  const ordnanceType = UNIT_PROFILES[unitClass].ordnanceType;
+  const ordnanceType = ORDNANCE[unitClass];
   emit({
     type: 'projectile_visible',
     timeSec: 0,

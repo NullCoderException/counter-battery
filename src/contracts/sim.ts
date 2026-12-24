@@ -48,7 +48,7 @@ export type PrngState = readonly [number, number, number, number];
 
 export type FactionSide = 'north' | 'south';
 
-export type UnitClass = 'howitzer' | 'mlrs';
+export type UnitClass = 'howitzer' | 'mlrs' | 'radar';
 
 export type UnitId = string;
 export type IntelId = string;
@@ -93,6 +93,9 @@ export const COMMAND_REJECTION_CODES = [
   'unit_already_fired',
   'needs_reload',
   'already_loaded',
+  'unit_unarmed',
+  'no_radar',
+  'already_overclocked',
   'unit_pinned',
   'insufficient_budget',
   'unreachable_destination',
@@ -140,7 +143,8 @@ export const BATTLEFIELD_CONFIG = {
 
 /**
  * Battery Command Pool (ADR-0006, issue #111). Each side gets `pipsPerTurn` Command Pips at the
- * start of its turn; a Fire Action, a Scoot top-up and a Manual Reload spend one each.
+ * start of its turn; a Fire Action, a Scoot top-up, a Manual Reload and a High-Gain Overclock
+ * spend one each.
  */
 export const BATTERY_COMMAND_CONFIG = {
   pipsPerTurn: 2,
@@ -216,17 +220,19 @@ export const ORDNANCE_SPECS: Readonly<Record<OrdnanceType, OrdnanceSpec>> = {
 export interface UnitProfile {
   readonly unitClass: UnitClass;
   readonly displayName: string;
-  readonly ordnanceType: OrdnanceType;
+  /** `null` for an unarmed class (the Radar Truck), whose `salvoCount` is 0. */
+  readonly ordnanceType: OrdnanceType | null;
   readonly maxHp: number;
   readonly movementBudgetMeters: number;
   readonly scootClearanceDistanceMeters: number;
   /** Whether a Fire Action empties the rack, so the Unit needs a Manual Reload before it fires again. */
   readonly requiresManualReload: boolean;
   readonly windSensitivity: number;
+  /** Projectiles per Fire Action. 0 marks an unarmed class: the weapon numbers below are then unused. */
+  readonly salvoCount: number;
   /** Linear powerPct [0, 100] maps to [minMuzzleSpeedMetersPerSec, maxMuzzleSpeedMetersPerSec]. */
   readonly minMuzzleSpeedMetersPerSec: number;
   readonly maxMuzzleSpeedMetersPerSec: number;
-  readonly salvoCount: number;
   readonly salvoIntervalSec: number;
   readonly dispersion: SalvoDispersionSpec;
   readonly directHitDamage: number;
@@ -298,17 +304,60 @@ export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
       rimHeightMeters: 0.2,
     },
   },
+  radar: {
+    unitClass: 'radar',
+    displayName: 'Radar Truck',
+    ordnanceType: null,
+    maxHp: 45,
+    movementBudgetMeters: 36,
+    scootClearanceDistanceMeters: 18,
+    requiresManualReload: false,
+    windSensitivity: 0,
+    salvoCount: 0,
+    minMuzzleSpeedMetersPerSec: 0,
+    maxMuzzleSpeedMetersPerSec: 0,
+    salvoIntervalSec: 0,
+    dispersion: {
+      azimuthDeg: 0,
+      elevationDeg: 0,
+      speedPct: 0,
+    },
+    directHitDamage: 0,
+    directHitRadiusMeters: 0,
+    splashRadiusMeters: 0,
+    splashMaxDamage: 0,
+    splashMinDamage: 0,
+    crater: {
+      bowlRadiusMeters: 0,
+      outerRadiusFactor: 1,
+      depthMeters: 0,
+      rimHeightMeters: 0,
+    },
+  },
 } as const;
+
+/** Whether the class carries a weapon (a firing Unit). Weapon rules ask this, not a class name. */
+export function isArmed(unitClass: UnitClass): boolean {
+  return UNIT_PROFILES[unitClass].salvoCount > 0;
+}
+
+/**
+ * Whether the class carries a Counter-Battery Radar, so that it can Overclock and its loss drops
+ * the side to Acoustic Fallback. An Origin Zone tagged with such a class is an EM Origin Zone.
+ */
+export function hasRadar(unitClass: UnitClass): boolean {
+  return unitClass === 'radar';
+}
 
 /** The Units one side fields, in display order. A class may appear more than once. */
 export type BatteryRoster = readonly UnitClass[];
 
 /** Roster of a side that `MatchConfig.rosters` does not name. */
-export const DEFAULT_BATTERY_ROSTER: BatteryRoster = ['howitzer', 'mlrs'];
+export const DEFAULT_BATTERY_ROSTER: BatteryRoster = ['howitzer', 'mlrs', 'radar'];
 
 /**
  * Most Units one Battery can field. Set by spawn placement, which has to fit the whole Battery
- * inside one 60 m Deployment Zone at 45 m friendly spacing; no rule depends on the number.
+ * inside one Deployment Zone at 45 m friendly spacing; no rule depends on the number.
  */
 export const MAX_BATTERY_UNITS = 4;
 
@@ -330,6 +379,7 @@ function unitOrdinal(unitId: UnitId): number {
 const UNIT_CLASS_TAGS: Readonly<Record<UnitClass, string>> = {
   howitzer: 'HOW',
   mlrs: 'MLRS',
+  radar: 'RDR',
 };
 
 /** Player-facing Unit name: `Howitzer`, and `Howitzer 2` for a second one in the same Battery. */
@@ -339,7 +389,7 @@ export function unitDisplayName(unitId: UnitId, unitClass: UnitClass): string {
   return ordinal > 1 ? `${name} ${ordinal}` : name;
 }
 
-/** Badge-sized Unit name: `HOW`, `MLRS`, `MLRS 2`. */
+/** Badge-sized Unit name: `HOW`, `MLRS`, `RDR`, `MLRS 2`. */
 export function unitTag(unitId: UnitId, unitClass: UnitClass): string {
   const ordinal = unitOrdinal(unitId);
   const tag = UNIT_CLASS_TAGS[unitClass];
@@ -356,13 +406,31 @@ export const COUNTER_BATTERY_CONFIG = {
   originZoneBaseRadiusMeters: {
     howitzer: 36,
     mlrs: 15,
+    /** EM Origin Zone of a High-Gain Overclock (issue #112). */
+    radar: 36,
   },
   lockLevelRadiusMultiplier: {
     1: 1.0,
     2: 0.65,
     3: 0.4,
   },
+  /** Floor of every Origin Zone radius, whatever multiplies it. */
   originZoneMinRadiusMeters: 6,
+  /** Acoustic Fallback: how much wider the zones are that a side without a living Radar Truck gets. */
+  acousticFallbackMultiplier: 1.65,
+  /** Cap on everything that widens a zone, taken together: fallback now, ridge masking (#106) and Chaff (#107) later. */
+  maxOriginZoneWideningMultiplier: 2.0,
+  /** High-Gain Overclock with the Radar Truck at or below the playable mean elevation. */
+  overclockMultiplier: 0.55,
+  /** High-Gain Overclock with the Radar Truck `overclockHighGroundMeters` or more above it. */
+  overclockHighGroundMultiplier: 0.4,
+  /**
+   * Height over which the high-ground bonus grows, smoothly, from none to full. It is measured
+   * when the enemy fires, from where the truck stands then, as `truckY - playableMeanY`, where
+   * `playableMeanY` is the mean elevation of the uncratered playable area. That reference suits all
+   * three Battlefield archetypes, and digging Craters does not move it.
+   */
+  overclockHighGroundMeters: 15,
   scootClearanceBudgetFraction: 0.5,
   deploymentZoneRadiusMeters: 60,
   deploymentZoneInteriorMarginMeters: 3,
@@ -385,6 +453,7 @@ export const SPAWN_FAIRNESS_CONFIG = {
   minScootAreaSqMeters: {
     howitzer: 1200,
     mlrs: 2400,
+    radar: 2400,
   },
   minLockResetEscapePoints: 2,
   minLockResetEscapeAzimuthSeparationDeg: 60,
@@ -456,6 +525,14 @@ export interface AiDifficultyConfig {
    * the tighter zone, so it is the quicker kill. Unused without `scootPrediction`.
    */
   readonly mlrsFocus: boolean;
+  /**
+   * What a High-Gain Overclock is worth in a turn plan (issue #112), in the units of a shot's worth,
+   * with the truck on level ground and an opposing Howitzer to catch. High ground raises it and an
+   * opponent down to its MLRS, whose zones are tight anyway, lowers it.
+   */
+  readonly overclockWorth: number;
+  /** Added to the ladder score of an EM Origin Zone: how eagerly the AI hunts the Radar Truck. */
+  readonly emZoneFocus: number;
 }
 
 /** Side-neutral opposing-turn playback beat timings (ADR-0005). */
@@ -470,12 +547,14 @@ export const TIMELINE_CONFIG = {
  * Why an AI commander ended a turn without firing. Diagnostic only (balance harness, issues #74
  * and #111): derived strictly from the AI's own `FactionView`, `difficulty` and turn summary.
  *
- * `chose_reload` and `chose_scoot` are deliberate: a safe shot existed and the AI spent its
- * Command Pips on a Manual Reload (`Reload + Scoot`) or only on Scoots (`Scoot + Scoot`) instead.
+ * The `chose_` reasons are deliberate: a safe shot existed and the AI spent its Command Pips on a
+ * Manual Reload (`Reload + Scoot`), on an Overclock without one (`Overclock + Scoot`) or only on
+ * Scoots (`Scoot + Scoot`) instead.
  * The other three mean it could not shoot.
  */
 export type AiHoldFireReason =
   | 'chose_reload'
+  | 'chose_overclock'
   | 'chose_scoot'
   | 'no_intel'
   | 'out_of_reach'
@@ -483,6 +562,7 @@ export type AiHoldFireReason =
 
 export const AI_HOLD_FIRE_REASONS = [
   'chose_reload',
+  'chose_overclock',
   'chose_scoot',
   'no_intel',
   'out_of_reach',
@@ -493,7 +573,7 @@ export const AI_HOLD_FIRE_REASONS = [
 export type DiagnoseAiHoldFireFn = (
   view: FactionView,
   difficulty: DifficultyPreset,
-  turn: Pick<AiTurnSummary, 'reloaded'>,
+  turn: Pick<AiTurnSummary, 'reloaded' | 'overclocked'>,
 ) => AiHoldFireReason;
 
 export const DEFAULT_DIFFICULTY_PRESET: DifficultyPreset = 'standard';
@@ -523,13 +603,15 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPredictionFarBias: 0,
     scootDistanceWeight: 1,
     mlrsFocus: false,
+    overclockWorth: 0.12,
+    emZoneFocus: 0,
   },
   standard: {
     preset: 'standard',
     label: 'Standard',
     windCompensationFactor: 0.85,
-    aimGroundSpreadMeters: 18,
-    exposureAversion: 0.55,
+    aimGroundSpreadMeters: 15,
+    exposureAversion: 0.63,
     planNoise: 0.2,
     avoidPredictableTracks: false,
     maximizeInterUnitSeparation: true,
@@ -541,13 +623,15 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPredictionFarBias: 0,
     scootDistanceWeight: 1,
     mlrsFocus: false,
+    overclockWorth: 0.3,
+    emZoneFocus: 40,
   },
   veteran: {
     preset: 'veteran',
     label: 'Veteran',
     windCompensationFactor: 0.98,
     aimGroundSpreadMeters: 2.5,
-    exposureAversion: 0.9,
+    exposureAversion: 1.15,
     planNoise: 0.04,
     avoidPredictableTracks: true,
     maximizeInterUnitSeparation: true,
@@ -559,6 +643,8 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPredictionFarBias: 0.5,
     scootDistanceWeight: 6,
     mlrsFocus: true,
+    overclockWorth: 0.42,
+    emZoneFocus: 40,
   },
 } as const;
 
@@ -616,10 +702,15 @@ export interface FriendlyUnitView {
   readonly isPinned: boolean;
   /** True once the Unit has fired this turn (at most one Fire Action per Unit per turn). */
   readonly fireActionSpent: boolean;
+  /**
+   * True while this Radar Truck runs in High-Gain Mode: from its Overclock until the opponent's
+   * next turn is over.
+   */
+  readonly overclocked: boolean;
   readonly counterBatteryLockLevel: CounterBatteryLockLevel;
-  /** Own true firing coordinate from this Unit's last Fire Action (never opponent's offset Origin Zone, ADR-0002). */
+  /** Own true coordinate of this Unit's last Fire Action, or a Radar Truck's last Overclock (never opponent's offset Origin Zone, ADR-0002). */
   readonly lastFiredPosition: Vec2 | null;
-  /** Friendly Lock Reset scoot-clearance radius (`UnitProfile.scootClearanceDistanceMeters`: 9 m Howitzer / 14 m MLRS). */
+  /** Friendly Lock Reset scoot-clearance radius (`UnitProfile.scootClearanceDistanceMeters`: 9 m Howitzer / 14 m MLRS / 18 m Radar Truck). */
   readonly scootClearanceRadiusMeters: number;
   /** True when the Unit has scooted >= 50% of its Movement Budget away from `lastFiredPosition`. */
   readonly lockResetCleared: boolean;
@@ -654,6 +745,7 @@ export interface DeploymentZoneIntel {
 export interface OriginZoneIntel {
   readonly id: IntelId;
   readonly sourceUnitId: UnitId;
+  /** Class of the Unit inside it. `'radar'` marks an EM Origin Zone, given off by an Overclock. */
   readonly unitClass: UnitClass;
   readonly center: Vec2;
   readonly radiusMeters: number;
@@ -700,7 +792,7 @@ export interface MatchSummaryStats {
 }
 
 export interface MatchOutcome {
-  /** Winning side under Battery Annihilation, or `null` for a Draw. */
+  /** Side whose opponent was Battery Silenced (no firing Unit left), or `null` for a Draw. */
   readonly winner: FactionSide | null;
   readonly stats: MatchSummaryStats;
 }
@@ -733,7 +825,7 @@ export interface FactionView {
 // Commands & Dispatch Results
 // ---------------------------------------------------------------------------
 
-/** Authoritative 4-variant command union accepted by `MatchEngine.dispatch`. */
+/** Authoritative 5-variant command union accepted by `MatchEngine.dispatch`. */
 export type TurnCommand =
   | {
       readonly type: 'move';
@@ -752,6 +844,15 @@ export type TurnCommand =
        * turn, the same Command Pip also buys it one Movement Budget.
        */
       readonly type: 'reload';
+      readonly unitId: UnitId;
+    }
+  | {
+      /**
+       * High-Gain Overclock of a living Radar Truck, at most one per side per turn. Tightens the
+       * Origin Zones of the opponent's next turn, and at once plots an EM Origin Zone around the
+       * truck for the opponent.
+       */
+      readonly type: 'overclock_radar';
       readonly unitId: UnitId;
     }
   | {
@@ -822,6 +923,15 @@ export interface UnitMovedEvent {
 /** A Manual Reload, shown only to the side that made it. */
 export interface UnitReloadedEvent {
   readonly type: 'unit_reloaded';
+  readonly timeSec: number;
+  readonly durationSec: number;
+  readonly side: FactionSide;
+  readonly unitId: UnitId;
+}
+
+/** A High-Gain Overclock, shown only to the side that made it. The opponent sees `origin_zone_plotted`. */
+export interface RadarOverclockedEvent {
+  readonly type: 'radar_overclocked';
   readonly timeSec: number;
   readonly durationSec: number;
   readonly side: FactionSide;
@@ -937,6 +1047,7 @@ export type TimelineEvent =
   | TurnBeatEvent
   | UnitMovedEvent
   | UnitReloadedEvent
+  | RadarOverclockedEvent
   | ProjectileLaunchedEvent
   | ProjectileImpactedEvent
   | ImpactContactPlottedEvent
@@ -978,7 +1089,7 @@ export interface MatchConfig {
 }
 
 export interface MatchSnapshot {
-  readonly version: 3;
+  readonly version: 4;
   readonly seed: number;
   readonly archetype: TerrainArchetype;
   readonly prngState: PrngState;
@@ -998,6 +1109,8 @@ export interface AiTurnSummary {
   readonly scooted: boolean;
   /** At least one Manual Reload resolved. */
   readonly reloaded: boolean;
+  /** A High-Gain Overclock resolved. */
+  readonly overclocked: boolean;
 }
 
 export interface AiCommanderSnapshot {
@@ -1051,6 +1164,16 @@ export interface RevealedReloadAction {
   readonly unitClass: UnitClass;
 }
 
+/** A High-Gain Overclock (1 Command Pip). */
+export interface RevealedOverclockAction {
+  readonly type: 'overclock';
+  readonly unitId: UnitId;
+  readonly side: FactionSide;
+  readonly unitClass: UnitClass;
+  /** Where the Radar Truck stood when it Overclocked. */
+  readonly position: Vec2;
+}
+
 export interface RevealedProjectile {
   readonly projectileId: ProjectileId;
   /**
@@ -1080,7 +1203,11 @@ export interface RevealedFireAction {
   readonly projectiles: readonly RevealedProjectile[];
 }
 
-export type RevealedAction = RevealedScootAction | RevealedFireAction | RevealedReloadAction;
+export type RevealedAction =
+  | RevealedScootAction
+  | RevealedFireAction
+  | RevealedReloadAction
+  | RevealedOverclockAction;
 
 /** Intel newly issued to one side during a turn, as that side first saw it. */
 export interface RevealedIntelIssued {
@@ -1093,11 +1220,13 @@ export interface RevealedTurnRecord {
   readonly turnNumber: number;
   readonly side: FactionSide;
   readonly wind: WindVector;
-  /** Scoots, Fire Actions and Manual Reloads in the order they resolved. */
+  /** Scoots, Fire Actions, Manual Reloads and Overclocks in the order they resolved. */
   readonly actions: readonly RevealedAction[];
-  /** Command Pips the side spent this turn: one per Fire Action, Manual Reload and Scoot top-up. */
+  /** Command Pips the side spent this turn: one per Fire Action, Manual Reload, Overclock and Scoot top-up. */
   readonly commandPipsSpent: number;
   readonly intelIssued: Readonly<Record<FactionSide, RevealedIntelIssued>>;
+  /** Sides whose last Radar Truck was lost this turn, which put them on Acoustic Fallback. */
+  readonly radarLost: readonly FactionSide[];
   /** Every Unit's true position and HP when this turn ended (or when the match was decided). */
   readonly unitsAtEnd: readonly RevealedUnitState[];
 }
@@ -1120,7 +1249,9 @@ export interface MatchEngine {
    * Pure (non-destructive) read returning the most recently concluded opposing turn's ADR-0001
    * terminal-masked recap (`turn_beat` + masked descent + impacts + `origin_zone_plotted` +
    * `turn_ended` / `match_ended`, or `turn_held_fire` when no Fire Action occurred; never
-   * opposing `unit_moved` or `unit_reloaded`). A turn with two Fire Actions plays them one after
+   * opposing `unit_moved`, `unit_reloaded` or `radar_overclocked`). An Overclock shows as the
+   * `origin_zone_plotted` of its EM Origin Zone at the start of the recap, also on a held-fire turn.
+   * A turn with two Fire Actions plays them one after
    * the other, each with its own `turn_beat`. Returns non-null strictly when `viewerSide` opposes
    * the turn that most recently concluded (via `end_turn` or a match-ending `fire`), and `null`
    * otherwise.

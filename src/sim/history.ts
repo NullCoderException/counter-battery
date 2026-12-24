@@ -48,6 +48,7 @@ interface MutableTurnRecord {
   actions: (RevealedAction | MutableFireAction)[];
   commandPipsSpent: number;
   intelIssued: Record<FactionSide, MutableIntelIssued>;
+  radarLost: FactionSide[];
   unitsAtEnd: RevealedUnitState[];
 }
 
@@ -86,6 +87,7 @@ function currentTurn(state: InternalMatchState, history: InternalHistory): Mutab
       north: { originZones: [], impactContacts: [] },
       south: { originZones: [], impactContacts: [] },
     },
+    radarLost: [],
     unitsAtEnd: [],
   };
   history.turns.push(record);
@@ -133,6 +135,26 @@ export function recordReload(state: InternalMatchState, unit: InternalUnit): voi
     unitClass: unit.unitClass,
   });
   turn.commandPipsSpent += 1;
+}
+
+/** A High-Gain Overclock: one Command Pip. */
+export function recordOverclock(state: InternalMatchState, truck: InternalUnit): void {
+  if (!state.history) return;
+  const turn = currentTurn(state, state.history);
+  turn.actions.push({
+    type: 'overclock',
+    unitId: truck.id,
+    side: truck.side,
+    unitClass: truck.unitClass,
+    position: { x: truck.x, z: truck.z },
+  });
+  turn.commandPipsSpent += 1;
+}
+
+/** `side` lost its last Radar Truck and is on Acoustic Fallback from here on. */
+export function recordRadarLost(state: InternalMatchState, side: FactionSide): void {
+  if (!state.history) return;
+  currentTurn(state, state.history).radarLost.push(side);
 }
 
 /**
@@ -317,6 +339,15 @@ function readAction(value: JsonValue): RevealedAction | MutableFireAction {
       unitClass: oneOf(o.unitClass, UNIT_CLASSES),
     };
   }
+  if (o.type === 'overclock') {
+    return {
+      type: 'overclock',
+      unitId: str(o.unitId),
+      side: oneOf(o.side, SIDES),
+      unitClass: oneOf(o.unitClass, UNIT_CLASSES),
+      position: vec2(o.position),
+    };
+  }
   if (o.type !== 'fire') throw new MalformedHistory();
   const aim = obj(o.aim);
   return {
@@ -388,6 +419,7 @@ function readTurn(value: JsonValue): MutableTurnRecord {
     actions: arr(o.actions).map(readAction),
     commandPipsSpent: num(o.commandPipsSpent),
     intelIssued: { north: readIntelIssued(intel.north), south: readIntelIssued(intel.south) },
+    radarLost: arr(o.radarLost).map((side) => oneOf(side, SIDES)),
     unitsAtEnd: arr(o.unitsAtEnd).map(readUnitState),
   };
 }

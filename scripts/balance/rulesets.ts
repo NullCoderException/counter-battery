@@ -20,9 +20,11 @@ import {
   AI_DIFFICULTY_PRESETS,
   BATTERY_COMMAND_CONFIG,
   COUNTER_BATTERY_CONFIG,
+  DEFAULT_BATTERY_ROSTER,
   UNIT_PROFILES,
   WIND_CONFIG,
   type AiDifficultyConfig,
+  type BatteryRoster,
   type DifficultyPreset,
   type UnitClass,
 } from '../../src/contracts/sim';
@@ -58,11 +60,18 @@ export interface RulesetOverrides {
     | 'lockLevelRadiusMultiplier'
     | 'originZoneMinRadiusMeters'
     | 'impactContactExpiryTurns'
+    | 'acousticFallbackMultiplier'
+    | 'maxOriginZoneWideningMultiplier'
+    | 'overclockMultiplier'
+    | 'overclockHighGroundMultiplier'
+    | 'overclockHighGroundMeters'
   >;
   readonly wind?: NumericLeaves<typeof WIND_CONFIG>;
   /** Command Pips per turn (issue #111). The Fair AI plans for whatever number it is given. */
   readonly batteryCommand?: NumericLeaves<typeof BATTERY_COMMAND_CONFIG>;
   readonly aiDifficulty?: Partial<Record<DifficultyPreset, AiDifficultyOverride>>;
+  /** Both sides' default Battery. */
+  readonly roster?: BatteryRoster;
 }
 
 export interface NamedRuleset {
@@ -106,7 +115,7 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'baseline',
     description:
-      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19), Battery Command Pips and the Fair AI presets re-derived for them (issue #111).',
+      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19), Battery Command Pips and the Fair AI presets re-derived for the Radar Truck (issues #111 and #112).',
     overrides: {},
   },
   {
@@ -232,6 +241,12 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
       },
     },
   },
+  {
+    name: 'both-trucks-dead',
+    description:
+      'Current defaults with neither side fielding a Radar Truck (issue #112): both are on Acoustic Fallback from the first shot, as in a late game where both trucks are lost. The guns start where they do in a match without a truck.',
+    overrides: { roster: ['howitzer', 'mlrs'] },
+  },
 ];
 
 export function findRuleset(name: string): NamedRuleset {
@@ -324,6 +339,11 @@ export function applyRulesetOverrides(overrides: RulesetOverrides): () => void {
       if (patch !== undefined) {
         patchLeaves(target, patch as MutableRecord, label, undo);
       }
+    }
+    if (overrides.roster) {
+      const roster = DEFAULT_BATTERY_ROSTER as UnitClass[];
+      const previous = roster.splice(0, roster.length, ...overrides.roster);
+      undo.push(() => roster.splice(0, roster.length, ...previous));
     }
   } catch (err) {
     for (const fn of undo.reverse()) fn();

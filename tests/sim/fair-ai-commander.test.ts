@@ -210,7 +210,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     const ai = createAiCommander({ side: 'south', difficulty: 'standard', seed: 4040 });
     const southView = engine.getFactionView('south');
     expect(southView.friendlyUnits.some((u) => !u.destroyed && u.needsReload === false)).toBe(true);
-    expect(diagnoseAiHoldFire(southView, 'standard', { reloaded: false })).toBe('no_intel');
+    expect(diagnoseAiHoldFire(southView, 'standard', { reloaded: false, overclocked: false })).toBe('no_intel');
     const summary = ai.playTurn(engine);
     expect(summary.fired).toBe(false);
     expect(
@@ -272,11 +272,15 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     const deductionImpacts = deductionIncoming.events.filter(
       (e): e is ProjectileImpactedEvent => e.type === 'projectile_impacted' && !e.outOfBounds,
     );
-    // Targets that sit still are worth both Pips: Fire + Fire, the shell on the deduced contact.
+    // The shell goes on the deduced contact, and the second Pip hides the Howitzer that fired it.
     const shells = deductionImpacts.filter((e) => e.ordnanceType === 'howitzer_shell_155mm');
     expect(shells).toHaveLength(1);
     expect(Math.hypot(shells[0]!.position.x - -45, shells[0]!.position.z - -75)).toBeLessThan(8);
-    expect(deductionImpacts).toHaveLength(1 + UNIT_PROFILES.mlrs.salvoCount);
+    expect(deductionImpacts).toHaveLength(1);
+    const deductionHow = deductionEngine
+      .getFactionView('south')
+      .friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
+    expect(deductionHow.lockResetCleared).toBe(true);
 
     // 2. Role-matched ordnance on a Fresh Howitzer Origin Zone in range: the Howitzer answers a tight
     //    zone, an MLRS Salvo saturates a wide one, and the second Pip pays for a Scoot either way
@@ -307,7 +311,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
       });
       const roleEngine = restoreMatch(roleSnap);
       const roleAi = createAiCommander({ side: 'south', difficulty: 'veteran', seed: 4040 });
-      expect(roleAi.playTurn(roleEngine)).toEqual({ acted: true, fired: true, scooted: true, reloaded: false });
+      expect(roleAi.playTurn(roleEngine)).toEqual({ acted: true, fired: true, scooted: true, reloaded: false, overclocked: false });
       const roleIncoming = roleEngine.getIncomingTimeline('north')!;
       const roleLaunches = roleIncoming.events.filter(
         (e): e is MaskedProjectileLaunchedEvent =>
@@ -395,7 +399,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     const soloAi = createAiCommander({ side: 'south', difficulty: 'standard', seed: 4040 });
     const soloView = soloEngine.getFactionView('south');
     const soloSummary = soloAi.playTurn(soloEngine);
-    expect(soloSummary).toEqual({ acted: true, fired: false, scooted: true, reloaded: true });
+    expect(soloSummary).toEqual({ acted: true, fired: false, scooted: true, reloaded: true, overclocked: false });
     expect(diagnoseAiHoldFire(soloView, 'standard', soloSummary)).toBe('no_intel');
     const soloIncoming = soloEngine.getIncomingTimeline('north')!;
     const heldEvt = soloIncoming.events.find(
@@ -453,16 +457,18 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
       }),
     );
     const view = engine.getFactionView('south');
-    expect(diagnoseAiHoldFire(view, 'standard', { reloaded: true })).toBe('chose_reload');
-    expect(diagnoseAiHoldFire(view, 'standard', { reloaded: false })).toBe('chose_scoot');
+    expect(diagnoseAiHoldFire(view, 'standard', { reloaded: true, overclocked: false })).toBe('chose_reload');
+    expect(diagnoseAiHoldFire(view, 'standard', { reloaded: false, overclocked: false })).toBe('chose_scoot');
     const blind = createMatch({ seed: 4040, flatTerrain: true }).getFactionView('south');
-    expect(diagnoseAiHoldFire(blind, 'standard', { reloaded: true })).toBe('no_intel');
+    expect(diagnoseAiHoldFire(blind, 'standard', { reloaded: true, overclocked: false })).toBe('no_intel');
   });
 
-  it('plays only legal 2-Pip turns, and uses every kind of action on every preset (#111)', () => {
-    for (const preset of ALL_PRESETS) {
+  it.each(ALL_PRESETS)(
+    'plays only legal 2-Pip turns, and uses every kind of action on %s (#111)',
+    (preset) => {
       const seen = new Set<string>();
-      for (const seed of [11, 12, 13]) {
+      // Veteran Overclocks on about 1 turn in 100, so play on until every kind has turned up.
+      for (let seed = 11; seed <= 13 || (seen.size < 4 && seed <= 50); seed += 1) {
         const engine = createMatch({ seed });
         let pipsSpent = 0;
         const checked: typeof engine = {
@@ -487,9 +493,9 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
           expect(pipsSpent).toBeLessThanOrEqual(2);
         }
       }
-      expect([...seen].sort()).toEqual(['fire', 'move', 'reload']);
-    }
-  });
+      expect([...seen].sort()).toEqual(['fire', 'move', 'overclock_radar', 'reload']);
+    },
+  );
 
   it('MULTI-TURN DETERMINISTIC SOAK across Recruit, Standard, and Veteran: 100% legal actions, zero AI friendly-fire breaches, TurnHeldFire verified, and zero Fog of War leakage', () => {
     const archetypes = ['central_ridge_passes', 'twin_ridges_valley', 'rolling_highlands'] as const;
@@ -510,7 +516,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
 
           const nView = engine.getFactionView('north');
           const shooter = nView.friendlyUnits.find(
-            (u) => !u.destroyed && u.needsReload === false,
+            (u) => !u.destroyed && u.unitClass !== 'radar' && u.needsReload === false,
           );
           const target2d =
             nView.intel.impactContacts[0]?.position ??

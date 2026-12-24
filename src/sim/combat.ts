@@ -1,6 +1,7 @@
 import {
   BATTLEFIELD_CONFIG,
   UNIT_PROFILES,
+  isArmed,
   type DestroyedWreckView,
   type FactionSide,
   type FriendlyDamageReport,
@@ -226,6 +227,7 @@ export function resolveImpactDamage(
 
     if (unit.hp === 0) {
       unit.destroyedOnTurn = state.turnNumber;
+      unit.overclocked = false;
       destroyedUnits.push(unit);
     }
   }
@@ -292,10 +294,11 @@ export function buildDestroyedWrecks(
 }
 
 /**
- * Side-neutral Battery Annihilation win condition (ADR-0005):
- * - Both batteries at 0 surviving Units -> Draw (`winner: null`)
- * - South battery at 0 surviving Units -> `'north'` wins
- * - North battery at 0 surviving Units -> `'south'` wins
+ * Side-neutral Battery Silenced win condition (ADR-0007). It counts firing Units only: a Battery
+ * left with just its Radar Truck has lost.
+ * - Both Batteries without a firing Unit -> Draw (`winner: null`)
+ * - South Battery without a firing Unit -> `'north'` wins
+ * - North Battery without a firing Unit -> `'south'` wins
  * - Otherwise `null` (match continues)
  */
 export function evaluateMatchOutcome(state: InternalMatchState): MatchOutcome | null {
@@ -309,15 +312,18 @@ export function evaluateMatchOutcome(state: InternalMatchState): MatchOutcome | 
   const northAlive = northUnits.filter((u) => u.hp > 0);
   const southAlive = southUnits.filter((u) => u.hp > 0);
 
+  const northSilenced = !northAlive.some((u) => isArmed(u.unitClass));
+  const southSilenced = !southAlive.some((u) => isArmed(u.unitClass));
+
   let ended = false;
   let winner: FactionSide | null = null;
-  if (northAlive.length === 0 && southAlive.length === 0) {
+  if (northSilenced && southSilenced) {
     ended = true;
     winner = null;
-  } else if (southAlive.length === 0) {
+  } else if (southSilenced) {
     ended = true;
     winner = 'north';
-  } else if (northAlive.length === 0) {
+  } else if (northSilenced) {
     ended = true;
     winner = 'south';
   }

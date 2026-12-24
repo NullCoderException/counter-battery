@@ -5,6 +5,7 @@ import {
   BATTLEFIELD_CONFIG,
   COMMAND_REJECTION_CODES,
   COUNTER_BATTERY_CONFIG,
+  DEFAULT_BATTERY_ROSTER,
   DEFAULT_DIFFICULTY_PRESET,
   HIT_BAND_CONFIG,
   ORDNANCE_SPECS,
@@ -13,6 +14,8 @@ import {
   TIMELINE_CONFIG,
   UNIT_PROFILES,
   WIND_CONFIG,
+  hasRadar,
+  isArmed,
   type CommandRejectionCode,
   type MaskedProjectileLaunchedEvent,
   type OpposingUnitSummary,
@@ -84,8 +87,20 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     expect(mlrs.crater.rimHeightMeters).toBe(0.2);
 
     expect(howitzer.ordnanceType).not.toBe(mlrs.ordnanceType);
-    expect(ORDNANCE_SPECS[howitzer.ordnanceType].visualCategory).toBe('shell');
-    expect(ORDNANCE_SPECS[mlrs.ordnanceType].visualCategory).toBe('rocket');
+    expect(ORDNANCE_SPECS[howitzer.ordnanceType!].visualCategory).toBe('shell');
+    expect(ORDNANCE_SPECS[mlrs.ordnanceType!].visualCategory).toBe('rocket');
+  });
+
+  it('locks the unarmed Radar Truck profile and which rules ask about it (#112)', () => {
+    const { radar } = UNIT_PROFILES;
+    expect(radar.maxHp).toBe(45);
+    expect(radar.movementBudgetMeters).toBe(36);
+    expect(radar.scootClearanceDistanceMeters).toBe(18);
+    expect(radar.salvoCount).toBe(0);
+    expect(radar.ordnanceType).toBeNull();
+    expect(DEFAULT_BATTERY_ROSTER).toEqual(['howitzer', 'mlrs', 'radar']);
+    expect(DEFAULT_BATTERY_ROSTER.filter(isArmed)).toEqual(['howitzer', 'mlrs']);
+    expect(DEFAULT_BATTERY_ROSTER.filter(hasRadar)).toEqual(['radar']);
   });
 
   it('locks ballistics, ADR-0001 terminal visibility window, and centralized wind bounds', () => {
@@ -110,6 +125,7 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     expect(COUNTER_BATTERY_CONFIG.originZoneBaseRadiusMeters).toEqual({
       howitzer: 36,
       mlrs: 15,
+      radar: 36,
     });
     expect(COUNTER_BATTERY_CONFIG.lockLevelRadiusMultiplier).toEqual({
       1: 1.0,
@@ -123,6 +139,11 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     expect(COUNTER_BATTERY_CONFIG.intelFreshMaxAgeTurns).toBe(0);
     expect(COUNTER_BATTERY_CONFIG.intelAgingMaxAgeTurns).toBe(2);
     expect(COUNTER_BATTERY_CONFIG.impactContactExpiryTurns).toBe(3);
+    expect(COUNTER_BATTERY_CONFIG.acousticFallbackMultiplier).toBe(1.65);
+    expect(COUNTER_BATTERY_CONFIG.maxOriginZoneWideningMultiplier).toBe(2);
+    expect(COUNTER_BATTERY_CONFIG.overclockMultiplier).toBe(0.55);
+    expect(COUNTER_BATTERY_CONFIG.overclockHighGroundMultiplier).toBe(0.4);
+    expect(COUNTER_BATTERY_CONFIG.overclockHighGroundMeters).toBe(15);
     expect(HIT_BAND_CONFIG.heavySplashFractionOfMaxSplash).toBe(0.5);
   });
 
@@ -133,7 +154,11 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     expect(SPAWN_FAIRNESS_CONFIG.friendlyUnitMaxSpacingMeters).toBe(65);
     expect(SPAWN_FAIRNESS_CONFIG.opposingUnitMinSeparationMeters).toBe(140);
     expect(SPAWN_FAIRNESS_CONFIG.mlrsMaxTargetRangeMeters).toBe(200);
-    expect(SPAWN_FAIRNESS_CONFIG.minScootAreaSqMeters).toEqual({ howitzer: 1200, mlrs: 2400 });
+    expect(SPAWN_FAIRNESS_CONFIG.minScootAreaSqMeters).toEqual({
+      howitzer: 1200,
+      mlrs: 2400,
+      radar: 2400,
+    });
 
     expect(DEFAULT_DIFFICULTY_PRESET).toBe('standard');
     const { recruit, standard, veteran } = AI_DIFFICULTY_PRESETS;
@@ -149,6 +174,12 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     expect(recruit.planNoise).toBeGreaterThan(standard.planNoise);
     expect(standard.planNoise).toBeGreaterThan(veteran.planNoise);
 
+    // Issue #112: the better the preset, the more an Overclock is worth to it.
+    expect(recruit.overclockWorth).toBeLessThan(standard.overclockWorth);
+    expect(standard.overclockWorth).toBeLessThan(veteran.overclockWorth);
+    expect(recruit.emZoneFocus).toBe(0);
+    expect(standard.emZoneFocus).toBeGreaterThan(0);
+
     // Standard and Veteran predict where a Unit scooted to (a deduction from their own view, ADR-0001).
     expect(recruit.scootPrediction).toBe(false);
     expect(standard.scootPrediction).toBe(true);
@@ -161,12 +192,15 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     expect(TIMELINE_CONFIG.heldFireBeatSec).toBe(1.25);
   });
 
-  it('exposes all 13 typed command rejection codes and 3 qualitative enemy hit bands', () => {
+  it('exposes the typed command rejection codes and 3 qualitative enemy hit bands', () => {
     expect(COMMAND_REJECTION_CODES).toEqual([
       'insufficient_command_pips',
       'unit_already_fired',
       'needs_reload',
       'already_loaded',
+      'unit_unarmed',
+      'no_radar',
+      'already_overclocked',
       'unit_pinned',
       'insufficient_budget',
       'unreachable_destination',

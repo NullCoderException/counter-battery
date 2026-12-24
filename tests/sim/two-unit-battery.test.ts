@@ -9,16 +9,16 @@ import {
 } from '../../src/contracts/sim';
 import { createMatch, restoreMatch } from '../../src/sim';
 
-describe('Two-Unit Battery, harmless shots, and match end (public src/sim seam)', () => {
-  it('spawns full two-Unit Batteries (Howitzer 100 HP + MLRS 70 HP) for both sides', () => {
+describe('Default Battery, harmless shots, and match end (public src/sim seam)', () => {
+  it('spawns full Batteries (Howitzer 100 HP, MLRS 70 HP, Radar Truck 45 HP) for both sides', () => {
     const engine = createMatch({ seed: 35, flatTerrain: true });
     const northView = engine.getFactionView('north');
     const southView = engine.getFactionView('south');
 
-    expect(northView.friendlyUnits).toHaveLength(2);
-    expect(northView.opposingUnits).toHaveLength(2);
-    expect(southView.friendlyUnits).toHaveLength(2);
-    expect(southView.opposingUnits).toHaveLength(2);
+    expect(northView.friendlyUnits).toHaveLength(3);
+    expect(northView.opposingUnits).toHaveLength(3);
+    expect(southView.friendlyUnits).toHaveLength(3);
+    expect(southView.opposingUnits).toHaveLength(3);
 
     const howitzer = northView.friendlyUnits.find((u) => u.unitClass === 'howitzer');
     const mlrs = northView.friendlyUnits.find((u) => u.unitClass === 'mlrs');
@@ -35,8 +35,14 @@ describe('Two-Unit Battery, harmless shots, and match end (public src/sim seam)'
     expect(mlrs!.movementBudgetMeters).toBe(UNIT_PROFILES.mlrs.movementBudgetMeters);
     expect(mlrs!.destroyed).toBe(false);
 
+    const truck = northView.friendlyUnits.find((u) => u.unitClass === 'radar')!;
+    expect(truck.hp).toBe(45);
+    expect(truck.maxHp).toBe(45);
+    expect(truck.movementBudgetMeters).toBe(36);
+    expect(truck.destroyed).toBe(false);
+
     // Opposing units are hidden while alive (ADR-0001)
-    expect(northView.opposingUnits.map((u) => u.visibility)).toEqual(['hidden', 'hidden']);
+    expect(northView.opposingUnits.map((u) => u.visibility)).toEqual(['hidden', 'hidden', 'hidden']);
     expect(northView.destroyedWrecks).toEqual([]);
     expect(northView.remainingCommandPips).toBe(2);
     expect(southView.remainingCommandPips).toBe(0);
@@ -139,7 +145,7 @@ function powerForFlatRangeAt45(unitClass: 'howitzer' | 'mlrs', rangeMeters: numb
   );
 }
 
-describe('Combat collision (3D cylinder + DDA), mutually exclusive direct/Splash, wrecks, and Battery Annihilation', () => {
+describe('Combat collision (3D cylinder + DDA), mutually exclusive direct/Splash, wrecks, and Battery Silenced', () => {
   it('resolves a direct 3D hitbox cylinder hit (60 dmg Howitzer) without double-counting Splash, and never leaks exact enemy damage', () => {
     const engine = createCombatFixture([
       { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: 0, z: -50, hp: 100 },

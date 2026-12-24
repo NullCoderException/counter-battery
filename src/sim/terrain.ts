@@ -14,6 +14,20 @@ export function isWithinWorldBounds(x: number, z: number): boolean {
 }
 
 /**
+ * Mean elevation of the playable area. High-Gain Overclock measures its high-ground bonus from it,
+ * on the uncratered heightmap (`COUNTER_BATTERY_CONFIG.overclockHighGroundMeters`).
+ */
+export function computePlayableMeanElevation(initialHeights: Float32Array): number {
+  const first = (BATTLEFIELD_CONFIG.playableMinCoord + HALF_WORLD) / CELL_SIZE;
+  const last = (BATTLEFIELD_CONFIG.playableMaxCoord + HALF_WORLD) / CELL_SIZE;
+  let sum = 0;
+  for (let iz = first; iz <= last; iz += 1) {
+    for (let ix = first; ix <= last; ix += 1) sum += initialHeights[iz * GRID_VERTICES + ix]!;
+  }
+  return sum / ((last - first + 1) * (last - first + 1));
+}
+
+/**
  * Exact barycentric height sampling matching Three.js `PlaneGeometry(256, 256, 128, 128)`
  * rotated `-Math.PI / 2` around X with quad diagonal `b(0,1)-d(1,0)` (`u + v <= 1`).
  */

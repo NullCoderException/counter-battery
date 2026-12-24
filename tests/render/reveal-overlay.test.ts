@@ -8,6 +8,7 @@ import {
   formatClosestMissLabel,
   formatRevealUnitLabel,
 } from '../../src/render/reveal-overlay';
+import { unitDisplayName } from '../../src/contracts/sim';
 import { closestMissFromHistory, playRevealMatch } from '../reveal/scripted-match';
 
 function finishedMatch() {
@@ -38,7 +39,7 @@ describe('Reveal overlay layers (#79)', () => {
 
       const expected = closestMissFromHistory(history, unit.unitId)!;
       const label = overlay.group.getObjectByName(`reveal-closest-miss-label-${unit.unitId}`)!;
-      const name = unit.unitClass === 'howitzer' ? 'HOWITZER' : 'MLRS';
+      const name = unitDisplayName(unit.unitId, unit.unitClass).toUpperCase();
       expect(label.userData.label).toBe(`CLOSEST MISS · ${name} · ${expected.toFixed(1)} m`);
     }
     for (const miss of model.closestMisses) {

@@ -9,7 +9,7 @@ import {
 import { createAiCommander, createMatch, previewAim, restoreMatch } from '../../src/sim';
 
 describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
-  it('initializes a flat 256m x 256m (129x129) battlefield with a friendly Howitzer and MLRS on Turn 1', () => {
+  it('initializes a flat 256m x 256m (129x129) battlefield with the friendly Battery on Turn 1', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
     const view = engine.getFactionView('north');
 
@@ -27,7 +27,7 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     expect(view.terrain.initialHeights.length).toBe(129 * 129);
     expect(view.terrain.heights.every((h) => h === 0)).toBe(true);
 
-    expect(view.friendlyUnits).toHaveLength(2);
+    expect(view.friendlyUnits.map((u) => u.unitClass)).toEqual(['howitzer', 'mlrs', 'radar']);
     const howitzer = view.friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
     expect(howitzer.side).toBe('north');
     expect(howitzer.unitClass).toBe('howitzer');
@@ -178,7 +178,8 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     const holdAi = createAiCommander({ side: 'south', seed: 32 });
     holdEngine.dispatch('north', { type: 'end_turn' });
     const holdSummary = holdAi.playTurn(holdEngine);
-    expect(holdSummary).toEqual({ acted: true, fired: false, scooted: false, reloaded: false });
+    // The Radar Truck may still Overclock, which is not a Fire Action.
+    expect(holdSummary).toMatchObject({ acted: true, fired: false, reloaded: false });
     const holdIncoming = holdEngine.getIncomingTimeline('north');
     expect(holdIncoming).not.toBeNull();
     expect(holdIncoming!.events.some((e) => e.type === 'turn_held_fire')).toBe(true);
@@ -229,7 +230,7 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     expect(shot2.ok).toBe(true);
   });
 
-  it('round-trips MatchSnapshot v3 through JSON serialization deterministically', () => {
+  it('round-trips MatchSnapshot v4 through JSON serialization deterministically', () => {
     const engine = createMatch({ seed: 'walking-skeleton', flatTerrain: true });
     const ai = createAiCommander({ side: 'south', seed: 'walking-skeleton' });
     const unit = engine.getFactionView('north').friendlyUnits[0]!;
@@ -242,7 +243,7 @@ describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
     ai.playTurn(engine);
 
     const snap = engine.exportSnapshot();
-    expect(snap.version).toBe(3);
+    expect(snap.version).toBe(4);
     const json = JSON.stringify(snap);
     const parsed = JSON.parse(json) as MatchSnapshot;
     const restored = restoreMatch(parsed);

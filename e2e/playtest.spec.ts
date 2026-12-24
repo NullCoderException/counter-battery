@@ -12,6 +12,9 @@ import { trackPageErrors } from './page-errors';
 const SEED = '50';
 const ROUNDS = 5;
 
+/** The rings and the Lock chevrons. Three enemy Units can put anything from 0 to 3 zones on show. */
+const BUFFERS_PER_ORIGIN_ZONE = 2;
+
 /** Counts live WebGL buffers from page load on. */
 async function countGlBuffers(page: Page): Promise<() => Promise<number>> {
   await page.addInitScript(() => {
@@ -77,6 +80,7 @@ test('plays several full rounds with a responsive HUD and flat GPU buffers', asy
   await page.locator('[data-hud-action="start-match"]').click();
   await expect(status).toHaveText('Turn 1 · NORTH');
 
+  const originZones = page.locator('[data-intel-kind="origin_zone"]');
   const buffersAfterShot: number[] = [];
   for (let round = 1; round <= ROUNDS; round += 1) {
     await page.locator('[data-unit-card="north-howitzer"]').click();
@@ -93,7 +97,8 @@ test('plays several full rounds with a responsive HUD and flat GPU buffers', asy
     await idle();
     await expect(fire).toBeDisabled();
     await renderFrames(page, 3);
-    buffersAfterShot.push(await liveBuffers());
+    const zonesOnShow = await originZones.count();
+    buffersAfterShot.push((await liveBuffers()) - BUFFERS_PER_ORIGIN_ZONE * zonesOnShow);
 
     await expect(endTurn).toBeEnabled();
     await endTurn.click();
@@ -102,9 +107,13 @@ test('plays several full rounds with a responsive HUD and flat GPU buffers', asy
     await expect(endTurn).toBeEnabled();
   }
 
-  // Sampled at the same point of every round, so only the intel on show differs (an Origin Zone or
-  // Impact Contact is a buffer or two). A leak of even one buffer per round adds up to more.
+  // Sampled at the same point of every round, and without the Origin Zones on show, so only an
+  // Impact Contact or an L3 ring differs (a buffer or two). A leak of even one buffer per round adds
+  // up to more.
   const spread = Math.max(...buffersAfterShot) - Math.min(...buffersAfterShot);
-  expect(spread, `live buffers after each shot: ${buffersAfterShot.join(', ')}`).toBeLessThan(ROUNDS - 1);
+  expect(
+    spread,
+    `live buffers after each shot, Origin Zones left out: ${buffersAfterShot.join(', ')}`,
+  ).toBeLessThan(ROUNDS - 1);
   expect(errors, errors.join('\n')).toEqual([]);
 });

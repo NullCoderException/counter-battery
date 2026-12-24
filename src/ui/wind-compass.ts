@@ -1,5 +1,5 @@
 import type { HudState } from '../contracts/client';
-import { DEFAULT_BATTERY_ROSTER, UNIT_PROFILES, type WindVector } from '../contracts/sim';
+import { DEFAULT_BATTERY_ROSTER, UNIT_PROFILES, isArmed, type WindVector } from '../contracts/sim';
 
 export interface WindCompassView {
   readonly element: HTMLElement;
@@ -110,10 +110,10 @@ export function createWindCompass(): WindCompassView {
       speedEl.textContent = `${wind.speed.toFixed(2)} m/s² ${cardinal}`;
       deltaEl.textContent = formatWindDelta(wind, previousWind);
 
+      // Only weapons drift, so with an unarmed Unit selected the compass shows the first gun's.
+      const armedUnits = hudState.friendlyUnits.filter((u) => isArmed(u.unitClass));
       const selectedUnit =
-        hudState.friendlyUnits.find((u) => u.id === hudState.selectedUnitId) ??
-        hudState.friendlyUnits[0] ??
-        null;
+        armedUnits.find((u) => u.id === hudState.selectedUnitId) ?? armedUnits[0] ?? null;
       const profile = UNIT_PROFILES[selectedUnit?.unitClass ?? DEFAULT_BATTERY_ROSTER[0]!];
       const sensitivity = profile.windSensitivity;
       const isHighlighted = sensitivity > 1.05;

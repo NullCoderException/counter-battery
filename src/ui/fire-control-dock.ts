@@ -1,12 +1,14 @@
 import type { HudHandlers, HudState } from '../contracts/client';
-import type { UnitClass } from '../contracts/sim';
+import { hasRadar, type UnitClass } from '../contracts/sim';
 import { createAimControls } from './aim-controls';
 import { createMapPinPanel } from './pin-controls';
 import { createScootControls, formatPipCost } from './scoot-controls';
+import { OVERCLOCK_LABEL, OVERCLOCK_TITLE } from './battery-cards';
 
 const WEAPON_TITLES: Readonly<Record<UnitClass, string>> = {
   howitzer: '155mm Howitzer',
   mlrs: 'MLRS Rocket',
+  radar: 'Radar Truck',
 };
 
 export interface FireControlDockView {
@@ -63,7 +65,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
     });
     pipMeter.dataset.pipsLeft = String(left);
     pipMeter.setAttribute('aria-label', `${left} of ${total} Command Pips left`);
-    pipMeter.title = `${left} of ${total} Command Pips left. Fire, Scoot and Reload cost ${formatPipCost(1)} each.`;
+    pipMeter.title = `${left} of ${total} Command Pips left. Fire, Scoot, Reload and Overclock cost ${formatPipCost(1)} each.`;
   };
 
   const fireBtn = document.createElement('button');
@@ -81,6 +83,16 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
   reloadBtn.hidden = true;
   reloadBtn.addEventListener('click', () => handlers.onReload());
 
+  // Takes the Fire button's place while a Radar Truck is selected (issue #112).
+  const overclockBtn = document.createElement('button');
+  overclockBtn.type = 'button';
+  overclockBtn.className = 'cb-btn cb-btn--overclock';
+  overclockBtn.dataset.hudAction = 'overclock';
+  overclockBtn.textContent = OVERCLOCK_LABEL;
+  overclockBtn.title = OVERCLOCK_TITLE;
+  overclockBtn.hidden = true;
+  overclockBtn.addEventListener('click', () => handlers.onOverclock());
+
   const endTurnBtn = document.createElement('button');
   endTurnBtn.type = 'button';
   endTurnBtn.className = 'cb-btn cb-btn--end-turn';
@@ -88,7 +100,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
   endTurnBtn.textContent = 'End Turn';
   endTurnBtn.addEventListener('click', () => handlers.onEndTurn());
 
-  actionsRow.append(pipMeter, fireBtn, reloadBtn, endTurnBtn);
+  actionsRow.append(pipMeter, fireBtn, reloadBtn, overclockBtn, endTurnBtn);
   dock.append(
     header,
     scootControls.modeToggleRow,
@@ -111,11 +123,13 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
         !isPlayback && !isMatchOver && hudState.activeSide === hudState.viewerSide;
       const selectedUnit =
         hudState.friendlyUnits.find((u) => u.id === hudState.selectedUnitId) ?? null;
-      const canAdjustAim = isPlayerIdle && selectedUnit !== null && !selectedUnit.destroyed;
+      const isRadar = selectedUnit !== null && hasRadar(selectedUnit.unitClass);
+      const canAdjustAim =
+        isPlayerIdle && selectedUnit !== null && !selectedUnit.destroyed && !isRadar;
       const needsReload = selectedUnit !== null && !selectedUnit.destroyed && selectedUnit.needsReload;
 
       titleEl.textContent = selectedUnit
-        ? `Fire Control · ${WEAPON_TITLES[selectedUnit.unitClass]}`
+        ? `${isRadar ? 'Radar Control' : 'Fire Control'} · ${WEAPON_TITLES[selectedUnit.unitClass]}`
         : 'Fire Control';
 
       dock.dataset.playbackActive = isPlayback ? 'true' : 'false';
@@ -125,6 +139,8 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
         statusEl.textContent = 'RESOLVING';
       } else if (selectedUnit?.destroyed) {
         statusEl.textContent = 'DESTROYED';
+      } else if (selectedUnit?.overclocked) {
+        statusEl.textContent = 'OVERCLOCKED';
       } else if (selectedUnit?.fireActionSpent) {
         statusEl.textContent = 'FIRED';
       } else if (needsReload) {
@@ -150,7 +166,9 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
       mapPinPanel.update(hudState, isPlayerIdle);
 
       updatePips(hudState);
-      fireBtn.hidden = needsReload;
+      fireBtn.hidden = needsReload || isRadar;
+      overclockBtn.hidden = !isRadar;
+      overclockBtn.disabled = !isPlayerIdle || !hudState.canOverclock;
       reloadBtn.hidden = !needsReload;
       reloadBtn.disabled = !isPlayerIdle || !hudState.canReload;
       const bringsScoot = needsReload && !selectedUnit.fireActionSpent && !selectedUnit.isPinned;

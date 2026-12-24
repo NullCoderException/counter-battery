@@ -39,7 +39,7 @@ export interface TerrainShaderUniforms {
   readonly uDeployAlpha: { value: number };
   /**
    * Up to `MAX_SHADER_ORIGIN_ZONES` active opposing Origin Zones ordered highest priority first
-   * (MLRS over Howitzer, fresher over staler):
+   * (MLRS over Howitzer over Radar Truck, fresher over staler):
    * - `uOriginGeom[i]`: `(centerX, centerZ, radiusMeters, fillAlpha)`
    * - `uOriginColor[i]`: linear RGB tint color
    */

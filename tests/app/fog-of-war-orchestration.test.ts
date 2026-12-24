@@ -326,7 +326,7 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
 
       // Verify rendered enemy slots expose ONLY visibility ('hidden' or 'destroyed')
       const slots = Array.from(root.querySelectorAll<HTMLElement>('[data-enemy-unit]'));
-      expect(slots.length).toBe(2);
+      expect(slots.length).toBe(3);
       for (const slot of slots) {
         expect(['hidden', 'destroyed']).toContain(slot.dataset.enemyVisibility);
         expect(Object.keys(slot.dataset).sort()).toEqual([

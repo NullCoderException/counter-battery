@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {
   BATTLEFIELD_CONFIG,
+  hasRadar,
   unitTag,
   type ImpactContactIntel,
   type IntelFreshness,
@@ -10,14 +11,14 @@ import {
   type Vec2,
 } from '../contracts/sim';
 import { coalesceImpactContactBadges } from './impact-contact-overlay';
-import { sampleRenderTerrainHeight } from './unit-mesh';
+import { EM_SIGNATURE_COLOR, sampleRenderTerrainHeight } from './unit-mesh';
 
 /**
  * Strict 5-tier diorama overlay render-order hierarchy (#20 Section 7, #39 AC3):
  * 1 (highest): Aiming arc & reticle / Salvo ring
  * 2: Impact Contact pins & coalesced badges
  * 3: Friendly Scoot footprint & zero-fill Cyan->Mint scoot-clearance ring
- * 4: Opposing Origin Zones (MLRS over Howitzer, fresher over staler)
+ * 4: Opposing Origin Zones (MLRS over Howitzer over EM, fresher over staler)
  * 5 (lowest): Deployment Zone & terrain base
  */
 export const OVERLAY_RENDER_ORDER = {
@@ -25,8 +26,10 @@ export const OVERLAY_RENDER_ORDER = {
   deploymentPerimeter: 3,
   deploymentBadge: 10,
   // Tier 4
+  originZoneRadar: 4,
   originZoneHowitzer: 5,
   originZoneMlrs: 6,
+  originZoneRadarBadge: 11,
   originZoneHowitzerBadge: 12,
   originZoneMlrsBadge: 13,
   // Tier 3
@@ -80,7 +83,37 @@ export const ORIGIN_ZONE_COLORS = {
     border: 'rgba(244, 63, 94, 0.94)',
     text: '#fecdd3',
   },
+  /** EM Origin Zone of an enemy High-Gain Overclock (issue #112). */
+  radar: {
+    hex: EM_SIGNATURE_COLOR,
+    border: 'rgba(240, 86, 232, 0.94)',
+    text: '#fbcffa',
+  },
 } as const;
+
+/** Per-class place in the Tier-4 order, highest priority first, and the render orders that follow. */
+const CLASS_ORDER: Readonly<
+  Record<
+    OriginZoneIntel['unitClass'],
+    { readonly priority: number; readonly line: number; readonly badge: number }
+  >
+> = {
+  mlrs: {
+    priority: 0,
+    line: OVERLAY_RENDER_ORDER.originZoneMlrs,
+    badge: OVERLAY_RENDER_ORDER.originZoneMlrsBadge,
+  },
+  howitzer: {
+    priority: 1,
+    line: OVERLAY_RENDER_ORDER.originZoneHowitzer,
+    badge: OVERLAY_RENDER_ORDER.originZoneHowitzerBadge,
+  },
+  radar: {
+    priority: 2,
+    line: OVERLAY_RENDER_ORDER.originZoneRadar,
+    badge: OVERLAY_RENDER_ORDER.originZoneRadarBadge,
+  },
+};
 
 export interface PlacedOriginZoneBadge {
   readonly zoneId: IntelId;
@@ -113,6 +146,8 @@ export interface OriginZoneOverlayHandle {
 const PLAYABLE_MIN = BATTLEFIELD_CONFIG.playableMinCoord;
 const PLAYABLE_MAX = BATTLEFIELD_CONFIG.playableMaxCoord;
 const BADGE_COLLISION_DISTANCE_METERS = 16;
+/** Radius of an EM Origin Zone's inner ring, as a share of the zone. Only the outer ring is the zone's edge. */
+const EM_INNER_RING_FRACTION = 0.9;
 
 function isInsidePlayable(x: number, z: number): boolean {
   return x >= PLAYABLE_MIN && x <= PLAYABLE_MAX && z >= PLAYABLE_MIN && z <= PLAYABLE_MAX;
@@ -130,7 +165,7 @@ function isJsdomEnvironment(): boolean {
 
 /**
  * Sorts opposing Origin Zones in strict Tier-4 priority order (highest priority first):
- * 1. MLRS over Howitzer
+ * 1. MLRS over Howitzer over Radar Truck (EM Origin Zone)
  * 2. Fresher (smaller `ageTurns`) over staler
  * 3. Higher Counter-Battery Lock level first
  * 4. Deterministic ID tiebreaker
@@ -140,7 +175,7 @@ export function sortOriginZonesByPriority(
 ): OriginZoneIntel[] {
   return [...zones].sort((a, b) => {
     if (a.unitClass !== b.unitClass) {
-      return a.unitClass === 'mlrs' ? -1 : 1;
+      return CLASS_ORDER[a.unitClass].priority - CLASS_ORDER[b.unitClass].priority;
     }
     if (a.ageTurns !== b.ageTurns) {
       return a.ageTurns - b.ageTurns;
@@ -156,6 +191,7 @@ export function sortOriginZonesByPriority(
  * Builds terrain-draped perimeter ribbon segments clipped strictly inside playable bounds:
  * - Howitzer: wide Amber long-dashed ribbon
  * - MLRS: tight Coral-Crimson segmented perimeter with outward radial ticks
+ * - Radar Truck (EM Origin Zone): two dotted Magenta rings, like a radio wave spreading out
  */
 export function buildOriginZonePerimeterPositions(
   zone: OriginZoneIntel,
@@ -163,10 +199,26 @@ export function buildOriginZonePerimeterPositions(
   yOffset = 0.34,
 ): Float32Array {
   const coords: number[] = [];
-  const isMlrs = zone.unitClass === 'mlrs';
   const r = zone.radiusMeters;
 
-  if (!isMlrs) {
+  if (hasRadar(zone.unitClass)) {
+    for (const ringRadius of [r, r * EM_INNER_RING_FRACTION]) {
+      const dotCount = Math.max(24, Math.round((2 * Math.PI * ringRadius) / 2.6));
+      const step = (Math.PI * 2) / dotCount;
+      for (let i = 0; i < dotCount; i += 1) {
+        const a0 = i * step;
+        const a1 = a0 + step * 0.42;
+        const x0 = zone.center.x + Math.cos(a0) * ringRadius;
+        const z0 = zone.center.z + Math.sin(a0) * ringRadius;
+        const x1 = zone.center.x + Math.cos(a1) * ringRadius;
+        const z1 = zone.center.z + Math.sin(a1) * ringRadius;
+        if (!isInsidePlayable(x0, z0) || !isInsidePlayable(x1, z1)) continue;
+        const y0 = sampleRenderTerrainHeight(terrain, x0, z0) + yOffset;
+        const y1 = sampleRenderTerrainHeight(terrain, x1, z1) + yOffset;
+        coords.push(x0, y0, z0, x1, y1, z1);
+      }
+    }
+  } else if (zone.unitClass !== 'mlrs') {
     // Howitzer: crisp long-dashed circle
     const dashCount = Math.max(24, Math.round((2 * Math.PI * r) / 5.5));
     const step = (Math.PI * 2) / dashCount;
@@ -431,6 +483,7 @@ function createOriginZoneBadgeTexture(
 /**
  * Renders opposing Counter-Battery Origin Zones (Tier 4 priority):
  * - Howitzer wide Amber long-dashed ribbon vs. MLRS tight Coral-Crimson outward-ticked ribbon
+ *   vs. EM Origin Zone double dotted Magenta ring
  * - 1-3 inward Counter-Battery Lock chevrons + solid inner core ring at L3
  * - Fresh (100%) -> Aging (55%) -> Stale (25%) perimeter decay
  * - World-space `HOW · L<1-3>` / `MLRS · L<1-3>` micro-badges staggered to unobstructed rim quadrants
@@ -474,14 +527,7 @@ export function createOriginZoneOverlay(): OriginZoneOverlayHandle {
     for (const zone of sortedZones) {
       const style = ORIGIN_ZONE_FRESHNESS_STYLE[zone.freshness];
       const palette = ORIGIN_ZONE_COLORS[zone.unitClass];
-      const baseRenderOrder =
-        zone.unitClass === 'mlrs'
-          ? OVERLAY_RENDER_ORDER.originZoneMlrs
-          : OVERLAY_RENDER_ORDER.originZoneHowitzer;
-      const badgeRenderOrder =
-        zone.unitClass === 'mlrs'
-          ? OVERLAY_RENDER_ORDER.originZoneMlrsBadge
-          : OVERLAY_RENDER_ORDER.originZoneHowitzerBadge;
+      const { line: baseRenderOrder, badge: badgeRenderOrder } = CLASS_ORDER[zone.unitClass];
 
       const zoneGroup = new THREE.Group();
       zoneGroup.name = `origin-zone-${zone.id}`;
