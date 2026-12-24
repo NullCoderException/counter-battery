@@ -4,6 +4,7 @@ import {
   COUNTER_BATTERY_CONFIG,
   SPAWN_FAIRNESS_CONFIG,
   UNIT_PROFILES,
+  isArmed,
   type BatteryRoster,
   type BattlefieldArchetype,
   type DeploymentZoneIntel,
@@ -11,7 +12,7 @@ import {
   type Vec2,
   type Vec3,
 } from '../contracts/sim';
-import { isArmed, placeInFormation, type SideRosters, type UnitPlacement } from './battery';
+import { placeInFormation, type SideRosters, type UnitPlacement } from './battery';
 import {
   computeInitialVelocity,
   computeMuzzleSpeed,
@@ -108,6 +109,11 @@ const CLASS_SPAWN_RULES: Readonly<Record<UnitClass, ClassSpawnRule>> = {
     maxTargetRangeMeters: SPAWN_FAIRNESS_CONFIG.mlrsMaxTargetRangeMeters,
     clearShotTo: 'any_opposing',
     minDeploymentZoneReach: SPAWN_FAIRNESS_CONFIG.mlrsDeploymentZoneMinReachableFraction,
+  },
+  radar: {
+    maxTargetRangeMeters: null,
+    clearShotTo: 'any_opposing',
+    minDeploymentZoneReach: 0,
   },
 };
 
@@ -571,8 +577,9 @@ function sampleDeploymentZonePoints(center: Vec2, radius: number, heights: Float
 
 /**
  * Gives each roster Unit a pad. Classes with a target-range limit choose first and take the most
- * forward pad within reach of an opposing pad; the rest fill the remaining pads. The result is in
- * roster order, or `null` when a range-limited Unit has no pad in reach.
+ * forward pad within reach of an opposing pad. The other firing Units take the most forward pads
+ * left, and unarmed Units (the Radar Truck) the rearmost ones, so the truck starts behind its guns.
+ * The result is in roster order, or `null` when a range-limited Unit has no pad in reach.
  */
 function assignPads(
   roster: BatteryRoster,
@@ -592,10 +599,12 @@ function assignPads(
     if (pick < 0) return null;
     assigned.set(i, free.splice(pick, 1)[0]!);
   }
-  return roster.map((unitClass, i) => ({
-    unitClass,
-    point: assigned.get(i) ?? free.shift()!,
-  }));
+  for (const armed of [true, false]) {
+    for (const [i, unitClass] of roster.entries()) {
+      if (!assigned.has(i) && isArmed(unitClass) === armed) assigned.set(i, free.shift()!);
+    }
+  }
+  return roster.map((unitClass, i) => ({ unitClass, point: assigned.get(i)! }));
 }
 
 function hasRequiredClearShots(

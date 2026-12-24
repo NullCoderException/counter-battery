@@ -1,10 +1,11 @@
 import {
   AI_DIFFICULTY_PRESETS,
   BALLISTICS_CONFIG,
-  COUNTER_BATTERY_CONFIG,
   BATTLEFIELD_CONFIG,
   DEFAULT_DIFFICULTY_PRESET,
   UNIT_PROFILES,
+  hasRadar,
+  isArmed,
   type AiCommander,
   type AiCommanderConfig,
   type AiCommanderSnapshot,
@@ -34,9 +35,17 @@ import {
   traceBallisticImpact,
 } from './ballistics';
 import type { UnitHitboxCylinder } from './combat';
+import { computeOriginZoneRadiusMeters, overclockMultiplierAt } from './origin-zone-radius';
 import { createPrng, normalizeSeed, restorePrng, type Prng } from './prng';
 import { computeScootFieldImpl, sampleScootPathImpl } from './scoot';
-import { CELL_SIZE, GRID_CELLS, GRID_VERTICES, HALF_WORLD, sampleHeight } from './terrain';
+import {
+  CELL_SIZE,
+  GRID_CELLS,
+  GRID_VERTICES,
+  HALF_WORLD,
+  computePlayableMeanElevation,
+  sampleHeight,
+} from './terrain';
 import { computeUnitWindAccel } from './wind';
 
 /**
@@ -85,6 +94,7 @@ export interface AiShot {
 export type AiPlanStep =
   | { readonly type: 'fire'; readonly shot: AiShot }
   | { readonly type: 'reload'; readonly unitId: UnitId }
+  | { readonly type: 'overclock'; readonly unitId: UnitId }
   | { readonly type: 'scoot'; readonly unitId: UnitId };
 
 /** What the AI means to do with its Command Pips this turn, in order. Empty means hold. */
@@ -372,7 +382,8 @@ export function isAiAimStrictlySafe(
 /**
  * Command Pip deduction (`Standard` / `Veteran`, issue #111, ADR-0006).
  *
- * Every Fire Action plots a Fresh (`ageTurns === 0`) Origin Zone and costs one Command Pip, and
+ * Every Fire Action and every Overclock plots a Fresh (`ageTurns === 0`) Origin Zone and costs one
+ * Command Pip, and
  * a Unit starts its turn with no Movement Budget. So when the opponent's last turn plotted as
  * many Fresh Origin Zones as it had Pips, none was left for a Scoot: no opposing Unit has moved
  * since the AI last looked. Everything read here is in the AI's own `FactionView`.
@@ -395,6 +406,7 @@ export function isImpactContactDeducedStationary(
  * (1) High-confidence recent Impact Contacts (boosted by Command Pip deduction on Standard/Veteran)
  * (2) Fresh Lock L2-3 and tight Fresh MLRS Origin Zones
  * (3) Fresh wide Howitzer Origin Zones
+ *     (an EM Origin Zone ranks here too, plus the preset's `emZoneFocus`)
  * (4) Aging intel (Contacts + Origin Zones)
  * (5) Turn 1 Deployment Zone and Stale Origin Zones (expanded by the source Unit's Movement Budget, +18m Howitzer / +28m MLRS, when only Stale exists)
  */
@@ -429,6 +441,8 @@ function buildPrioritizedTargetRegions(
     });
   }
 
+  const focus = (zone: OriginZoneIntel): number => (hasRadar(zone.unitClass) ? preset.emZoneFocus : 0);
+
   // Origin Zones (Tier 2 tight/L2-3 Fresh, Tier 3 wide Fresh Howitzer, Tier 4 Aging, Tier 5 Stale)
   for (const oz of view.intel.originZones) {
     if (oz.freshness === 'fresh') {
@@ -442,7 +456,8 @@ function buildPrioritizedTargetRegions(
         radiusMeters: oz.radiusMeters,
         isPinpoint: oz.radiusMeters <= 11,
         isTurn1BlindProbe: false,
-        priorityScore: baseScore,
+        priorityScore: baseScore + focus(oz),
+        worthScore: baseScore,
         originZone: oz,
       });
     } else if (oz.freshness === 'aging') {
@@ -458,7 +473,8 @@ function buildPrioritizedTargetRegions(
         radiusMeters: oz.radiusMeters,
         isPinpoint: false,
         isTurn1BlindProbe: false,
-        priorityScore: baseScore,
+        priorityScore: baseScore + focus(oz),
+        worthScore: baseScore,
         originZone: oz,
       });
     } else {
@@ -626,9 +642,15 @@ const SCOOT_PREDICTION_MIN_SAMPLES = 8;
 /**
  * Assumed chance that the zone's Unit has NOT scooted since it fired. A lock level above 1 means it
  * fired again from inside its lock-reset ring, so it probably stays put. A level-1 zone after the
- * opening rounds means it cleared the ring before this shot, so it probably scoots again.
+ * opening rounds means it cleared the ring before this shot, so it probably scoots again. A Radar
+ * Truck Overclocks seldom and has the guns to share its Command Pips with, so its zone says less.
  */
-const SCOOT_PREDICTION_STAY_CHANCE = { locked: 0.6, opening: 0.3, scooting: 0.05 } as const;
+const SCOOT_PREDICTION_STAY_CHANCE = {
+  locked: 0.6,
+  opening: 0.3,
+  scooting: 0.05,
+  radarTruck: 0.5,
+} as const;
 const SCOOT_PREDICTION_OPENING_ROUNDS = 2;
 /**
  * A Fresh zone's Unit had one Command Pip left after firing, so it is at most one Movement Budget
@@ -677,6 +699,8 @@ function predictScootedTarget(
     ? 1
     : zone.lockLevel > 1
       ? SCOOT_PREDICTION_STAY_CHANCE.locked
+      : hasRadar(zone.unitClass)
+        ? SCOOT_PREDICTION_STAY_CHANCE.radarTruck
       : zone.createdOnTurn <= SCOOT_PREDICTION_OPENING_ROUNDS
         ? SCOOT_PREDICTION_STAY_CHANCE.opening
         : SCOOT_PREDICTION_STAY_CHANCE.scooting;
@@ -810,9 +834,8 @@ function applyScootPrediction(
       worthScore,
       priorityScore:
         worthScore +
-        (preset.mlrsFocus && zone.unitClass === 'mlrs'
-          ? SCOOT_PREDICTION_MLRS_FOCUS_SCORE
-          : 0),
+        (preset.mlrsFocus && zone.unitClass === 'mlrs' ? SCOOT_PREDICTION_MLRS_FOCUS_SCORE : 0) +
+        (hasRadar(zone.unitClass) ? preset.emZoneFocus : 0),
     };
   });
   out.sort((a, b) => b.priorityScore - a.priorityScore);
@@ -988,6 +1011,9 @@ export function chooseAiScootDestination(
   const anchor = unit.lastFiredPosition ?? { x: unit.position.x, z: unit.position.z };
   const clearanceDist = unit.scootClearanceRadiusMeters;
 
+  // High ground sharpens a Radar Truck's next Overclock; the guns do not care.
+  const highGroundWeight = hasRadar(unit.unitClass) ? RADAR_HIGH_GROUND_WEIGHT : 0;
+
   // Build quick set of steep-adjacent cells so AI avoids parking right inside a future Pin trap
   const steepCells = new Set<number>();
   for (const edge of field.steepEdges) {
@@ -1061,6 +1087,10 @@ export function chooseAiScootDestination(
         score -= Math.abs(dot) * TRACK_REPEAT_PENALTY;
       }
 
+      if (highGroundWeight > 0) {
+        score += (sampleHeight(view.terrain.heights, x, z) - unit.position.y) * highGroundWeight;
+      }
+
       // Small deterministic PRNG jitter so paths vary unpredictably across turns
       score += prng.next() * 4;
 
@@ -1103,7 +1133,13 @@ const DAMAGED_EXPOSURE_FACTOR = 1.5;
  * between similar spots, not to send a Unit to clearly worse ground.
  */
 const TRACK_REPEAT_PENALTY = 10;
-/** A Battery down to its last Unit has nothing to protect by hiding: it must trade to win. */
+/** Score per metre climbed when a Radar Truck picks a Scoot destination. */
+const RADAR_HIGH_GROUND_WEIGHT = 2.5;
+/** Losing the Radar Truck hurts, but only losing the guns loses the match. */
+const RADAR_TRUCK_EXPOSURE_FACTOR = 0.7;
+/** What an Overclock is worth against an opponent without a Howitzer, whose zones are tight anyway. */
+const OVERCLOCK_MLRS_ONLY_FACTOR = 0.6;
+/** A Battery down to its last firing Unit has nothing to protect by hiding: it must trade to win. */
 const LAST_UNIT_EXPOSURE_FACTOR = 0.5;
 
 function shotWorth(region: TargetRegion): number {
@@ -1118,13 +1154,32 @@ function nextLockLevel(unit: FriendlyUnitView): CounterBatteryLockLevel {
 }
 
 /**
+ * What the AI knows of the opposing radar: a wreck means it is on Acoustic Fallback, and a Fresh EM
+ * Origin Zone that it is Overclocked for this very turn.
+ */
+type OpposingRadar = 'passive' | 'overclocked' | 'lost';
+
+function readOpposingRadar(view: FactionView): OpposingRadar {
+  if (!view.opposingUnits.some((u) => hasRadar(u.unitClass) && u.visibility === 'hidden')) {
+    return 'lost';
+  }
+  return view.intel.originZones.some((z) => hasRadar(z.unitClass) && z.ageTurns === 0)
+    ? 'overclocked'
+    : 'passive';
+}
+
+/**
  * How badly placed a Unit is if it ends the turn where it stands, from the size of the Origin
  * Zone the opponent holds on it (its own Lock Level and class say how big: ADR-0002).
  */
-function exposureOf(unit: FriendlyUnitView, firesThisTurn: boolean): number {
+function exposureOf(
+  unit: FriendlyUnitView,
+  emitsThisTurn: boolean,
+  opposingRadar: OpposingRadar,
+): number {
   let level: CounterBatteryLockLevel;
   let weight: number;
-  if (firesThisTurn) {
+  if (emitsThisTurn) {
     level = nextLockLevel(unit);
     weight = 1;
   } else if (unit.lastFiredPosition !== null && !unit.lockResetCleared) {
@@ -1133,15 +1188,42 @@ function exposureOf(unit: FriendlyUnitView, firesThisTurn: boolean): number {
   } else {
     return 0;
   }
-  const radius = Math.max(
-    COUNTER_BATTERY_CONFIG.originZoneMinRadiusMeters,
-    COUNTER_BATTERY_CONFIG.originZoneBaseRadiusMeters[unit.unitClass] *
-      COUNTER_BATTERY_CONFIG.lockLevelRadiusMultiplier[level],
-  );
+  const radius = computeOriginZoneRadiusMeters({
+    unitClass: unit.unitClass,
+    lockLevel: level,
+    observerHasRadar: opposingRadar !== 'lost',
+    // How high the opposing truck stands is hidden, so assume no high-ground bonus.
+    overclockMultiplier:
+      opposingRadar === 'overclocked' && emitsThisTurn && isArmed(unit.unitClass)
+        ? overclockMultiplierAt(0)
+        : null,
+  });
   return (
     weight *
     (EXPOSURE_REFERENCE_RADIUS_METERS / radius) *
-    (unit.hp < unit.maxHp ? DAMAGED_EXPOSURE_FACTOR : 1)
+    (unit.hp < unit.maxHp ? DAMAGED_EXPOSURE_FACTOR : 1) *
+    (hasRadar(unit.unitClass) ? RADAR_TRUCK_EXPOSURE_FACTOR : 1)
+  );
+}
+
+/** Worth of Overclocking `truck` from where it stands: more on high ground, less against an MLRS alone. */
+function overclockWorth(
+  view: FactionView,
+  difficulty: DifficultyPreset,
+  truck: FriendlyUnitView,
+): number {
+  const base = AI_DIFFICULTY_PRESETS[difficulty].overclockWorth;
+  if (base <= 0) return 0;
+  const multiplier = overclockMultiplierAt(
+    truck.position.y - computePlayableMeanElevation(view.terrain.initialHeights),
+  );
+  const facesHowitzer = view.opposingUnits.some(
+    (u) => u.unitClass === 'howitzer' && u.visibility === 'hidden',
+  );
+  return (
+    base *
+    ((1 - multiplier) / (1 - overclockMultiplierAt(0))) *
+    (facesHowitzer ? 1 : OVERCLOCK_MLRS_ONLY_FACTOR)
   );
 }
 
@@ -1205,7 +1287,8 @@ function findMovedShot(
 
 /** Where a plan leaves one Unit. Two plans that leave every Unit alike are the same plan. */
 interface PlannedUnitState {
-  fired: boolean;
+  /** Fired, or Overclocked if it is a Radar Truck. Either gives off an Origin Zone, once per turn. */
+  emitted: boolean;
   loaded: boolean;
   /** Out of its Origin Zone by the end of the turn: it Scooted and has not fired since, or drives `freeBudget`. */
   cleared: boolean;
@@ -1216,7 +1299,8 @@ interface PlannedUnitState {
 interface PlanDraft {
   readonly steps: readonly AiPlanStep[];
   readonly units: ReadonlyMap<UnitId, PlannedUnitState>;
-  readonly fireWorth: number;
+  /** Worth of the plan's Fire Actions and Overclock. */
+  readonly emissionWorth: number;
 }
 
 /**
@@ -1226,8 +1310,8 @@ interface PlanDraft {
  *
  * It lists every way to spend the turn's Command Pips on Fire Actions, Manual Reloads and Scoots
  * (`Fire + Scoot`, `Fire + Fire`, `Fire + Reload`, `Reload + Fire`, `Reload + Scoot`,
- * `Scoot + Scoot` and the shorter ones), and takes the one worth most: the worth of its shots and
- * of a rack reloaded for next turn, less `exposureAversion` times the exposure of every Unit it
+ * `Scoot + Scoot`, an Overclock with any of them, and the shorter ones), and takes the one worth
+ * most: the worth of its shots and Overclock and of a rack reloaded for next turn, less `exposureAversion` times the exposure of every Unit it
  * leaves inside an Origin Zone, plus up to `planNoise` of misjudgement.
  */
 export function planAiTurnFromView(
@@ -1243,7 +1327,7 @@ export function planAiTurnFromView(
 
   // An empty rack can be reloaded this turn, so it still gets a shot worked out.
   const shooters = livingUnits.filter(
-    (u) => UNIT_PROFILES[u.unitClass].salvoCount > 0 && !u.fireActionSpent,
+    (u) => isArmed(u.unitClass) && !u.fireActionSpent,
   );
   let regions = buildPrioritizedTargetRegions(aiView, difficulty);
   if (preset.scootPrediction && regions.length > 0) {
@@ -1251,11 +1335,13 @@ export function planAiTurnFromView(
   }
   const shots = collectShots(aiView, difficulty, shooters, regions, memory, prng);
 
+  const opposingRadar = readOpposingRadar(aiView);
   const start = new Map<UnitId, PlannedUnitState>(
-    livingUnits.map((u) => [u.id, { fired: false, loaded: !u.needsReload, cleared: false, freeBudget: false }]),
+    livingUnits.map((u) => [u.id, { emitted: false, loaded: !u.needsReload, cleared: false, freeBudget: false }]),
   );
   const exposureAt = (unit: FriendlyUnitView, state: PlannedUnitState): number =>
-    state.cleared ? 0 : exposureOf(unit, state.fired);
+    state.cleared ? 0 : exposureOf(unit, state.emitted, opposingRadar);
+  const mayOverclock = !livingUnits.some((u) => u.overclocked);
 
   // Depth-first over the Pips: each draft is extended by every action still open to it.
   const drafts = new Map<string, PlanDraft>();
@@ -1263,7 +1349,7 @@ export function planAiTurnFromView(
     const key = livingUnits
       .map((u) => {
         const st = draft.units.get(u.id)!;
-        return `${st.fired ? 'f' : '-'}${st.loaded ? 'l' : '-'}${st.cleared ? 'c' : '-'}`;
+        return `${st.emitted ? 'e' : '-'}${st.loaded ? 'l' : '-'}${st.cleared ? 'c' : '-'}`;
       })
       .join('|');
     if (!drafts.has(key)) drafts.set(key, draft);
@@ -1274,22 +1360,35 @@ export function planAiTurnFromView(
       const extend = (step: AiPlanStep, next: PlannedUnitState, worth = 0): void => {
         const units = new Map(draft.units);
         units.set(unit.id, next);
-        visit({ steps: [...draft.steps, step], units, fireWorth: draft.fireWorth + worth }, pipsLeft - 1);
+        visit({ steps: [...draft.steps, step], units, emissionWorth: draft.emissionWorth + worth }, pipsLeft - 1);
       };
       const shot = shots.get(unit.id);
-      if (shot && st.loaded && !st.fired) {
+      if (shot && st.loaded && !st.emitted) {
         const emptied = UNIT_PROFILES[unit.unitClass].requiresManualReload;
         extend(
           { type: 'fire', shot },
-          { ...st, fired: true, loaded: !emptied, cleared: st.freeBudget },
+          { ...st, emitted: true, loaded: !emptied, cleared: st.freeBudget },
           shot.worth,
         );
       }
       if (!st.loaded) {
-        const freeBudget = !st.fired && !unit.isPinned;
+        const freeBudget = !st.emitted && !unit.isPinned;
         extend(
           { type: 'reload', unitId: unit.id },
           { ...st, loaded: true, cleared: st.cleared || freeBudget, freeBudget },
+        );
+      }
+      if (
+        hasRadar(unit.unitClass) &&
+        mayOverclock &&
+        // Never instead of a shot that is open: the Pip it takes is the one a Scoot would get.
+        (shots.size === 0 || livingUnits.some((u) => isArmed(u.unitClass) && draft.units.get(u.id)!.emitted)) &&
+        !livingUnits.some((u) => hasRadar(u.unitClass) && draft.units.get(u.id)!.emitted)
+      ) {
+        extend(
+          { type: 'overclock', unitId: unit.id },
+          { ...st, emitted: true, cleared: false },
+          overclockWorth(aiView, difficulty, unit),
         );
       }
       if (!unit.isPinned && !st.cleared && exposureAt(unit, st) > 0) {
@@ -1297,20 +1396,20 @@ export function planAiTurnFromView(
       }
     }
   };
-  visit({ steps: [], units: start, fireWorth: 0 }, pips);
+  visit({ steps: [], units: start, emissionWorth: 0 }, pips);
 
-  const lastUnitFactor = livingUnits.length === 1 ? LAST_UNIT_EXPOSURE_FACTOR : 1;
+  const lastUnitFactor = livingUnits.filter((u) => isArmed(u.unitClass)).length === 1 ? LAST_UNIT_EXPOSURE_FACTOR : 1;
   let best: PlanDraft | null = null;
   let bestWorth = Number.NEGATIVE_INFINITY;
   for (const draft of drafts.values()) {
-    let worth = draft.fireWorth;
+    let worth = draft.emissionWorth;
     let exposure = 0;
     let loadedWeapons = 0;
     let reloadedRacks = 0;
     for (const unit of livingUnits) {
       const st = draft.units.get(unit.id)!;
       exposure += exposureAt(unit, st);
-      if (UNIT_PROFILES[unit.unitClass].salvoCount > 0 && st.loaded) loadedWeapons += 1;
+      if (isArmed(unit.unitClass) && st.loaded) loadedWeapons += 1;
       if (unit.needsReload && st.loaded) reloadedRacks += 1;
     }
     if (reloadedRacks > 0) {
@@ -1393,18 +1492,19 @@ export function recordAiScootDirection(
  * Chose not to (a safe shot was there; an empty rack does not count as unable, since a Manual
  * Reload and a Fire Action fit in one turn):
  * - `chose_reload`: the turn went on a Manual Reload, with or without a Scoot.
+ * - `chose_overclock`: the turn went on an Overclock, with or without a Scoot.
  * - `chose_scoot`: the turn went on Scoots alone.
  */
 export function diagnoseAiHoldFire(
   aiView: FactionView,
   difficulty: DifficultyPreset,
-  turn: Pick<AiTurnSummary, 'reloaded'>,
+  turn: Pick<AiTurnSummary, 'reloaded' | 'overclocked'>,
 ): AiHoldFireReason {
   const regions = buildPrioritizedTargetRegions(aiView, difficulty);
   if (regions.length === 0) return 'no_intel';
 
   const shooters = aiView.friendlyUnits.filter(
-    (u) => !u.destroyed && UNIT_PROFILES[u.unitClass].salvoCount > 0,
+    (u) => !u.destroyed && isArmed(u.unitClass),
   );
   const preset = AI_DIFFICULTY_PRESETS[difficulty];
   let solvable = false;
@@ -1424,7 +1524,8 @@ export function diagnoseAiHoldFire(
         if (!aim) continue;
         solvable = true;
         if (isAiAimStrictlySafe(aiView, shooter, aim, { x, z })) {
-          return turn.reloaded ? 'chose_reload' : 'chose_scoot';
+          if (turn.reloaded) return 'chose_reload';
+          return turn.overclocked ? 'chose_overclock' : 'chose_scoot';
         }
       }
     }
@@ -1504,7 +1605,13 @@ function buildAiCommander(
     difficulty,
 
     playTurn(engine: MatchEngine): AiTurnSummary {
-      const idle: AiTurnSummary = { acted: false, fired: false, scooted: false, reloaded: false };
+      const idle: AiTurnSummary = {
+        acted: false,
+        fired: false,
+        scooted: false,
+        reloaded: false,
+        overclocked: false,
+      };
       if (engine.isMatchOver() !== null) return idle;
       let view = engine.getFactionView(side);
       if (view.activeSide !== side || view.matchOutcome !== null) return idle;
@@ -1514,6 +1621,7 @@ function buildAiCommander(
       let fired = false;
       let scooted = false;
       let reloaded = false;
+      let overclocked = false;
 
       const move = (unitId: UnitId, destination: Vec2): boolean => {
         const before = view.friendlyUnits.find((u) => u.id === unitId);
@@ -1595,6 +1703,12 @@ function buildAiCommander(
             reloaded = true;
             view = res.view;
           }
+        } else if (step.type === 'overclock') {
+          const res = engine.dispatch(side, { type: 'overclock_radar', unitId: step.unitId });
+          if (res.ok) {
+            overclocked = true;
+            view = res.view;
+          }
         } else {
           scoot(step.unitId, false);
         }
@@ -1621,7 +1735,7 @@ function buildAiCommander(
         engine.dispatch(side, { type: 'end_turn' });
       }
 
-      return { acted: true, fired, scooted, reloaded };
+      return { acted: true, fired, scooted, reloaded, overclocked };
     },
 
     exportSnapshot(): AiCommanderSnapshot {

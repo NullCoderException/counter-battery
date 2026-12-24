@@ -11,20 +11,22 @@ import {
   type AiHoldFireReason,
   type DifficultyPreset,
   type FactionSide,
-  type UnitClass,
 } from '../../src/contracts/sim';
 import { createAiCommander, diagnoseAiHoldFire } from '../../src/sim';
 import { createBotActor, type PlayerProfile } from './bots';
 import {
+  ARMED_CLASSES,
   firedBy,
   measureActionMix,
   measurePipSpends,
+  measureRadar,
   measureShape,
   playLoggedMatch,
-  UNIT_CLASSES,
+  type ArmedUnitClass,
   type MatchLog,
   type MatchShape,
   type PipSpendMix,
+  type RadarSummary,
   type SideActor,
   type TurnLog,
 } from './match-log';
@@ -33,7 +35,7 @@ import { percentile, percentileOf, ratio } from './stats';
 
 export type MatchResult = 'win' | 'draw' | 'loss' | 'unfinished';
 
-export type FireActionsByClass = Readonly<Record<UnitClass, number>>;
+export type FireActionsByClass = Readonly<Record<ArmedUnitClass, number>>;
 
 export interface MatchRecord {
   readonly seed: number;
@@ -111,8 +113,8 @@ export function tallySide(log: MatchLog, side: FactionSide): SideTally {
     scoots: turns.filter((t) => t.actions.some((a) => a.type === 'scoot')).length,
     damageDealt: turns.reduce((sum, t) => sum + t.hpLost[enemy], 0),
     fireActionsByClass: Object.fromEntries(
-      UNIT_CLASSES.map((c) => [c, shots.filter((a) => a.unitClass === c).length]),
-    ) as Record<UnitClass, number>,
+      ARMED_CLASSES.map((c) => [c, shots.filter((a) => a.unitClass === c).length]),
+    ) as Record<ArmedUnitClass, number>,
   };
 }
 
@@ -177,13 +179,25 @@ export interface ShapeSummary {
   readonly actionMix: readonly { readonly who: string; readonly shares: readonly number[] }[];
   /** How each group spent its Command Pips per turn (issue #111). */
   readonly pipSpends: readonly ({ readonly who: string } & PipSpendMix)[];
+  /** Radar Truck use and survival per group (issue #112). */
+  readonly radar: readonly ({ readonly who: string } & RadarSummary)[];
+}
+
+/** One group of a report row: the seats it held, one or two per match. */
+export interface SeatGroup {
+  readonly who: string;
+  readonly seats: readonly { readonly log: MatchLog; readonly side: FactionSide }[];
 }
 
 export function summarizeShape(
   label: string,
   shapes: readonly MatchShape[],
-  turnsBy: readonly { readonly who: string; readonly turns: readonly TurnLog[] }[],
+  groups: readonly SeatGroup[],
 ): ShapeSummary {
+  const turnsBy = groups.map(({ who, seats }) => ({
+    who,
+    turns: seats.flatMap(({ log, side }) => log.turns.filter((t: TurnLog) => t.side === side)),
+  }));
   const firstBlood = shapes.map((s) => s.firstBloodRound);
   const drag = shapes.map((s) => s.endgameDrag);
   return {
@@ -194,6 +208,7 @@ export function summarizeShape(
     p90EndgameDrag: percentileOf(drag, 0.9),
     actionMix: turnsBy.map(({ who, turns }) => ({ who, shares: measureActionMix(turns) })),
     pipSpends: turnsBy.map(({ who, turns }) => ({ who, ...measurePipSpends(turns) })),
+    radar: groups.map(({ who, seats }) => ({ who, ...measureRadar(seats) })),
   };
 }
 
@@ -213,9 +228,10 @@ export interface CellSummary {
   readonly playerDamagePerTurn: number;
   readonly aiDamagePerTurn: number;
   readonly aiHeldFireRate: number;
-  /** Share of AI turns held by choice, with a safe shot open: a Manual Reload or Scoots instead. */
+  /** Share of AI turns held by choice, with a safe shot open: a Manual Reload, an Overclock or Scoots instead. */
   readonly aiHeldByChoiceRate: number;
   readonly aiHeldChoseReloadRate: number;
+  readonly aiHeldChoseOverclockRate: number;
   readonly aiHeldChoseScootRate: number;
   /** Share of AI turns where the AI found no shot; sum of the three below. */
   readonly aiHeldNoShotRate: number;
@@ -251,8 +267,8 @@ export function summarize(
   const quietRuns = records.map((m) => m.shape.longestQuietRun).sort((a, b) => a - b);
   const perMatchByClass = (f: (m: MatchRecord) => FireActionsByClass) => {
     return Object.fromEntries(
-      UNIT_CLASSES.map((c) => [c, ratio(sum((m) => f(m)[c]), n)]),
-    ) as Record<UnitClass, number>;
+      ARMED_CLASSES.map((c) => [c, ratio(sum((m) => f(m)[c]), n)]),
+    ) as Record<ArmedUnitClass, number>;
   };
   const held = (reason: AiHoldFireReason) => sum((m) => m.aiHeldFireByReason[reason]);
   return {
@@ -270,8 +286,12 @@ export function summarize(
     playerDamagePerTurn: ratio(sum((m) => m.damageToAi), sum((m) => m.playerTurns)),
     aiDamagePerTurn: ratio(sum((m) => m.damageToPlayer), sum((m) => m.aiTurns)),
     aiHeldFireRate: ratio(sum((m) => m.aiHeldFireTurns), aiTurns),
-    aiHeldByChoiceRate: ratio(held('chose_reload') + held('chose_scoot'), aiTurns),
+    aiHeldByChoiceRate: ratio(
+      held('chose_reload') + held('chose_overclock') + held('chose_scoot'),
+      aiTurns,
+    ),
     aiHeldChoseReloadRate: ratio(held('chose_reload'), aiTurns),
+    aiHeldChoseOverclockRate: ratio(held('chose_overclock'), aiTurns),
     aiHeldChoseScootRate: ratio(held('chose_scoot'), aiTurns),
     aiHeldNoShotRate: ratio(held('no_intel') + held('out_of_reach') + held('guardrail'), aiTurns),
     aiHeldNoIntelRate: ratio(held('no_intel'), aiTurns),
@@ -286,8 +306,8 @@ export function summarize(
       `${difficulty} vs ${profile}`,
       records.map((m) => m.shape),
       [
-        { who: 'player', turns: records.flatMap((m) => m.log.turns.filter((t) => t.side === 'north')) },
-        { who: 'AI', turns: records.flatMap((m) => m.log.turns.filter((t) => t.side === 'south')) },
+        { who: 'player', seats: records.map(({ log }) => ({ log, side: 'north' })) },
+        { who: 'AI', seats: records.map(({ log }) => ({ log, side: 'south' })) },
       ],
     ),
   };

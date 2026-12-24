@@ -5,6 +5,7 @@ import {
   COUNTER_BATTERY_CONFIG,
   HIT_BAND_CONFIG,
   UNIT_PROFILES,
+  isArmed,
   type FactionSide,
   type FactionView,
   type FriendlyUnitView,
@@ -13,6 +14,7 @@ import {
   type IntelId,
   type MaskedProjectileLaunchedEvent,
   type OrdnanceType,
+  type OriginZonePlottedEvent,
   type QualitativeHitBand,
   type ResolutionTimeline,
   type TimelineEvent,
@@ -24,7 +26,6 @@ import {
   type Vec3,
 } from '../contracts/sim';
 import { evaluateParabola } from './ballistics';
-import { isArmed } from './battery';
 import {
   buildDestroyedWrecks,
   evaluateMatchOutcome,
@@ -134,6 +135,7 @@ function buildFriendlyUnitView(unit: InternalUnit, heights: Float32Array): Frien
     needsReload: unit.needsReload,
     isPinned: unit.isPinned,
     fireActionSpent: unit.fireActionSpent,
+    overclocked: unit.overclocked,
     counterBatteryLockLevel: unit.counterBatteryLockLevel,
     lastFiredPosition: unit.lastFiredPosition ? { ...unit.lastFiredPosition } : null,
     scootClearanceRadiusMeters: scootRadius,
@@ -144,7 +146,7 @@ function buildFriendlyUnitView(unit: InternalUnit, heights: Float32Array): Frien
 /**
  * Symmetric ADR-0001 Fog of War projection consumed identically by the human player
  * and the Fair AI commander. Never leaks living opposing Unit coordinates, HP,
- * Movement Budget, rack state, or Command Pips.
+ * Movement Budget, rack state, Overclock, or Command Pips.
  */
 export function projectFactionView(state: InternalMatchState, side: FactionSide): FactionView {
   const friendlyUnits = state.units
@@ -487,4 +489,17 @@ export function concatMaskedIncomingTimelines(
     durationSec: first.durationSec + second.durationSec,
     events: [...first.events, ...shifted],
   };
+}
+
+/**
+ * Adds the EM Origin Zone of an Overclock to the opponent's recap of the turn, always at the very
+ * start: where in its turn the opponent Overclocked is not shown.
+ */
+export function announceEmOriginZone(
+  recap: ResolutionTimeline,
+  plotted: OriginZonePlottedEvent | null,
+): ResolutionTimeline {
+  if (plotted === null) return recap;
+  const [first, ...rest] = recap.events;
+  return { ...recap, events: [...(first ? [first] : []), { ...plotted, timeSec: 0 }, ...rest] };
 }

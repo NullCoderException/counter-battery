@@ -11,6 +11,8 @@
 
 import {
   UNIT_PROFILES,
+  hasRadar,
+  isArmed,
   type AiHoldFireReason,
   type CommandPipCost,
   type FactionSide,
@@ -18,12 +20,17 @@ import {
   type UnitClass,
 } from '../../src/contracts/sim';
 import { createMatch } from '../../src/sim';
+import { percentile, ratio } from './stats';
 
 /** Every Unit class in the rules, in report order. */
 export const UNIT_CLASSES = Object.keys(UNIT_PROFILES) as readonly UnitClass[];
 
+/** The classes that can fire, in report order. */
+export type ArmedUnitClass = Exclude<UnitClass, 'radar'>;
+export const ARMED_CLASSES = UNIT_CLASSES.filter(isArmed) as readonly ArmedUnitClass[];
+
 export interface LoggedAction {
-  readonly type: 'fire' | 'scoot' | 'reload';
+  readonly type: 'fire' | 'scoot' | 'reload' | 'overclock';
   readonly unitClass: UnitClass;
   /** Command Pips the action spent: 0 only for a Scoot inside Movement Budget already bought. */
   readonly pipCost: CommandPipCost;
@@ -42,7 +49,7 @@ export type LoggedUnits = Readonly<Record<FactionSide, readonly LoggedUnit[]>>;
 export interface TurnLog {
   readonly round: number;
   readonly side: FactionSide;
-  /** Accepted Fire Actions, Scoots and Manual Reloads, in the order they were made. */
+  /** Accepted Fire Actions, Scoots, Manual Reloads and Overclocks, in the order they were made. */
   readonly actions: readonly LoggedAction[];
   /** Why a Fair AI held fire, when the actor can tell. */
   readonly holdReason: AiHoldFireReason | null;
@@ -77,6 +84,13 @@ export interface LoggedMatchSpec {
   readonly actors: Readonly<Record<FactionSide, SideActor>>;
 }
 
+const LOGGED_ACTION_TYPES = {
+  fire: 'fire',
+  move: 'scoot',
+  reload: 'reload',
+  overclock_radar: 'overclock',
+} as const;
+
 /** Passes everything through to `engine`, reporting accepted actions and refusals. */
 function observeActions(
   engine: MatchEngine,
@@ -99,7 +113,7 @@ function observeActions(
         const events = result.timeline.events;
         const moved = events.find((e) => e.type === 'unit_moved');
         onAction({
-          type: command.type === 'move' ? 'scoot' : command.type,
+          type: LOGGED_ACTION_TYPES[command.type],
           unitClass: unit.unitClass,
           pipCost: moved?.type === 'unit_moved' ? moved.commandPipCost : 1,
           // Only the shooter's own timeline is read: what it shows is what the shooter may know.
@@ -231,6 +245,8 @@ export function measureShape(log: MatchLog): MatchShape {
 // Action mix
 // ---------------------------------------------------------------------------
 
+const overclocked = (turn: TurnLog): boolean => turn.actions.some((a) => a.type === 'overclock');
+
 export interface ActionMixEntry {
   readonly label: string;
   /** Whether a turn counts towards this entry. Entries may overlap. */
@@ -242,14 +258,14 @@ export const firedBy = (turn: TurnLog, unitClass?: UnitClass): boolean =>
 
 /**
  * What the action-mix columns report, each as a share of a side's turns. This is the extension
- * point for new actions: log the action in `observeActions`, then add an entry here. For example
- * #112 adds Overclock. How a turn's Command Pips were spent is in `PIP_SPENDS` below.
+ * point for new actions: log the action in `observeActions`, then add an entry here. How a turn's Command Pips were spent is in `PIP_SPENDS` below.
  */
 export const ACTION_MIX: readonly ActionMixEntry[] = [
-  ...UNIT_CLASSES.map((c) => ({ label: `fire ${c}`, matches: (t: TurnLog) => firedBy(t, c) })),
+  ...ARMED_CLASSES.map((c) => ({ label: `fire ${c}`, matches: (t: TurnLog) => firedBy(t, c) })),
   { label: 'hold fire', matches: (t) => !firedBy(t) },
   { label: 'scoot', matches: (t) => t.actions.some((a) => a.type === 'scoot') },
   { label: 'reload', matches: (t) => t.actions.some((a) => a.type === 'reload') },
+  { label: 'overclock', matches: overclocked },
 ];
 
 /** Share of `turns` matching each `ACTION_MIX` entry, in the same order. */
@@ -263,7 +279,12 @@ export function measureActionMix(turns: readonly TurnLog[]): number[] {
 // Command Pip spends (issue #111)
 // ---------------------------------------------------------------------------
 
-const PIP_ACTION_NAMES = { fire: 'Fire', scoot: 'Scoot', reload: 'Reload' } as const;
+const PIP_ACTION_NAMES = {
+  fire: 'Fire',
+  scoot: 'Scoot',
+  reload: 'Reload',
+  overclock: 'Overclock',
+} as const;
 
 /** Every way to spend a 2-Pip turn, in spend order, then the turns that left a Pip or both. */
 export const PIP_SPENDS = [
@@ -275,9 +296,16 @@ export const PIP_SPENDS = [
   'Reload + Scoot',
   'Scoot + Reload',
   'Scoot + Scoot',
+  'Overclock + Fire',
+  'Fire + Overclock',
+  'Overclock + Scoot',
+  'Scoot + Overclock',
+  'Overclock + Reload',
+  'Reload + Overclock',
   'Fire',
   'Reload',
   'Scoot',
+  'Overclock',
   'none',
   'other',
 ] as const;
@@ -303,7 +331,7 @@ export interface PipSpendMix {
   readonly shares: readonly number[];
   /**
    * Action entropy: Shannon entropy of `shares` in bits. 0 means every turn was spent the same
-   * way; the more evenly a side mixes its turns, the higher it gets (at most about 3.7).
+   * way; the more evenly a side mixes its turns, the higher it gets (at most about 4.3).
    */
   readonly entropyBits: number;
 }
@@ -314,4 +342,59 @@ export function measurePipSpends(turns: readonly TurnLog[]): PipSpendMix {
   const shares = counts.map((c) => (turns.length > 0 ? c / turns.length : 0));
   const entropyBits = shares.reduce((sum, p) => (p > 0 ? sum - p * Math.log2(p) : sum), 0);
   return { shares, entropyBits };
+}
+
+// ---------------------------------------------------------------------------
+// Radar Truck (issue #112)
+// ---------------------------------------------------------------------------
+
+export interface RadarSummary {
+  /** Share of the side's turns with an Overclock. */
+  readonly overclockRate: number;
+  /** Share of matches in which the side lost its last Radar Truck and fell back to acoustics. */
+  readonly lostRate: number;
+  /** Median round of that loss, over the matches that had one; `null` when none did. */
+  readonly medianLostRound: number | null;
+  /** Turns that directly followed an opposing Overclock, and the share of them without a shot. */
+  readonly turnsAfterOverclock: number;
+  readonly heldAfterOverclockRate: number;
+  /** The same share over the side's other turns. */
+  readonly heldOtherwiseRate: number;
+}
+
+const radarAlive = (units: readonly LoggedUnit[]) =>
+  units.some((u) => hasRadar(u.unitClass) && u.hp > 0);
+
+/** Radar figures of one seat per match; list a match twice, once per side, for a mirror. */
+export function measureRadar(
+  seats: readonly { readonly log: MatchLog; readonly side: FactionSide }[],
+): RadarSummary {
+  let turns = 0;
+  let overclocks = 0;
+  const lostRounds: number[] = [];
+  const after = { turns: 0, held: 0 };
+  const otherwise = { turns: 0, held: 0 };
+  for (const { log, side } of seats) {
+    if (radarAlive(log.initialUnits[side])) {
+      const loss = log.turns.find((t) => !radarAlive(t.units[side]));
+      if (loss) lostRounds.push(loss.round);
+    }
+    log.turns.forEach((turn, i) => {
+      if (turn.side !== side) return;
+      turns += 1;
+      if (overclocked(turn)) overclocks += 1;
+      const previous = log.turns[i - 1];
+      const bucket = previous && overclocked(previous) ? after : otherwise;
+      bucket.turns += 1;
+      if (!firedBy(turn)) bucket.held += 1;
+    });
+  }
+  return {
+    overclockRate: ratio(overclocks, turns),
+    lostRate: ratio(lostRounds.length, seats.length),
+    medianLostRound: percentile(lostRounds.sort((a, b) => a - b), 0.5),
+    turnsAfterOverclock: after.turns,
+    heldAfterOverclockRate: ratio(after.held, after.turns),
+    heldOtherwiseRate: ratio(otherwise.held, otherwise.turns),
+  };
 }

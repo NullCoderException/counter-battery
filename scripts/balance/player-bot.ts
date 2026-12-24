@@ -20,6 +20,8 @@
 import {
   BALLISTICS_CONFIG,
   UNIT_PROFILES,
+  hasRadar,
+  isArmed,
   type AimSolution,
   type FactionView,
   type FriendlyUnitView,
@@ -48,6 +50,8 @@ export interface TargetCandidate {
   readonly createdOnTurn: number;
   /** Lower ranks first among equally fresh intel. */
   readonly rank: number;
+  /** An EM Origin Zone: it holds the Radar Truck. */
+  readonly isEm: boolean;
 }
 
 export function sampleHeightBilinear(view: FactionView, x: number, z: number): number {
@@ -76,6 +80,7 @@ export function collectTargets(view: FactionView): TargetCandidate[] {
       radiusMeters: 4,
       createdOnTurn: c.createdOnTurn,
       rank: 0,
+      isEm: false,
     });
   }
   for (const oz of view.intel.originZones) {
@@ -84,11 +89,12 @@ export function collectTargets(view: FactionView): TargetCandidate[] {
       radiusMeters: oz.radiusMeters,
       createdOnTurn: oz.createdOnTurn,
       rank: 1,
+      isEm: hasRadar(oz.unitClass),
     });
   }
   const dz = view.intel.deploymentZone;
   if (dz) {
-    out.push({ center: dz.center, radiusMeters: dz.radiusMeters, createdOnTurn: -1, rank: 2 });
+    out.push({ center: dz.center, radiusMeters: dz.radiusMeters, createdOnTurn: -1, rank: 2, isEm: false });
   }
   out.sort(
     (a, b) => b.createdOnTurn - a.createdOnTurn || a.rank - b.rank || a.radiusMeters - b.radiusMeters,
@@ -161,20 +167,21 @@ export function isSafeAim(view: FactionView, unit: FriendlyUnitView, aim: AimSol
 /** Units that can fire right now, a loaded MLRS first. */
 export function orderedShooters(view: FactionView): FriendlyUnitView[] {
   const ready = view.friendlyUnits.filter(
-    (u) => !u.destroyed && !u.needsReload && !u.fireActionSpent,
+    (u) => isArmed(u.unitClass) && !u.destroyed && !u.needsReload && !u.fireActionSpent,
   );
   return ready.sort((a, b) => (a.unitClass === 'mlrs' ? -1 : 0) - (b.unitClass === 'mlrs' ? -1 : 0));
 }
 
-/** The first safe shot at the freshest intel, by the first of `shooters` that has one. */
+/** The first safe shot at the first of `targets` (the freshest intel), by the first of `shooters` that has one. */
 export function chooseShot(
   view: FactionView,
   rng: Rng,
   windCompensation: number,
   shooters: readonly FriendlyUnitView[] = orderedShooters(view),
+  targets: readonly TargetCandidate[] = collectTargets(view),
 ): { unit: FriendlyUnitView; aim: AimSolution } | null {
   if (shooters.length === 0 || view.remainingCommandPips < 1) return null;
-  for (const target of collectTargets(view)) {
+  for (const target of targets) {
     const point = samplePointInDisc(view, rng, target.center, target.radiusMeters);
     const target3: Vec3 = { x: point.x, y: sampleHeightBilinear(view, point.x, point.z), z: point.z };
     for (const unit of shooters) {

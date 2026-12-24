@@ -2,11 +2,13 @@ import {
   BALLISTICS_CONFIG,
   TIMELINE_CONFIG,
   UNIT_PROFILES,
+  hasRadar,
   type AimSolution,
   type CraterPatch,
   type ImpactContactPlottedEvent,
   type IntelId,
   type MatchEndedEvent,
+  type OrdnanceType,
   type ProjectileImpactedEvent,
   type ResolutionTimeline,
   type TimelineEvent,
@@ -32,6 +34,7 @@ import {
 import { carveCrater } from './crater';
 import {
   clearOriginZoneForDestroyedUnit,
+  hasLivingRadar,
   recordFireOriginZone,
 } from './counter-battery';
 import {
@@ -41,7 +44,7 @@ import {
   recordOpposingImpactContact,
   type RawProjectileFlightRecord,
 } from './fog-of-war';
-import { recordFireAction, recordTurnUnits } from './history';
+import { recordFireAction, recordRadarLost, recordTurnUnits } from './history';
 import type { Prng } from './prng';
 import type { InternalMatchState, InternalUnit } from './snapshot';
 import { sampleHeight } from './terrain';
@@ -68,6 +71,7 @@ function eventOrderPriority(event: TimelineEvent): number {
       return 0;
     case 'unit_moved':
     case 'unit_reloaded':
+    case 'radar_overclocked':
       return 1;
     case 'projectile_launched':
       return 2;
@@ -135,7 +139,8 @@ function sampleDispersedVelocity(
 
 /**
  * Resolves a Unit's Fire Action (single Howitzer shell or 6-rocket MLRS ripple Salvo), spending
- * one Command Pip and emptying a rack that needs Manual Reload. The caller has checked both.
+ * one Command Pip and emptying a rack that needs Manual Reload. The caller has checked both, and
+ * that the Unit is armed (`ordnanceType`).
  * Resolves synchronously in strict chronological impact order, producing both:
  * - `actorTimeline`: projected strictly for `unit.side` (unmasked launch, own friendly damage, own Impact Contacts).
  * - `opposingTimeline`: ADR-0001 terminal-masked incoming recap projected strictly for `oppositeSide(unit.side)`
@@ -144,6 +149,7 @@ function sampleDispersedVelocity(
 export function resolveFireSalvo(
   state: InternalMatchState,
   unit: InternalUnit,
+  ordnanceType: OrdnanceType,
   aim: AimSolution,
 ): FireSalvoResolution {
   const actorSide = unit.side;
@@ -176,7 +182,7 @@ export function resolveFireSalvo(
   state.remainingCommandPips -= 1;
   state.shotsFired[actorSide] += 1;
 
-  const recordProjectile = recordFireAction(state, unit, profile.ordnanceType, aim, origin);
+  const recordProjectile = recordFireAction(state, unit, ordnanceType, aim, origin);
 
   const actorEvents: TimelineEvent[] = [];
   const opposingRawEvents: TimelineEvent[] = [];
@@ -231,7 +237,7 @@ export function resolveFireSalvo(
       projectileId: resolved.projectileId,
       shooterSide: actorSide,
       unitClass: unit.unitClass,
-      ordnanceType: profile.ordnanceType,
+      ordnanceType,
       origin: resolved.origin,
       initialVelocity: resolved.initialVelocity,
       windAccel,
@@ -275,6 +281,9 @@ export function resolveFireSalvo(
       // Clear superseded Impact Contacts and Origin Zones for any Unit destroyed on this impact,
       // attributing cleared IDs strictly to the side that owned that intel (ADR-0001).
       for (const destroyedUnit of destroyedUnits) {
+        if (hasRadar(destroyedUnit.unitClass) && !hasLivingRadar(state, destroyedUnit.side)) {
+          recordRadarLost(state, destroyedUnit.side);
+        }
         const clearedContacts = clearImpactContactsForDestroyedUnit(state, destroyedUnit);
         if (clearedContacts.clearedIds.length > 0) {
           if (clearedContacts.observerSide === actorSide) {
@@ -324,7 +333,7 @@ export function resolveFireSalvo(
       shooterSide: actorSide,
       unitId: unit.id,
       unitClass: unit.unitClass,
-      ordnanceType: profile.ordnanceType,
+      ordnanceType,
       origin: resolved.origin,
       initialVelocity: resolved.initialVelocity,
       windAccel,
@@ -338,7 +347,7 @@ export function resolveFireSalvo(
       timeSec: bestAbsTime,
       projectileId: resolved.projectileId,
       shooterSide: actorSide,
-      ordnanceType: profile.ordnanceType,
+      ordnanceType,
       position: impact.position,
       outOfBounds: impact.outOfBounds,
       craterPatch,
@@ -350,7 +359,7 @@ export function resolveFireSalvo(
       timeSec: bestAbsTime,
       projectileId: resolved.projectileId,
       shooterSide: actorSide,
-      ordnanceType: profile.ordnanceType,
+      ordnanceType,
       position: { ...impact.position },
       outOfBounds: impact.outOfBounds,
       craterPatch: cloneCraterPatch(craterPatch),

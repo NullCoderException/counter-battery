@@ -2,17 +2,19 @@ import {
   BATTLEFIELD_CONFIG,
   COUNTER_BATTERY_CONFIG,
   UNIT_PROFILES,
+  hasRadar,
   type CounterBatteryLockLevel,
   type DeploymentZoneClearedEvent,
   type FactionSide,
   type IntelId,
   type OriginZoneIntel,
   type OriginZonePlottedEvent,
-  type UnitClass,
   type Vec2,
 } from '../contracts/sim';
 import { recordIssuedOriginZone } from './history';
+import { computeOriginZoneRadiusMeters, overclockMultiplierAt } from './origin-zone-radius';
 import type { Prng } from './prng';
+import { computePlayableMeanElevation, sampleHeight } from './terrain';
 import type {
   InternalMatchState,
   InternalOriginZone,
@@ -39,26 +41,27 @@ function clampPlayable(coord: number): number {
   return Math.max(PLAYABLE_MIN, Math.min(PLAYABLE_MAX, coord));
 }
 
-/**
- * Computes the effective Origin Zone radius (meters) for a Unit class and Lock level
- * from centralized tunable constants (`36 m` Howitzer / `15 m` MLRS, `100% -> 65% -> 40%`,
- * floored at `6 m`).
- */
-export function computeOriginZoneRadiusMeters(
-  unitClass: UnitClass,
-  lockLevel: CounterBatteryLockLevel,
-): number {
-  const base = COUNTER_BATTERY_CONFIG.originZoneBaseRadiusMeters[unitClass];
-  const mult = COUNTER_BATTERY_CONFIG.lockLevelRadiusMultiplier[lockLevel];
-  return Math.max(COUNTER_BATTERY_CONFIG.originZoneMinRadiusMeters, base * mult);
+export function hasLivingRadar(state: InternalMatchState, side: FactionSide): boolean {
+  return state.units.some((u) => u.side === side && u.hp > 0 && hasRadar(u.unitClass));
+}
+
+/** Multiplier of `side`'s running Overclock, from where its truck stands right now; `null` without one. */
+function activeOverclockMultiplier(state: InternalMatchState, side: FactionSide): number | null {
+  const truck = state.units.find((u) => u.side === side && u.hp > 0 && u.overclocked);
+  if (!truck) return null;
+  return overclockMultiplierAt(
+    sampleHeight(state.heights, truck.x, truck.z) -
+      computePlayableMeanElevation(state.initialHeights),
+  );
 }
 
 /**
  * Evaluates spatial-only Counter-Battery Lock progression for a Unit firing from `(unit.x, unit.z)`
- * relative to its previous firing coordinate (`unit.lastFiredPosition`).
+ * relative to its previous firing coordinate (`unit.lastFiredPosition`). An Overclock counts as the
+ * Radar Truck's shot, with its own 18 m clearance.
  *
  * - First shot ever (`lastFiredPosition === null`): stays at `L1`.
- * - Subsequent shot from `>= 50%` of single-turn Movement Budget (`9 m` Howitzer / `14 m` MLRS)
+ * - Subsequent shot from `>= 50%` of single-turn Movement Budget (`9 m` Howitzer / `14 m` MLRS / `18 m` Radar Truck)
  *   away from `lastFiredPosition`: resets spatially to `L1`.
  * - Subsequent shot from `< 50%` clearance distance: escalates `L1 -> L2 -> L3` (capped at `L3`).
  * - Sitting idle across turns never resets lock.
@@ -132,23 +135,29 @@ export interface RecordedOriginZoneOutcome {
 
 /**
  * Updates `unit`'s Counter-Battery Lock level and `lastFiredPosition`, plots a fresh
- * randomly offset Origin Zone on `oppositeSide(unit.side)`, replaces that Unit's prior
- * Origin Zone, and immediately clears the opposing Turn 1 Deployment Zone on first contact.
- *
- * Callers emit `plottedEvent` and `deploymentClearedEvent` strictly to `observerSide`
- * so the active shooter never sees the opponent's randomly offset Origin Zone (ADR-0002).
+ * randomly offset Origin Zone on `oppositeSide(unit.side)`, and replaces that Unit's prior one.
+ * Against an observer on Acoustic Fallback the Lock never rises above L1.
  */
-export function recordFireOriginZone(
+function plotOriginZone(
   state: InternalMatchState,
   unit: InternalUnit,
   eventTimeSec: number,
-): RecordedOriginZoneOutcome {
-  const nextLock = resolveNextCounterBatteryLockLevel(unit);
+): OriginZonePlottedEvent {
+  const observerSide = oppositeSide(unit.side);
+  const observerHasRadar = hasLivingRadar(state, observerSide);
+  const nextLock = observerHasRadar ? resolveNextCounterBatteryLockLevel(unit) : 1;
   unit.counterBatteryLockLevel = nextLock;
   unit.lastFiredPosition = { x: unit.x, z: unit.z };
 
-  const observerSide = oppositeSide(unit.side);
-  const radiusMeters = computeOriginZoneRadiusMeters(unit.unitClass, nextLock);
+  const radiusMeters = computeOriginZoneRadiusMeters({
+    unitClass: unit.unitClass,
+    lockLevel: nextLock,
+    observerHasRadar,
+    // High gain sharpens the fix on a shot. It does nothing for another radar's emission.
+    overclockMultiplier: hasRadar(unit.unitClass)
+      ? null
+      : activeOverclockMultiplier(state, observerSide),
+  });
   const center = sampleOriginZoneCenter({ x: unit.x, z: unit.z }, radiusMeters, state.prng);
 
   const existingZones = state.originZones[observerSide];
@@ -176,6 +185,40 @@ export function recordFireOriginZone(
   const projected = projectOriginZone(internal);
   recordIssuedOriginZone(state, observerSide, projected);
 
+  return {
+    type: 'origin_zone_plotted',
+    timeSec: eventTimeSec,
+    intel: projected,
+    replacedOriginZoneId,
+  };
+}
+
+/**
+ * Plots the EM Origin Zone that a High-Gain Overclock gives away. The caller emits the event to the
+ * opposing side only (ADR-0002). It leaves the Turn 1 Deployment Zone up: only a shot clears that.
+ */
+export function recordOverclockOriginZone(
+  state: InternalMatchState,
+  truck: InternalUnit,
+): OriginZonePlottedEvent {
+  return plotOriginZone(state, truck, 0);
+}
+
+/**
+ * Plots the Origin Zone of a Fire Action and clears the opposing Turn 1 Deployment Zone on first
+ * contact.
+ *
+ * Callers emit `plottedEvent` and `deploymentClearedEvent` strictly to `observerSide`
+ * so the active shooter never sees the opponent's randomly offset Origin Zone (ADR-0002).
+ */
+export function recordFireOriginZone(
+  state: InternalMatchState,
+  unit: InternalUnit,
+  eventTimeSec: number,
+): RecordedOriginZoneOutcome {
+  const observerSide = oppositeSide(unit.side);
+  const plottedEvent = plotOriginZone(state, unit, eventTimeSec);
+
   let deploymentClearedEvent: DeploymentZoneClearedEvent | null = null;
   const existingDeploy = state.deploymentZones[observerSide];
   if (existingDeploy !== null) {
@@ -186,13 +229,6 @@ export function recordFireOriginZone(
       deploymentZoneId: existingDeploy.id,
     };
   }
-
-  const plottedEvent: OriginZonePlottedEvent = {
-    type: 'origin_zone_plotted',
-    timeSec: eventTimeSec,
-    intel: projected,
-    replacedOriginZoneId,
-  };
 
   return {
     observerSide,

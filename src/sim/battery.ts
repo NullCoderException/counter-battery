@@ -3,6 +3,7 @@ import {
   MAX_BATTERY_UNITS,
   UNIT_PROFILES,
   deriveUnitId,
+  isArmed,
   type BatteryRoster,
   type FactionSide,
   type MatchConfig,
@@ -23,11 +24,6 @@ export function isUnitClass(value: unknown): value is UnitClass {
   return typeof value === 'string' && Object.hasOwn(UNIT_PROFILES, value);
 }
 
-/** Whether the class carries a weapon. Weapon-only rules must ask this, not name a class. */
-export function isArmed(unitClass: UnitClass): boolean {
-  return UNIT_PROFILES[unitClass].salvoCount > 0;
-}
-
 function resolveRoster(side: FactionSide, roster: BatteryRoster | undefined): BatteryRoster {
   if (roster === undefined) return DEFAULT_BATTERY_ROSTER;
   if (roster.length < 1 || roster.length > MAX_BATTERY_UNITS) {
@@ -39,6 +35,9 @@ function resolveRoster(side: FactionSide, roster: BatteryRoster | undefined): Ba
     if (!isUnitClass(unitClass)) {
       throw new RangeError(`The ${side} roster names an unknown Unit class '${String(unitClass)}'.`);
     }
+  }
+  if (!roster.some(isArmed)) {
+    throw new RangeError(`The ${side} roster has no firing Unit, so it would start Battery Silenced.`);
   }
   return [...roster];
 }
@@ -71,6 +70,7 @@ export function createBatteryUnits(
       needsReload: false,
       isPinned: false,
       fireActionSpent: false,
+      overclocked: false,
       counterBatteryLockLevel: 1,
       lastFiredPosition: null,
       destroyedOnTurn: null,
@@ -78,10 +78,15 @@ export function createBatteryUnits(
   });
 }
 
-/** North start points of the flat-terrain Battery; South mirrors them through the map centre. */
-const FLAT_PAIR: readonly Vec2[] = [
+/**
+ * North start points of the flat-terrain Battery; South mirrors them through the map centre. The
+ * third one is the Radar Truck's in the default roster: behind the firing Units, like its pad on
+ * generated terrain.
+ */
+const FLAT_TRIO: readonly Vec2[] = [
   { x: -26, z: -80 },
   { x: 26, z: -68 },
+  { x: -62, z: -108 },
 ];
 
 /** Compact start points for a larger Battery; all four fit inside one Deployment Zone. */
@@ -92,13 +97,13 @@ export const COMPACT_FORMATION: readonly Vec2[] = [
   { x: -46, z: -108 },
 ];
 
-/** Puts a roster on the North start points in `pair`, or on `COMPACT_FORMATION` when it needs more. */
+/** Puts a roster on the North start points in `preferred`, or on `COMPACT_FORMATION` when it needs more. */
 export function placeInFormation(
   side: FactionSide,
   roster: BatteryRoster,
-  pair: readonly Vec2[],
+  preferred: readonly Vec2[],
 ): UnitPlacement[] {
-  const slots = roster.length <= pair.length ? pair : COMPACT_FORMATION;
+  const slots = roster.length <= preferred.length ? preferred : COMPACT_FORMATION;
   return roster.map((unitClass, i) => {
     const slot = slots[i]!;
     return {
@@ -115,6 +120,6 @@ export function placeInFormation(
  */
 export function createFlatBatteryUnits(rosters: SideRosters): InternalUnit[] {
   return (['north', 'south'] as const).flatMap((side) =>
-    createBatteryUnits(side, placeInFormation(side, rosters[side], FLAT_PAIR)),
+    createBatteryUnits(side, placeInFormation(side, rosters[side], FLAT_TRIO)),
   );
 }

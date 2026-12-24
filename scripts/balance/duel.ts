@@ -116,8 +116,8 @@ export function summarizeDuels(
   const sum = (f: (r: DuelRecord) => number) => records.reduce((acc, r) => acc + f(r), 0);
   const rounds = records.map((r) => (r.log.winner === 'unfinished' ? null : r.log.rounds));
   const quiet = records.map((r) => r.shape.longestQuietRun);
-  const turnsOf = (side: (r: DuelRecord) => FactionSide) =>
-    records.flatMap((r) => r.log.turns.filter((t) => t.side === side(r)));
+  const seatsOf = (side: (r: DuelRecord) => FactionSide) =>
+    records.map((r) => ({ log: r.log, side: side(r) }));
   const aSide = (r: DuelRecord) => r.leg.aSide;
   const bSide = (r: DuelRecord) => opposite(r.leg.aSide);
   return {
@@ -147,10 +147,10 @@ export function summarizeDuels(
       matchupName(matchup),
       records.map((r) => r.shape),
       isMirror(matchup)
-        ? [{ who: 'both', turns: records.flatMap((r) => r.log.turns) }]
+        ? [{ who: 'both', seats: [...seatsOf(aSide), ...seatsOf(bSide)] }]
         : [
-            { who: matchup.a, turns: turnsOf(aSide) },
-            { who: matchup.b, turns: turnsOf(bSide) },
+            { who: matchup.a, seats: seatsOf(aSide) },
+            { who: matchup.b, seats: seatsOf(bSide) },
           ],
     ),
   };

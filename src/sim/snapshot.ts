@@ -11,6 +11,7 @@ import {
   type MatchOutcome,
   type MatchSnapshot,
   type OrdnanceType,
+  type OriginZonePlottedEvent,
   type QualitativeHitBand,
   type ResolutionTimeline,
   type SideSummaryStats,
@@ -41,7 +42,10 @@ export interface InternalUnit {
   isPinned: boolean;
   /** Fired this turn. */
   fireActionSpent: boolean;
+  /** Radar Truck in High-Gain Mode, until its side's next turn starts. */
+  overclocked: boolean;
   counterBatteryLockLevel: CounterBatteryLockLevel;
+  /** Where it last fired, or a Radar Truck last Overclocked. */
   lastFiredPosition: Vec2 | null;
   destroyedOnTurn: number | null;
 }
@@ -95,6 +99,8 @@ export interface InternalMatchState {
    * mid-turn snapshot/restore never drops a fired salvo.
    */
   pendingIncomingFireTimeline: ResolutionTimeline | null;
+  /** EM Origin Zone the active side gave away by Overclocking this turn, announced in that recap. */
+  pendingEmOriginZone: OriginZonePlottedEvent | null;
   /**
    * Finalized opposing-view recap for the most recently concluded turn (via `end_turn` or a
    * match-ending `fire`). Returned by `getIncomingTimeline(viewerSide)` iff `viewerSide` matches.
@@ -106,9 +112,10 @@ export interface InternalMatchState {
 
 /**
  * Version 3 (ADR-0006) replaced Single-Unit Activation and Reload Cooldown with the side's
- * remaining Command Pips and each Unit's rack state, so older snapshots cannot be restored.
+ * remaining Command Pips and each Unit's rack state. Version 4 (ADR-0007) added the Radar Truck,
+ * its Overclock and the EM Origin Zone. Older snapshots cannot be restored.
  */
-const SNAPSHOT_VERSION = 3;
+const SNAPSHOT_VERSION = 4;
 
 function readCommandPips(value: JsonValue | undefined): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
@@ -137,6 +144,7 @@ function serializeUnit(unit: InternalUnit): JsonObject {
     needsReload: unit.needsReload,
     isPinned: unit.isPinned,
     fireActionSpent: unit.fireActionSpent,
+    overclocked: unit.overclocked,
     counterBatteryLockLevel: unit.counterBatteryLockLevel,
     lastFiredPosition: unit.lastFiredPosition
       ? { x: unit.lastFiredPosition.x, z: unit.lastFiredPosition.z }
@@ -220,6 +228,7 @@ function readUnits(value: JsonValue | undefined): InternalUnit[] {
       needsReload: Boolean(item.needsReload),
       isPinned: Boolean(item.isPinned),
       fireActionSpent: Boolean(item.fireActionSpent),
+      overclocked: Boolean(item.overclocked),
       counterBatteryLockLevel,
       lastFiredPosition: lastFired,
       destroyedOnTurn:
@@ -464,6 +473,14 @@ function readTimelineEvent(value: JsonValue): TimelineEvent | null {
         side: readSide(value.side),
         unitId: String(value.unitId),
       };
+    case 'radar_overclocked':
+      return {
+        type: 'radar_overclocked',
+        timeSec,
+        durationSec: Number(value.durationSec),
+        side: readSide(value.side),
+        unitId: String(value.unitId),
+      };
     case 'projectile_launched': {
       const ordnanceType: OrdnanceType = readOrdnanceType(value.ordnanceType);
       const unitClass: UnitClass = readUnitClass(value.unitClass);
@@ -645,6 +662,11 @@ function readTimeline(value: JsonValue | undefined): ResolutionTimeline | null {
   };
 }
 
+function readPendingEmOriginZone(value: JsonValue | undefined): OriginZonePlottedEvent | null {
+  const event = value === undefined ? null : readTimelineEvent(value);
+  return event?.type === 'origin_zone_plotted' ? event : null;
+}
+
 export function cloneResolutionTimeline(timeline: ResolutionTimeline): ResolutionTimeline {
   const serialized = serializeTimeline(timeline);
   return readTimeline(serialized ?? undefined)!;
@@ -690,6 +712,7 @@ export function serializeMatchState(state: InternalMatchState): MatchSnapshot {
       nextProjectileSeq: state.nextProjectileSeq,
       nextIntelSeq: state.nextIntelSeq,
       pendingIncomingFireTimeline: serializeTimeline(state.pendingIncomingFireTimeline),
+      pendingEmOriginZone: toJsonValue(state.pendingEmOriginZone),
       lastIncomingTimeline: serializeTimeline(state.lastIncomingTimeline),
       ...(state.history ? { history: serializeHistory(state.history) } : {}),
     },
@@ -752,6 +775,7 @@ export function deserializeMatchState(snapshot: MatchSnapshot): InternalMatchSta
     nextProjectileSeq: typeof raw.nextProjectileSeq === 'number' ? raw.nextProjectileSeq : 1,
     nextIntelSeq: typeof raw.nextIntelSeq === 'number' ? raw.nextIntelSeq : 1,
     pendingIncomingFireTimeline: readTimeline(raw.pendingIncomingFireTimeline),
+    pendingEmOriginZone: readPendingEmOriginZone(raw.pendingEmOriginZone),
     lastIncomingTimeline: readTimeline(raw.lastIncomingTimeline),
     history: deserializeHistory(raw.history, units),
   };
