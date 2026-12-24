@@ -96,7 +96,6 @@ describe('balance harness ruleset overrides (issue #57)', () => {
     try {
       expect(AI_DIFFICULTY_PRESETS.recruit.windCompensationFactor).toBe(0.6);
       expect(AI_DIFFICULTY_PRESETS.recruit.aimGroundSpreadMeters).toBe(14);
-      expect(AI_DIFFICULTY_PRESETS.recruit.mlrsPostFireScootProbability).toBe(0.5);
       expect(AI_DIFFICULTY_PRESETS.veteran.scootPrediction).toBe(false);
       expect(AI_DIFFICULTY_PRESETS.veteran.howitzerFocus).toBe(false);
     } finally {
@@ -150,14 +149,15 @@ describe('balance harness match runner (issue #57)', () => {
 
     // #74: every held-fire turn is attributed to exactly one reason.
     const byReason = a.aiHeldFireByReason;
-    expect(
-      byReason.reloading + byReason.no_intel + byReason.out_of_reach + byReason.guardrail,
-    ).toBe(a.aiHeldFireTurns);
+    expect(Object.values(byReason).reduce((sum, n) => sum + n, 0)).toBe(a.aiHeldFireTurns);
 
     const summary = summarize('veteran', spec.profile.name, [a]);
     expect(summary.matches).toBe(1);
     expect(summary.winRate + summary.drawRate + summary.lossRate + summary.unfinishedRate).toBeCloseTo(1);
-    expect(summary.aiHeldScootOnlyRate + summary.aiHeldNoShotRate).toBeCloseTo(summary.aiHeldFireRate);
+    expect(summary.aiHeldByChoiceRate + summary.aiHeldNoShotRate).toBeCloseTo(summary.aiHeldFireRate);
+    expect(
+      summary.aiHeldChoseReloadRate + summary.aiHeldChoseScootRate,
+    ).toBeCloseTo(summary.aiHeldByChoiceRate);
     expect(
       summary.aiHeldNoIntelRate + summary.aiHeldOutOfReachRate + summary.aiHeldGuardrailRate,
     ).toBeCloseTo(summary.aiHeldNoShotRate);

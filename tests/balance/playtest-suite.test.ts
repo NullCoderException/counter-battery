@@ -73,9 +73,10 @@ function logOf(
 }
 
 const FULL: Hp = [100, 70];
-const FIRE_H: LoggedAction = { type: 'fire', unitClass: 'howitzer' };
-const FIRE_M: LoggedAction = { type: 'fire', unitClass: 'mlrs' };
-const SCOOT_H: LoggedAction = { type: 'scoot', unitClass: 'howitzer' };
+const FIRE_H: LoggedAction = { type: 'fire', unitClass: 'howitzer', pipCost: 1, hitOpponent: false };
+const FIRE_M: LoggedAction = { type: 'fire', unitClass: 'mlrs', pipCost: 1, hitOpponent: false };
+const SCOOT_H: LoggedAction = { type: 'scoot', unitClass: 'howitzer', pipCost: 1, hitOpponent: false };
+const FREE_SCOOT_H: LoggedAction = { ...SCOOT_H, pipCost: 0 };
 
 /** First blood in round 2, first wreck in round 3, quiet rounds 4 and 5, over in round 6. */
 const SAMPLE = logOf(7, 'north', [
@@ -129,6 +130,7 @@ describe('match-shape metrics (issue #121)', () => {
       'fire mlrs': 3 / 11,
       'hold fire': 3 / 11,
       scoot: 1 / 11,
+      reload: 0,
     });
     expect(measureActionMix([])).toEqual(ACTION_MIX.map(() => 0));
   });
@@ -304,8 +306,8 @@ describe('bot registry (issue #121)', () => {
     });
     const north = log.turns.filter((t) => t.side === 'north');
     expect(north.map((t) => t.actions)).toEqual([
-      [SCOOT_H, SCOOT_H],
-      [SCOOT_H, SCOOT_H],
+      [SCOOT_H, FREE_SCOOT_H],
+      [SCOOT_H, FREE_SCOOT_H],
     ]);
   });
 

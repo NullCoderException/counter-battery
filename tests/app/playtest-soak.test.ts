@@ -7,7 +7,9 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRng } from '../../scripts/balance/rng';
-import { makeProfile, type ActionCommand } from '../../scripts/balance/bots';
+import type { ActionCommand, PlaytestBot } from '../../scripts/balance/bots';
+import { makeProfile } from '../../scripts/balance/bots';
+import { chooseScootDestination, chooseShot } from '../../scripts/balance/player-bot';
 import { bootstrapApp, type AppShellHandle } from '../../src/app';
 import type {
   DioramaRenderer,
@@ -19,10 +21,12 @@ import type {
 import type {
   DifficultyPreset,
   FactionView,
+  FriendlyUnitView,
   MatchEngine,
   ResolutionTimeline,
   Vec2,
 } from '../../src/contracts/sim';
+import { computeScootField, sampleScootPath } from '../../src/sim';
 import { mountHud } from '../../src/ui';
 
 /** Every engine the app creates, so the test can compare what is shown with what is true. */
@@ -147,10 +151,83 @@ async function settle(): Promise<void> {
   for (let i = 0; i < 20; i += 1) await Promise.resolve();
 }
 
+/** A short drive, so that most of the Movement Budget it buys is left for after the shot. */
+function shortLeg(view: FactionView, unit: FriendlyUnitView): Vec2 | null {
+  const field = computeScootField(view, unit.id);
+  for (let deg = 0; deg < 360; deg += 45) {
+    const rad = (deg * Math.PI) / 180;
+    const to = { x: unit.position.x + 4 * Math.sin(rad), z: unit.position.z + 4 * Math.cos(rad) };
+    if (sampleScootPath(field, to).valid) return to;
+  }
+  return null;
+}
+
+/**
+ * Works through the ways to spend two Command Pips, one per turn: `Fire + Fire`, a Scoot split
+ * around a Fire Action, `Reload + Fire` and `Scoot + Scoot`. A step that is not open is skipped.
+ */
+const pipDrill: PlaytestBot = {
+  name: 'pip-drill',
+  description: 'Cycles through every 2-Pip turn.',
+  start: ({ rng, windCompensation }) => ({
+    nextCommand(view, done) {
+      const living = view.friendlyUnits.filter((u) => !u.destroyed);
+      const fire = () => {
+        const shot = chooseShot(view, rng, windCompensation);
+        return shot && ({ type: 'fire', unitId: shot.unit.id, aim: shot.aim } as const);
+      };
+      const reload = () => {
+        const empty = living.find((u) => u.needsReload);
+        return empty && view.remainingCommandPips > 0
+          ? ({ type: 'reload', unitId: empty.id } as const)
+          : null;
+      };
+      const scoot = (unit = living.find((u) => !u.isPinned)) => {
+        const destination = unit && chooseScootDestination(view, unit, rng);
+        return destination ? ({ type: 'move', unitId: unit.id, destination } as const) : null;
+      };
+      const last = done.at(-1);
+      const next = () => {
+        switch (view.turnNumber % 4) {
+          case 1:
+            return fire() ?? reload();
+          case 2: {
+            const gunner = living.find((u) => !u.needsReload && !u.isPinned);
+            if (!last) {
+              const destination = gunner && shortLeg(view, gunner);
+              return destination ? ({ type: 'move', unitId: gunner.id, destination } as const) : fire();
+            }
+            if (last.type === 'move' && done.length === 1) {
+              const shot = chooseShot(view, rng, windCompensation, gunner ? [gunner] : []);
+              return shot && ({ type: 'fire', unitId: shot.unit.id, aim: shot.aim } as const);
+            }
+            const shooter = living.find((u) => u.id === last.unitId);
+            const destination =
+              last.type === 'fire' && shooter && shooter.remainingBudgetMeters > 5
+                ? shortLeg(view, shooter)
+                : null;
+            return destination ? ({ type: 'move', unitId: last.unitId, destination } as const) : null;
+          }
+          case 3:
+            return done.length === 0 ? (reload() ?? fire()) : (fire() ?? scoot());
+          default:
+            return view.remainingCommandPips > 0 ? scoot() : null;
+        }
+      };
+      return next() ?? { type: 'end_turn' };
+    },
+  }),
+};
+
 /** Each entry is set up in the Match-Start modal; its later seeds follow through New Match. */
-const SOAK: readonly { readonly difficulty: DifficultyPreset; readonly seeds: readonly number[] }[] = [
-  { difficulty: 'recruit', seeds: [2, 3] },
-  { difficulty: 'veteran', seeds: [5] },
+const SOAK: readonly {
+  readonly difficulty: DifficultyPreset;
+  readonly bot: PlaytestBot;
+  readonly seeds: readonly number[];
+}[] = [
+  { difficulty: 'recruit', bot: makeProfile('always', true).bot, seeds: [2, 3] },
+  { difficulty: 'veteran', bot: makeProfile('always', true).bot, seeds: [5] },
+  { difficulty: 'recruit', bot: pipDrill, seeds: [7, 8, 9] },
 ];
 
 describe('full-match playtest soak (#121)', () => {
@@ -226,11 +303,15 @@ describe('full-match playtest soak (#121)', () => {
       expect(button('end-turn').disabled).toBe(false);
       const selected = view.friendlyUnits.find((u) => u.id === hudState.selectedUnitId);
       expect(selected?.destroyed).toBe(false);
-      const ready =
-        !selected!.fireActionSpent &&
-        selected!.needsReload === false &&
-        (view.activatedUnitId === null || view.activatedUnitId === selected!.id);
-      expect(button('fire').disabled).toBe(!ready);
+      const hasPip = view.remainingCommandPips > 0;
+      const empty = selected!.needsReload;
+      expect(button('fire').hidden).toBe(empty);
+      expect(button('reload').hidden).toBe(!empty);
+      expect(button('fire').disabled).toBe(!hasPip || empty || selected!.fireActionSpent);
+      expect(button('reload').disabled).toBe(!hasPip || !empty);
+      expect(find('[data-hud-command-pips]').dataset.pipsLeft).toBe(
+        String(view.remainingCommandPips),
+      );
     };
     const afterStep = async (): Promise<void> => {
       await settle();
@@ -256,6 +337,8 @@ describe('full-match playtest soak (#121)', () => {
           ctrlKey: false,
           metaKey: false,
         });
+      } else if (command.type === 'reload') {
+        press(button('reload'));
       } else {
         if (hudState.mode !== 'aim') press(find('[data-hud-mode-btn="aim"]'));
         setAim('azimuth', command.aim.azimuthDeg);
@@ -267,9 +350,11 @@ describe('full-match playtest soak (#121)', () => {
     };
 
     const seen = { victory: 0, defeat: 0, draw: 0, scoots: 0, shots: 0 };
+    /** Turns by the actions the player took, such as `move fire move`. */
+    const turnShapes = new Map<string, number>();
 
-    const playMatch = async (): Promise<void> => {
-      const session = makeProfile('always', true).bot.start({
+    const playMatch = async (bot: PlaytestBot): Promise<void> => {
+      const session = bot.start({
         side: 'north',
         rng: createRng(renderer.view.seed),
         windCompensation: 0.85,
@@ -282,16 +367,29 @@ describe('full-match playtest soak (#121)', () => {
         for (;;) {
           const command = session.nextCommand(renderer.view, done);
           if (command.type === 'end_turn') break;
-          const budget = renderer.view.friendlyUnits.map((u) => u.remainingBudgetMeters);
+          const unitBefore = renderer.view.friendlyUnits.find((u) => u.id === command.unitId)!;
+          const pipsBefore = renderer.view.remainingCommandPips;
           await act(command);
           done.push(command);
-          if (command.type === 'fire') seen.shots += 1;
-          else {
+          const unit = renderer.view.friendlyUnits.find((u) => u.id === command.unitId)!;
+          const spent = pipsBefore - renderer.view.remainingCommandPips;
+          if (command.type === 'fire') {
+            seen.shots += 1;
+            expect(spent).toBe(1);
+          } else if (command.type === 'reload') {
+            expect(spent).toBe(1);
+            expect([unitBefore.needsReload, unit.needsReload]).toEqual([true, false]);
+          } else {
             seen.scoots += 1;
-            expect(renderer.view.friendlyUnits.map((u) => u.remainingBudgetMeters)).not.toEqual(budget);
+            expect(unit.position).not.toEqual(unitBefore.position);
+            // No budget is bought when a turn starts, and a leg inside bought budget is free.
+            if (done.length === 1) expect(spent).toBe(1);
+            if (done.map((c) => c.type).join(' ') === 'move fire move') expect(spent).toBe(0);
           }
           if (renderer.view.matchOutcome !== null) return;
         }
+        const shape = done.map((c) => c.type).join(' ');
+        turnShapes.set(shape, (turnShapes.get(shape) ?? 0) + 1);
         press(button('end-turn'));
         if (hudState.confirmingEndTurn) press(button('end-turn'));
         await afterStep();
@@ -359,7 +457,7 @@ describe('full-match playtest soak (#121)', () => {
       press(button('start-match'));
     };
 
-    for (const [index, { difficulty, seeds }] of SOAK.entries()) {
+    for (const [index, { difficulty, bot, seeds }] of SOAK.entries()) {
       if (index > 0) press(button('change-difficulty'));
       startFromModal(seeds[0]!, difficulty);
       for (const [n, seed] of seeds.entries()) {
@@ -368,7 +466,7 @@ describe('full-match playtest soak (#121)', () => {
           press(button('new-match'));
         }
         checkFreshMatch(seed, difficulty);
-        await playMatch();
+        await playMatch(bot);
         checkMatchEnd();
         checkReveal();
       }
@@ -379,6 +477,9 @@ describe('full-match playtest soak (#121)', () => {
     expect(seen.defeat).toBeGreaterThan(0);
     expect(seen.shots).toBeGreaterThan(20);
     expect(seen.scoots).toBeGreaterThan(20);
+    for (const shape of ['fire move', 'fire fire', 'move fire move', 'reload fire', 'move move']) {
+      expect(turnShapes.get(shape) ?? 0, `turns played as ${shape}`).toBeGreaterThan(0);
+    }
     expect(consoleError.mock.calls).toEqual([]);
-  }, 30_000);
+  }, 60_000);
 });

@@ -151,7 +151,7 @@ describe('App orchestration end-to-end in jsdom (real sim + real HUD + stub rend
     expect(endTurnBtn.disabled).toBe(false);
   });
 
-  it('ends turn manually after firing, plays AI held-fire timeline, resets for Turn 2, and guards unused Fire Action with Confirm Hold Fire?', async () => {
+  it('ends turn manually after firing, plays AI held-fire timeline, resets for Turn 2, and guards unspent Command Pips behind a second click', async () => {
     const { stub, hudRoot: root } = setupApp();
     const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
     const endTurnBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="end-turn"]')!;
@@ -162,7 +162,10 @@ describe('App orchestration end-to-end in jsdom (real sim + real HUD + stub rend
     stub.pendingTimelines.shift()!.resolve();
     await flushMicrotasks();
 
-    // End Turn immediately (no hold-fire confirmation needed after firing)
+    // One Command Pip is left, so the first End Turn click asks and the second ends the turn
+    endTurnBtn.click();
+    expect(endTurnBtn.textContent).toBe('Leave 1 ◆ unspent?');
+    expect(stub.pendingTimelines).toHaveLength(0);
     endTurnBtn.click();
     await flushMicrotasks();
 

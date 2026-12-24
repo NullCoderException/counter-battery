@@ -174,6 +174,7 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
     expect(stub.focusCalls).toContainEqual({ kind: 'intel', intelId: plotted!.intel.id });
 
     // End turn and step to Turn 2, then deal lethal damage to south-howitzer -> Destroyed slot + contact cleared!
+    endTurnBtn.click(); // Leave 1 ◆ unspent?
     endTurnBtn.click();
     await flushMicrotasks();
     while (stub.pendingTimelines.length > 0) {
@@ -211,6 +212,7 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
 
     await fireDirectAtAiHowitzer();
     if (root.querySelector<HTMLButtonElement>('[data-enemy-unit="south-howitzer"]')?.dataset.enemyVisibility !== 'destroyed') {
+      endTurnBtn.click(); // Leave 1 ◆ unspent?
       endTurnBtn.click();
       await flushMicrotasks();
       while (stub.pendingTimelines.length > 0) {
@@ -317,7 +319,7 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
 
       // Enemy Battery & Intel strip never shows enemy HP, cooldowns, muzzle flash, or exact numeric enemy damage
       expect(intelHtml, `${stage}: leaked HP in intel strip`).not.toMatch(/\b\d+\s*\/\s*\d+\s*HP\b/i);
-      expect(intelHtml, `${stage}: leaked Reloading in intel strip`).not.toMatch(/Reloading/i);
+      expect(intelHtml, `${stage}: leaked rack state in intel strip`).not.toMatch(/reload|rack/i);
       expect(intelHtml, `${stage}: leaked numeric enemy damage in intel strip`).not.toMatch(/-\d+\s*HP/i);
       expect(fullHtml, `${stage}: leaked muzzleFlash`).not.toContain('muzzleFlash');
       expect(fullHtml, `${stage}: leaked affectedUnitIds`).not.toContain('affectedUnitIds');
@@ -353,6 +355,7 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
     assertCleanHudDom('post MLRS salvo');
 
     // End turn and play incoming AI fire
+    endTurnBtn.click(); // Leave 1 ◆ unspent?
     endTurnBtn.click();
     await flushMicrotasks();
     const aiCall = stub.pendingTimelines.shift()!;

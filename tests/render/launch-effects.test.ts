@@ -76,7 +76,7 @@ function createRig(
 
 function posedMesh(unit: FriendlyUnitView, aim: { azimuthDeg: number; elevationDeg: number; powerPct: number }): UnitMeshHandle {
   const mesh = createUnitMesh(unit.id, unit.unitClass);
-  mesh.update(unit, aim, true, false, null);
+  mesh.update(unit, aim, true, null);
   return mesh;
 }
 
@@ -199,7 +199,7 @@ describe('Launch effects (issue #83)', () => {
     // A re-aim mid-recoil is honoured, and the recoil still ends at zero.
     mesh.triggerRecoil();
     mesh.tick(0.05);
-    mesh.update(howitzer, { ...aim, elevationDeg: 30 }, true, false, null);
+    mesh.update(howitzer, { ...aim, elevationDeg: 30 }, true, null);
     expect(mesh.weaponPivot.rotation.x).toBeCloseTo((30 * Math.PI) / 180, 6);
     mesh.tick(HOWITZER_RECOIL_DURATION_SEC);
     expect(mesh.recoilOffsetMeters()).toBe(0);

@@ -143,7 +143,7 @@ describe('Wind simulation and unit wind sensitivity (public src/sim seam)', () =
             x: 0,
             z: -80,
             hp: UNIT_PROFILES.mlrs.maxHp,
-            remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
+            remainingBudgetMeters: 0,
             needsReload: false,
             isPinned: false,
             fireActionSpent: false,

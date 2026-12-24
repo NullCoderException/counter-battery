@@ -105,7 +105,7 @@ describe('Unit meshes (Howitzer & MLRS), slope conformance, world-horizontal fir
       const unit = makeFriendlyUnit(unitClass, 0, 0, 0);
       const aim = { azimuthDeg: 90, elevationDeg: 45, powerPct: 50 };
 
-      handle.update(unit, aim, true, false, terrain);
+      handle.update(unit, aim, true, terrain);
       handle.group.updateMatrixWorld(true);
 
       // Chassis local +Y must align with sloped terrain normal (~20° tilt)
@@ -156,7 +156,7 @@ describe('Unit meshes (Howitzer & MLRS), slope conformance, world-horizontal fir
     expect(craterY).toBeLessThan(-1.5);
 
     const howitzerMesh = createUnitMesh('north-howitzer', 'howitzer');
-    howitzerMesh.update(makeFriendlyUnit('howitzer', cx, craterY, cz), null, false, false, craterTerrain);
+    howitzerMesh.update(makeFriendlyUnit('howitzer', cx, craterY, cz), null, false, craterTerrain);
     expect(howitzerMesh.group.position.y).toBeCloseTo(craterY, 4);
     howitzerMesh.dispose();
 

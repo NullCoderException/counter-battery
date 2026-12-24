@@ -172,18 +172,18 @@ describe('MLRS rocket ordnance visuals, Salvo dispersion ring, and stowed Reload
     const aim = { azimuthDeg: 180, elevationDeg: 55, powerPct: 60 };
 
     // Ready state: pod elevated to firing elevation, RLD cue hidden
-    mlrsMesh.update(baseUnit, aim, true, false, null);
+    mlrsMesh.update(baseUnit, aim, true, null);
     expect(mlrsMesh.weaponPivot.rotation.x).toBeCloseTo((55 * Math.PI) / 180, 4);
     expect(mlrsMesh.reloadCueSprite?.visible).toBe(false);
 
     // Reloading state: pod stowed flat (0 rad) and subtle RLD cue visible
-    mlrsMesh.update({ ...baseUnit, reloadCooldownTurns: 1 }, aim, true, false, null);
+    mlrsMesh.update({ ...baseUnit, needsReload: true }, aim, true, null);
     expect(mlrsMesh.weaponPivot.rotation.x).toBeCloseTo(0, 4);
     expect(mlrsMesh.reloadCueSprite?.visible).toBe(true);
     expect(mlrsMesh.reloadCueSprite?.userData.label).toBe('RLD');
 
     // Destroyed unit hides RLD cue
-    mlrsMesh.update({ ...baseUnit, destroyed: true, hp: 0, reloadCooldownTurns: 1 }, aim, false, false, null);
+    mlrsMesh.update({ ...baseUnit, destroyed: true, hp: 0, needsReload: true }, aim, false, null);
     expect(mlrsMesh.reloadCueSprite?.visible).toBe(false);
 
     mlrsMesh.dispose();

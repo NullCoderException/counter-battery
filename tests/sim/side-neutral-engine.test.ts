@@ -189,7 +189,7 @@ describe('Side-neutral MatchEngine contract & external AiCommander (ADR-0005, #8
             x: 0,
             z: -50,
             hp: 100,
-            remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters,
+            remainingBudgetMeters: 0,
             needsReload: false,
             isPinned: false,
             fireActionSpent: false,
@@ -219,7 +219,7 @@ describe('Side-neutral MatchEngine contract & external AiCommander (ADR-0005, #8
             x: 0,
             z: 50,
             hp: 30,
-            remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters,
+            remainingBudgetMeters: 0,
             needsReload: false,
             isPinned: false,
             fireActionSpent: false,
@@ -291,7 +291,7 @@ describe('Side-neutral MatchEngine contract & external AiCommander (ADR-0005, #8
       const viewer = activeSide === 'north' ? 'south' : 'north';
 
       // Calling the inactive AI is always a no-op
-      expect(other.playTurn(engine)).toEqual({ acted: false, fired: false, scooted: false });
+      expect(other.playTurn(engine)).toEqual({ acted: false, fired: false, scooted: false, reloaded: false });
 
       const summary = actor.playTurn(engine);
       expect(summary.acted).toBe(true);

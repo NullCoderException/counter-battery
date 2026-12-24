@@ -29,7 +29,7 @@ function createZeroWindFixture(
     x: u.x,
     z: u.z,
     hp: u.hp,
-    remainingBudgetMeters: UNIT_PROFILES[u.unitClass].movementBudgetMeters,
+    remainingBudgetMeters: 0,
     needsReload: false,
     isPinned: false,
     fireActionSpent: false,
@@ -60,7 +60,7 @@ function powerForFlatRangeAt45(unitClass: 'howitzer' | 'mlrs', rangeMeters: numb
   );
 }
 
-describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim seam, #36)', () => {
+describe('MLRS ripple Salvo, dispersion, and empty rack (public src/sim seam, #36)', () => {
   it('ripple-launches 6 MLRS rockets at 0.20 s intervals with sfc32-seeded dispersion (±2.5° az, ±1.5° el, ±3% speed) and carves 6 smooth 4.5 m / 1.1 m / +0.20 m Craters', () => {
     const engineA = createZeroWindFixture(
       [
@@ -338,112 +338,46 @@ describe('MLRS ripple Salvo, dispersion, and Reload Cooldown (public src/sim sea
     }
   });
 
-  it('places MLRS on 1-turn passive Reload Cooldown rejecting fire with reloading and clearing at end of next friendly turn regardless of activation', () => {
-    const scenarios: Array<'activate-howitzer' | 'hold-fire'> = ['activate-howitzer', 'hold-fire'];
+  it('empties the MLRS rack on a Salvo until a Manual Reload, however many turns pass, and never empties the Howitzer', () => {
+    const engine = createZeroWindFixture(
+      [
+        { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: -50, z: -60, hp: 100 },
+        { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 25, z: -60, hp: 70 },
+        { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 70, z: 75, hp: 100 },
+        { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: -70, z: 75, hp: 70 },
+      ],
+      3603,
+    );
+    const aim = { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 };
+    const rackEmpty = (e: typeof engine, id: string) =>
+      e.getFactionView('north').friendlyUnits.find((u) => u.id === id)!.needsReload;
 
-    for (const scenario of scenarios) {
-      const engine = createZeroWindFixture(
-        [
-          { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: -50, z: -60, hp: 100 },
-          { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 25, z: -60, hp: 70 },
-          { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 70, z: 75, hp: 100 },
-          { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: -70, z: 75, hp: 70 },
-        ],
-        3603,
-      );
+    expect(rackEmpty(engine, 'north-mlrs')).toBe(false);
+    expect(engine.dispatch('north', { type: 'fire', unitId: 'north-mlrs', aim }).ok).toBe(true);
+    expect(engine.dispatch('north', { type: 'fire', unitId: 'north-howitzer', aim }).ok).toBe(true);
+    expect(rackEmpty(engine, 'north-mlrs')).toBe(true);
+    expect(rackEmpty(engine, 'north-howitzer')).toBe(false);
 
-      // Turn 1: Fire MLRS -> enters Reload Cooldown (1 turn), then Scoot away from Origin Zone
-      const t1Fire = engine.dispatch('north', {
-        type: 'fire',
-        unitId: 'north-mlrs',
-        aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
-      });
-      expect(t1Fire.ok).toBe(true);
-      if (!t1Fire.ok) return;
-      expect(t1Fire.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!.reloadCooldownTurns).toBe(1);
-      expect(t1Fire.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!.reloadCooldownTurns).toBe(0);
-
-      // Post-fire Scoot East past the lock-reset ring (within the Movement Budget) while on Reload Cooldown
-      const scootDist = UNIT_PROFILES.mlrs.scootClearanceDistanceMeters + 4;
-      expect(scootDist).toBeLessThan(UNIT_PROFILES.mlrs.movementBudgetMeters);
-      const mlrsBeforeScoot = t1Fire.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!;
-      const t1Scoot = engine.dispatch('north', {
-        type: 'move',
-        unitId: 'north-mlrs',
-        destination: { x: mlrsBeforeScoot.position.x + scootDist, z: mlrsBeforeScoot.position.z },
-      });
-      expect(t1Scoot.ok).toBe(true);
-
-      // End Turn 1 (north & south) -> Turn 2 begins with MLRS still on 1-turn Reload Cooldown
-      const t1End = engine.dispatch('north', { type: 'end_turn' });
-      expect(t1End.ok).toBe(true);
-      if (t1End.ok) {
-        expect(t1End.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!.reloadCooldownTurns).toBe(1);
-      }
+    for (let round = 0; round < 3; round += 1) {
+      expect(engine.dispatch('north', { type: 'end_turn' }).ok).toBe(true);
       expect(engine.dispatch('south', { type: 'end_turn' }).ok).toBe(true);
-      const turn2View = engine.getFactionView('north');
-      expect(turn2View.turnNumber).toBe(2);
-      expect(turn2View.friendlyUnits.find((u) => u.id === 'north-mlrs')!.reloadCooldownTurns).toBe(1);
-
-      // Snapshot round-trip preserves reloadCooldownTurns across Turn 2
-      const restored = restoreMatch(
-        JSON.parse(JSON.stringify(engine.exportSnapshot())) as MatchSnapshot,
-      );
-      expect(
-        restored.getFactionView('north').friendlyUnits.find((u) => u.id === 'north-mlrs')!
-          .reloadCooldownTurns,
-      ).toBe(1);
-
-      // Turn 2: attempting to fire MLRS rejects with 'reloading'
-      const blockedFire = restored.dispatch('north', {
-        type: 'fire',
-        unitId: 'north-mlrs',
-        aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
-      });
-      expect(blockedFire.ok).toBe(false);
-      if (!blockedFire.ok) {
-        expect(blockedFire.code).toBe('reloading');
-      }
-
-      if (scenario === 'activate-howitzer') {
-        // Activate Howitzer on Turn 2 (Howitzer never gets Reload Cooldown)
-        const howFire = restored.dispatch('north', {
-          type: 'fire',
-          unitId: 'north-howitzer',
-          aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
-        });
-        expect(howFire.ok).toBe(true);
-        if (howFire.ok) {
-          expect(
-            howFire.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!.reloadCooldownTurns,
-          ).toBe(0);
-          // MLRS still reloading until end of Turn 2
-          expect(
-            howFire.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!.reloadCooldownTurns,
-          ).toBe(1);
-        }
-      }
-
-      // End Turn 2 -> Reload Cooldown clears passively at end of Turn 2!
-      const t2End = restored.dispatch('north', { type: 'end_turn' });
-      expect(t2End.ok).toBe(true);
-      if (t2End.ok) {
-        expect(t2End.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!.reloadCooldownTurns).toBe(0);
-      }
-
-      // South Turn 2 -> Turn 3: MLRS can fire cleanly again
-      expect(restored.dispatch('south', { type: 'end_turn' }).ok).toBe(true);
-      const turn3View = restored.getFactionView('north');
-      expect(turn3View.turnNumber).toBe(3);
-      expect(turn3View.friendlyUnits.find((u) => u.id === 'north-mlrs')!.reloadCooldownTurns).toBe(0);
-
-      const t3Fire = restored.dispatch('north', {
-        type: 'fire',
-        unitId: 'north-mlrs',
-        aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
-      });
-      expect(t3Fire.ok).toBe(true);
     }
+    // Nothing reloads by itself, and a snapshot keeps the empty rack.
+    const restored = restoreMatch(
+      JSON.parse(JSON.stringify(engine.exportSnapshot())) as MatchSnapshot,
+    );
+    expect(rackEmpty(restored, 'north-mlrs')).toBe(true);
+    expect(restored.dispatch('north', { type: 'fire', unitId: 'north-mlrs', aim })).toMatchObject({
+      ok: false,
+      code: 'needs_reload',
+    });
+
+    // Reload + Fire in one turn.
+    expect(restored.dispatch('north', { type: 'reload', unitId: 'north-mlrs' }).ok).toBe(true);
+    expect(rackEmpty(restored, 'north-mlrs')).toBe(false);
+    expect(restored.dispatch('north', { type: 'fire', unitId: 'north-mlrs', aim }).ok).toBe(true);
+    expect(rackEmpty(restored, 'north-mlrs')).toBe(true);
+    expect(restored.getFactionView('north').remainingCommandPips).toBe(0);
   });
 
   it('computes predicted MLRS salvoDispersionRadiusMeters matching actual zero-wind spread footprint across ranges and null for Howitzer', () => {

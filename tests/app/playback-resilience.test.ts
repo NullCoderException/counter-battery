@@ -103,6 +103,7 @@ describe('Playback failures never lock the game (#55)', () => {
       expect(howitzer.fireActionSpent).toBe(true);
       // Still interactive: End Turn goes through and the AI turn resolves.
       expect(endTurnBtn(hud).disabled).toBe(false);
+      endTurnBtn(hud).click(); // Leave 1 ◆ unspent?
       endTurnBtn(hud).click();
       await settle();
       expect(stub.last.interaction.playbackPhase).toBe('idle');

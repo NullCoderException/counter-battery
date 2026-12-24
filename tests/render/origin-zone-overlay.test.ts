@@ -287,6 +287,7 @@ describe('Origin Zone & Friendly Scoot-Clearance overlays (#39 AC3 & AC4)', () =
           costMeters: 18,
           remainingBudgetMeters: 12,
           clearsScootLock: true,
+          commandPipCost: 1,
         },
       }),
       false,

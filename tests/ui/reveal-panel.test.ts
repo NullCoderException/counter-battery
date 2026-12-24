@@ -25,6 +25,10 @@ const MODEL: RevealOverlayModel = {
   ],
   scootTracks: [],
   impacts: [],
+  pipSpends: [
+    { side: 'north', fire: 4, scoot: 2, reload: 1 },
+    { side: 'south', fire: 3, scoot: 1, reload: 1 },
+  ],
   closestMisses: [
     {
       targetUnitId: 'south-howitzer',
