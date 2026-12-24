@@ -445,6 +445,12 @@ export interface AiDifficultyConfig {
    */
   readonly scootPredictionFarBias: number;
   /**
+   * How much each metre past the lock-reset ring counts when picking a Scoot destination. 1 takes
+   * open ground just past the ring; higher values drive most of the Movement Budget, out of reach of
+   * fire that sweeps the old Origin Zone.
+   */
+  readonly scootDistanceWeight: number;
+  /**
    * With `scootPrediction`, shoot at the opposing Howitzer's Origin Zone ahead of the MLRS's: the
    * Howitzer fires every turn for one Command Pip while an MLRS Salvo costs two (Fire and Manual
    * Reload), so destroying it first removes most of the incoming fire. Unused without `scootPrediction`.
@@ -515,6 +521,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     commandPipDeduction: false,
     scootPrediction: false,
     scootPredictionFarBias: 0,
+    scootDistanceWeight: 1,
     howitzerFocus: false,
   },
   standard: {
@@ -522,7 +529,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     label: 'Standard',
     windCompensationFactor: 0.85,
     aimGroundSpreadMeters: 18,
-    exposureAversion: 0.5,
+    exposureAversion: 0.55,
     planNoise: 0.2,
     avoidPredictableTracks: false,
     maximizeInterUnitSeparation: true,
@@ -532,6 +539,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     commandPipDeduction: true,
     scootPrediction: true,
     scootPredictionFarBias: 0,
+    scootDistanceWeight: 1,
     howitzerFocus: false,
   },
   veteran: {
@@ -549,6 +557,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     commandPipDeduction: true,
     scootPrediction: true,
     scootPredictionFarBias: 0.5,
+    scootDistanceWeight: 6,
     howitzerFocus: true,
   },
 } as const;

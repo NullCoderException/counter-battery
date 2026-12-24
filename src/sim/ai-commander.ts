@@ -1017,7 +1017,8 @@ export function chooseAiScootDestination(
 
       // Primary objective: clear spatial >= 50% Lock Reset ring (9m Howitzer / 14m MLRS)
       if (distFromAnchor >= clearanceDist) {
-        score += 110 + Math.min(18, (distFromAnchor - clearanceDist) * 1.1);
+        score +=
+          110 + preset.scootDistanceWeight * Math.min(18, (distFromAnchor - clearanceDist) * 1.1);
       } else {
         score += (distFromAnchor / Math.max(1, clearanceDist)) * 55;
       }

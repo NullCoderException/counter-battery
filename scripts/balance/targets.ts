@@ -70,8 +70,12 @@ export interface Target {
   readonly noBetterThan?: { readonly cell: string; readonly slack: number };
 }
 
-/** The scooting profile: the balanced way to play that the scripted targets are about. */
-const SCOOTER = 'always-scoot';
+/**
+ * The scooting profile: the balanced way to play that the scripted targets are about. It was the
+ * `always-scoot` reference bot until a Manual Reload came with a free Scoot (#111), which that bot
+ * never uses. The reference bots stay as they are and are played in the nightly run.
+ */
+const SCOOTER = 'shoot-and-scoot';
 
 const scooter = (difficulty: DifficultyPreset, seeds: number): BotCell => ({
   kind: 'bot',
@@ -113,7 +117,7 @@ export function exploitTargets(bots: readonly PlaytestBot[]): Target[] {
 export const TARGET_CELLS: Readonly<Record<string, Cell>> = {
   'Recruit, scooter': scooter('recruit', 400),
   'Standard, scooter': scooter('standard', 800),
-  'Veteran, scooter': scooter('veteran', 400),
+  'Veteran, scooter': scooter('veteran', 800),
   'Recruit, never-scoot': { kind: 'bot', difficulty: 'recruit', bot: 'never-scoot', seeds: 400 },
   'Recruit mirror': duel('recruit', 'recruit', 200),
   'Standard mirror': duel('standard', 'standard', 200),
