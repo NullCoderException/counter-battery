@@ -293,9 +293,9 @@ describe('bot registry (issue #121)', () => {
       return [m.result, m.rounds, m.playerFireActions, m.playerScoots, m.damageToAi, m.damageToPlayer];
     });
     expect(seen).toEqual([
-      ['unfinished', 10, 10, 0, 70, 130],
-      ['unfinished', 10, 8, 8, 37, 100],
-      ['unfinished', 10, 10, 6, 102, 169],
+      ['loss', 8, 8, 0, 24, 170],
+      ['unfinished', 10, 10, 10, 105, 0],
+      ['unfinished', 10, 10, 6, 0, 100],
     ]);
   });
 

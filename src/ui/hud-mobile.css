@@ -412,15 +412,80 @@
   .cb-radar-status {
     align-self: auto;
   }
+
+  /* Three cards leave each header about 110 px for a name and a badge. */
+  .cb-unit-card__header {
+    gap: 4px;
+  }
+
+  .cb-unit-card__title {
+    font-size: 10.5px;
+    letter-spacing: 0.02em;
+  }
+
+  .cb-unit-card__badge {
+    padding: 2px 5px;
+    font-size: 9px;
+    letter-spacing: 0;
+  }
 }
 
 @media (max-width: 760px) and (orientation: portrait) {
+  /* 22 px is the padding and border that a plain card keeps at a basis of 0. */
   .cb-unit-slot {
-    flex: 1 1 0;
+    flex: 1 1 22px;
     min-width: 0;
   }
 
   .cb-unit-slot > .cb-unit-card {
     width: 100%;
+  }
+
+  /* Three enemy Units share one line. The chips below repeat each zone's Lock Level and age. */
+  .cb-enemy-slot {
+    gap: 4px;
+    padding-left: 7px;
+    padding-right: 7px;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+
+  .cb-enemy-slot__state {
+    padding: 1px 4px;
+    font-size: 8.5px;
+    letter-spacing: 0;
+  }
+
+  .cb-enemy-slot__meta {
+    display: none;
+  }
+}
+
+/* Landscape has no height to spare for a third line of intel or a tall dock. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .cb-intel-feed {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .cb-intel-feed__indicators {
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .cb-intel-chip {
+    flex: none;
+  }
+
+  .cb-enemy-slot,
+  .cb-intel-chip {
+    min-height: 26px;
+  }
+
+  .cb-fire-dock {
+    gap: 4px;
+    padding: 6px 10px;
   }
 }

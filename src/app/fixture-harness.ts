@@ -146,6 +146,17 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
                     createdOnTurn: 4,
                     ageTurns: 0,
                   },
+                  // The enemy Radar Truck Overclocked: an EM Origin Zone (issue #112).
+                  {
+                    id: 'oz-fixture-radar',
+                    sourceUnitId: 'south-radar',
+                    unitClass: 'radar',
+                    center: { x: dz.x + 32, z: dz.z + 14 },
+                    radiusMeters: 23.4,
+                    lockLevel: 2,
+                    createdOnTurn: 4,
+                    ageTurns: 0,
+                  },
                 ],
                 south: [],
               },

@@ -203,8 +203,7 @@
   top: 74px;
   left: 50%;
   transform: translateX(-50%);
-  /* Size to the widest toast, not to the half viewport right of `left: 50%`, so a coaching
-     hint (#81) stays on one line when the viewport has room for it. */
+  /* Size to the widest toast, not to the half viewport right of `left: 50%`. */
   width: max-content;
   max-width: calc(100vw - 32px);
   display: flex;
@@ -248,7 +247,8 @@
 
 /* Coaching hints (issue #81): longer than event toasts, so they may wrap instead of clipping. */
 .cb-hud-toast--hint {
-  max-width: min(760px, calc(100vw - 32px));
+  /* Narrow enough to stay clear of the intel chips at 1280 px. */
+  max-width: min(560px, calc(100vw - 32px));
   white-space: normal;
   text-align: center;
   line-height: 1.35;
@@ -1995,6 +1995,9 @@
   background: #86198f;
   border-color: #f056e8;
   color: #fdf4ff;
+  padding: 0 4px;
+  letter-spacing: 0;
+  white-space: nowrap;
 }
 
 .cb-btn--overclock:hover:not(:disabled) {

@@ -181,7 +181,7 @@ Key architectural guarantees:
 Append `?fixture=<name>` to the dev or preview URL to jump straight into a deterministic scene:
 
 - `?fixture=audio` — Standalone procedural Web Audio soundboard (one button per sound, driven by the same cues, engine, and persisted settings store as a match; tune recipes in `src/audio/sounds.ts`).
-- `?fixture=counter-battery-radar` — Mid-match state with `L2` Howitzer and `L3` MLRS Origin Zones, an Impact Contact, and a friendly cyan scoot-clearance ring.
+- `?fixture=counter-battery-radar` — Mid-match state with `L2` Howitzer and `L3` MLRS Origin Zones, an EM Origin Zone, an Impact Contact, and a friendly cyan scoot-clearance ring.
 - `?fixture=fog-of-war-contacts` — Multi-contact hit-band showcase (`Direct`, `Heavy`, `Light`).
 - `?fixture=three-unit-battery` — Match with three Units a side, including two of one class (combine with `&seed=42`).
 - `?fixture=central-ridge`, `?fixture=twin-ridges`, `?fixture=rolling-highlands` — Specific terrain archetypes (combine with `&seed=42`).
