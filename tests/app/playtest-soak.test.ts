@@ -238,7 +238,7 @@ const SOAK: readonly {
 }[] = [
   { difficulty: 'recruit', bot: makeProfile('always', true).bot, seeds: [2, 3] },
   { difficulty: 'veteran', bot: makeProfile('always', true).bot, seeds: [5] },
-  { difficulty: 'recruit', bot: pipDrill, seeds: [7, 8] },
+  { difficulty: 'recruit', bot: pipDrill, seeds: [12, 14] },
   // Hunts the Radar Truck that pip-drill leaves standing after an Overclock.
   { difficulty: 'veteran', bot: pipDrill, seeds: [9, 10, 11] },
 ];
@@ -401,6 +401,8 @@ describe('full-match playtest soak (#121)', () => {
         expect(turn).toBeLessThan(150);
         const done: ActionCommand[] = [];
         if (hudState.radarStatus === 'fallback') seen.fallbackTurns += 1;
+        const living = renderer.view.friendlyUnits.filter((u) => !u.destroyed).map((u) => u.id);
+        expect(Object.keys(hudState.radarMasking ?? {})).toEqual(living);
         if (renderer.view.intel.originZones.some((z) => hasRadar(z.unitClass))) seen.emZones += 1;
         for (;;) {
           const command = session.nextCommand(renderer.view, done);

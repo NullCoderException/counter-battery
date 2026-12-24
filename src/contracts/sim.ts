@@ -538,7 +538,8 @@ export interface AiDifficultyConfig {
   /**
    * With `scootPrediction`, shoot at the opposing MLRS's Origin Zone ahead of the Howitzer's. Both
    * can shoot and get clear every turn (ADR-0006), but the MLRS has fewer hit points and gives off
-   * the tighter zone, so it is the quicker kill. Unused without `scootPrediction`.
+   * the tighter zone, so it is the quicker kill. Standard does so too since #106, because Radar
+   * Masking helps the tight MLRS zone most. Unused without `scootPrediction`.
    */
   readonly mlrsFocus: boolean;
   /**
@@ -638,7 +639,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     preset: 'standard',
     label: 'Standard',
     windCompensationFactor: 0.85,
-    aimGroundSpreadMeters: 15,
+    aimGroundSpreadMeters: 12,
     exposureAversion: 0.63,
     planNoise: 0.2,
     avoidPredictableTracks: false,
@@ -650,7 +651,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPrediction: true,
     scootPredictionFarBias: 0,
     scootDistanceWeight: 1,
-    mlrsFocus: false,
+    mlrsFocus: true,
     overclockWorth: 0.3,
     emZoneFocus: 40,
     ridgeCoverWeight: 20,
