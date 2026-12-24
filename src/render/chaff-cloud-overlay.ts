@@ -63,11 +63,11 @@ function puffLayout(index: number): { r: number; angle: number; lift: number; si
   const n = isPuff ? PUFFS_PER_CLOUD : GLITTER_PER_CLOUD;
   const wobble = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
   return {
-    r: Math.sqrt((i + 0.5) / n) * (isPuff ? 0.86 : 0.95),
+    r: Math.sqrt((i + 0.5) / n) * (isPuff ? 0.8 : 0.95),
     angle: i * GOLDEN_ANGLE_RAD + (isPuff ? 0 : 1.1),
     // High enough to look under: the guns below stay in plain view.
     lift: isPuff ? 15 + wobble * 7 : 7 + wobble * 15,
-    size: isPuff ? 5.2 + wobble * 3.2 : 0.3 + wobble * 0.3,
+    size: isPuff ? 8.5 + wobble * 5 : 0.3 + wobble * 0.3,
   };
 }
 const LAYOUT = Array.from({ length: INSTANCES_PER_CLOUD }, (_, i) => puffLayout(i));
@@ -76,13 +76,21 @@ export function createChaffCloudOverlay(): ChaffCloudOverlayHandle {
   const group = new THREE.Group();
   group.name = 'chaff-cloud-overlay';
 
-  const puffGeometry = new THREE.IcosahedronGeometry(1, 1);
+  const puffGeometry = new THREE.IcosahedronGeometry(1, 3);
   const puffMaterial = new THREE.MeshLambertMaterial({
     transparent: true,
-    opacity: 0.3,
-    flatShading: true,
+    opacity: 0.42,
     depthWrite: false,
   });
+  // Fades each puff out towards its outline, or up close it looks like a floating stone.
+  puffMaterial.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `float chaffFacing = abs(dot(normalize(normal), normalize(vViewPosition)));
+      diffuseColor.a *= chaffFacing * chaffFacing;
+      #include <opaque_fragment>`,
+    );
+  };
   const puffs = new THREE.InstancedMesh(
     puffGeometry,
     puffMaterial,
