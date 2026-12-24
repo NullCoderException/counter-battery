@@ -6,7 +6,7 @@ Issue: #111 (roadmap #58). Measured on 2026-12-24 on the branch for this ticket.
 
 - **The MLRS fires about half of all shots again.** In the first version a Salvo cost two Pips and left none to get clear with, so the MLRS took 33% of the Standard AI's shots. The owner found it too expensive and picked a cheaper rule: **a Manual Reload before firing includes a free Scoot**.
 - **Silent turns are nearly gone.** On Standard 1% of turns pass without a shot (v1 17%, first version 15%). The goal was 12%.
-- **All 30 gate targets pass**, on the gate's seeds and on 17,000 matches nobody tuned on.
+- **All 30 gate targets pass**, on the gate's seeds and on 15,000 matches nobody tuned on.
 - **One goal is still missed**: the median quiet run on Standard is 4 rounds (goal 3).
 - **Mixing the guns earns nothing.** Using only the Howitzer, only the MLRS, or whichever suits the target wins equally often on Standard. No gun is a trap, but choosing between them is not yet a skill. That is the first thing to look at in later tuning.
 
