@@ -13,6 +13,7 @@ import type {
   CreateMatchFn,
   DiagnoseAiHoldFireFn,
   PreviewAimFn,
+  ReadRadarMaskingFn,
   RestoreAiCommanderFn,
   RestoreMatchFn,
   SampleScootPathFn,
@@ -26,6 +27,7 @@ import {
 import { solveAimForTargetImpl } from './aiming';
 import { computeAimPreview } from './ballistics';
 import { createMatchEngine, restoreMatchEngine } from './engine';
+import { readRadarMaskingImpl } from './radar-masking';
 import { computeScootFieldImpl, sampleScootPathImpl } from './scoot';
 
 export const createMatch: CreateMatchFn = (config) => createMatchEngine(config);
@@ -52,6 +54,9 @@ export const computeScootField: ComputeScootFieldFn = (view, unitId) =>
 
 export const sampleScootPath: SampleScootPathFn = (field, destination) =>
   sampleScootPathImpl(field, destination);
+
+export const readRadarMasking: ReadRadarMaskingFn = (view, unitId, at) =>
+  readRadarMaskingImpl(view, unitId, at);
 
 /** Balance-harness diagnostic only: never call it from the player client (ADR-0001). */
 export const diagnoseAiHoldFire: DiagnoseAiHoldFireFn = (aiView, difficulty, turn) =>

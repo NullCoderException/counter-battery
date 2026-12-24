@@ -24,6 +24,7 @@ import type {
   OrdnanceType,
   OriginZoneIntel,
   ProjectileId,
+  RadarMaskingReadout,
   ResolutionTimeline,
   ScootField,
   ScootPathSample,
@@ -275,6 +276,8 @@ export interface InteractionState {
   readonly ghostArcPoints: readonly Vec3[] | null;
   readonly scootField: ScootField | null;
   readonly hoveredScootPath: ScootPathSample | null;
+  /** Radar Masking at the end of `hoveredScootPath` (issue #106); `null` or omitted without a valid one. */
+  readonly hoveredRadarMasking?: RadarMaskingReadout | null;
   readonly hoveredTerrainPoint: Vec3 | null;
   readonly playbackPhase: PlaybackPhase;
   readonly inspectingBattlefield: boolean;
@@ -494,6 +497,10 @@ export interface HudState {
   readonly lastShotAim: AimSolution | null;
   readonly showGhostArc: boolean;
   readonly hoveredScootPath: ScootPathSample | null;
+  /** Radar Masking at the end of `hoveredScootPath` (issue #106); `null` or omitted without a valid one. */
+  readonly hoveredRadarMasking?: RadarMaskingReadout | null;
+  /** Radar Masking of each living friendly Unit where it stands. Omitted by test doubles. */
+  readonly radarMasking?: Readonly<Partial<Record<UnitId, RadarMaskingReadout>>>;
   readonly hotkeyOverlayOpen: boolean;
   readonly matchStartOpen: boolean;
   readonly matchOutcome: MatchOutcome | null;

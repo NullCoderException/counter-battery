@@ -183,7 +183,9 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     // Standard and Veteran predict where a Unit scooted to (a deduction from their own view, ADR-0001).
     expect(recruit.scootPrediction).toBe(false);
     expect(standard.scootPrediction).toBe(true);
-    expect(standard.mlrsFocus).toBe(false);
+    // Issue #106: Radar Masking helps the MLRS most, so Standard hunts it first too.
+    expect(recruit.mlrsFocus).toBe(false);
+    expect(standard.mlrsFocus).toBe(true);
     expect(veteran.scootPrediction).toBe(true);
     expect(veteran.mlrsFocus).toBe(true);
     expect(veteran.scootPredictionFarBias).toBeGreaterThanOrEqual(0);

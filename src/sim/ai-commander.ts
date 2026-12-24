@@ -2,6 +2,7 @@ import {
   AI_DIFFICULTY_PRESETS,
   BALLISTICS_CONFIG,
   BATTLEFIELD_CONFIG,
+  COUNTER_BATTERY_CONFIG,
   DEFAULT_DIFFICULTY_PRESET,
   UNIT_PROFILES,
   hasRadar,
@@ -37,6 +38,7 @@ import {
 import type { UnitHitboxCylinder } from './combat';
 import { computeOriginZoneRadiusMeters, overclockMultiplierAt } from './origin-zone-radius';
 import { createPrng, normalizeSeed, restorePrng, type Prng } from './prng';
+import { computeRidgeMultiplier, seesOpposingOverclock } from './radar-masking';
 import { computeScootFieldImpl, sampleScootPathImpl } from './scoot';
 import {
   CELL_SIZE,
@@ -669,6 +671,52 @@ const SCOOT_PREDICTION_BASE_SCORE = 700;
 const SCOOT_PREDICTION_COVERAGE_SCORE = 250;
 const SCOOT_PREDICTION_MLRS_FOCUS_SCORE = 100;
 
+/** An Origin Zone this much wider than its class and Lock Level explain was widened by something. */
+const RIDGE_READ_MIN_MULTIPLIER = 1.03;
+/**
+ * How far off a spot's Radar Masking may be and still explain a zone: wide enough to say "behind that
+ * ridge" and not to trace a contour line, and to allow for Craters dug since.
+ */
+const RIDGE_READ_TOLERANCE = 0.12;
+/** A guess that the zone's width speaks against still counts this much. */
+const RIDGE_READ_MIN_WEIGHT = 0.08;
+
+/**
+ * What an abnormally wide Origin Zone says about where its Unit fired (issue #106): a weight for any
+ * spot, by how well the Radar Masking there explains the width. `null` when the width says nothing.
+ *
+ * It compares only what the AI's own `FactionView` shows, the zone and the terrain, with the public
+ * radius rules. The width of a zone plotted under Acoustic Fallback is divided by that factor first.
+ */
+function readRidgeMasking(
+  view: FactionView,
+  zone: OriginZoneIntel,
+): ((x: number, z: number) => number) | null {
+  const cfg = COUNTER_BATTERY_CONFIG;
+  const plain = computeOriginZoneRadiusMeters({
+    unitClass: zone.unitClass,
+    lockLevel: zone.lockLevel,
+    observerHasRadar: true,
+    overclockMultiplier: null,
+  });
+  let widening = zone.radiusMeters / plain;
+  const radarStands = view.friendlyUnits.some((u) => hasRadar(u.unitClass) && !u.destroyed);
+  // Fallback never tightens with the Lock, and widens by more than any ridge does.
+  const fallback = cfg.acousticFallbackMultiplier;
+  const onFallback = !radarStands && zone.lockLevel === 1 && widening >= fallback - 1e-6;
+  if (onFallback) widening /= fallback;
+  if (widening < RIDGE_READ_MIN_MULTIPLIER) return null;
+
+  const side = view.viewerSide === 'north' ? 'south' : 'north';
+  // Under the shared cap a deeper ridge looks the same as one that just reaches it.
+  const most = onFallback ? cfg.maxOriginZoneWideningMultiplier / fallback : Number.POSITIVE_INFINITY;
+  return (x, z) => {
+    const here = Math.min(most, computeRidgeMultiplier(view.terrain.heights, x, z, side));
+    const miss = (here - widening) / RIDGE_READ_TOLERANCE;
+    return Math.max(RIDGE_READ_MIN_WEIGHT, Math.exp(-0.5 * miss * miss));
+  };
+}
+
 /**
  * Scoot prediction (issue #75, `AiDifficultyConfig.scootPrediction`): estimates where the Unit behind
  * an Origin Zone is now and picks the aim point that covers most of that estimate.
@@ -679,6 +727,8 @@ const SCOOT_PREDICTION_MLRS_FOCUS_SCORE = 100;
  * Fire Action leaves one Command Pip, so one top-up at most), the visible terrain and wrecks, and
  * the AI's own clean misses since the zone appeared. It never reads a
  * hidden position and never combines the zone with a superseded one.
+ *
+ * With `readsRidgeMasking`, guesses whose firing point explains an unusually wide zone weigh more.
  *
  * `coverage` is the share of the estimate inside the blast, weighted for Splash falloff (0..1).
  */
@@ -719,8 +769,11 @@ function predictScootedTarget(
       p.turnNumber >= zone.createdOnTurn,
   );
 
+  const ridgeFit = preset.readsRidgeMasking ? readRidgeMasking(view, zone) : null;
+
   const xs: number[] = [];
   const zs: number[] = [];
+  const weights: number[] = [];
   for (let i = 0; i < SCOOT_PREDICTION_SAMPLES; i += 1) {
     // Always draw the same eight numbers so the PRNG stream does not depend on which guesses survive.
     const fireAngle = prng.next() * Math.PI * 2;
@@ -732,8 +785,10 @@ function predictScootedTarget(
     const extraAngle = prng.next() * Math.PI * 2;
     const extraDist = prng.next() * maxScoot;
 
-    let x = zone.center.x + Math.cos(fireAngle) * fireDist;
-    let z = zone.center.z + Math.sin(fireAngle) * fireDist;
+    const fireX = zone.center.x + Math.cos(fireAngle) * fireDist;
+    const fireZ = zone.center.z + Math.sin(fireAngle) * fireDist;
+    let x = fireX;
+    let z = fireZ;
     if (!stays) {
       x += Math.cos(scootAngle) * scootDist;
       z += Math.sin(scootAngle) * scootDist;
@@ -769,20 +824,28 @@ function predictScootedTarget(
     }
     xs.push(x);
     zs.push(z);
+    weights.push(ridgeFit ? ridgeFit(fireX, fireZ) : 1);
   }
   if (xs.length < SCOOT_PREDICTION_MIN_SAMPLES) return null;
 
   let bestScore = -1;
   let target: Vec2 = { x: clampPlayable(xs[0]!), z: clampPlayable(zs[0]!) };
-  const candidates = Math.min(xs.length, SCOOT_PREDICTION_AIM_CANDIDATES);
-  for (let c = 0; c < candidates; c += 1) {
+  // The likeliest guesses are tried as aim points. The sort is stable, so without a ridge to read
+  // they are simply the first ones drawn.
+  const candidates = xs
+    .map((_, i) => i)
+    .sort((a, b) => weights[b]! - weights[a]!)
+    .slice(0, SCOOT_PREDICTION_AIM_CANDIDATES);
+  let totalWeight = 0;
+  for (const weight of weights) totalWeight += weight;
+  for (const c of candidates) {
     const cx = clampPlayable(xs[c]!);
     const cz = clampPlayable(zs[c]!);
     let score = 0;
     for (let i = 0; i < xs.length; i += 1) {
       const d = Math.hypot(xs[i]! - cx, zs[i]! - cz);
       if (d < blastRadiusMeters) {
-        score += 1 - SCOOT_PREDICTION_EDGE_DISCOUNT * (d / blastRadiusMeters);
+        score += weights[i]! * (1 - SCOOT_PREDICTION_EDGE_DISCOUNT * (d / blastRadiusMeters));
       }
     }
     if (score > bestScore) {
@@ -790,7 +853,7 @@ function predictScootedTarget(
       target = { x: cx, z: cz };
     }
   }
-  return { target, coverage: bestScore / xs.length };
+  return { target, coverage: bestScore / totalWeight };
 }
 
 /**
@@ -1014,6 +1077,9 @@ export function chooseAiScootDestination(
   // High ground sharpens a Radar Truck's next Overclock; the guns do not care.
   const highGroundWeight = hasRadar(unit.unitClass) ? RADAR_HIGH_GROUND_WEIGHT : 0;
 
+  const maxRidgeGain = COUNTER_BATTERY_CONFIG.ridgeMaskingMaxMultiplier - 1;
+  const ridgeScorePerMultiplier = maxRidgeGain > 0 ? preset.ridgeCoverWeight / maxRidgeGain : 0;
+
   // Build quick set of steep-adjacent cells so AI avoids parking right inside a future Pin trap
   const steepCells = new Set<number>();
   for (const edge of field.steepEdges) {
@@ -1076,6 +1142,12 @@ export function chooseAiScootDestination(
         } else {
           score += Math.min(28, (sibDist - 26) * 0.7);
         }
+      }
+
+      // Standard / Veteran: the next shot from behind a ridge gives the opponent a wider Origin Zone
+      if (ridgeScorePerMultiplier > 0) {
+        const ridge = computeRidgeMultiplier(view.terrain.heights, x, z, unit.side);
+        score += (ridge - 1) * ridgeScorePerMultiplier;
       }
 
       // Veteran: avoid predictable straight-line Scoot tracks
@@ -1163,14 +1235,14 @@ function readOpposingRadar(view: FactionView): OpposingRadar {
   if (!view.opposingUnits.some((u) => hasRadar(u.unitClass) && u.visibility === 'hidden')) {
     return 'lost';
   }
-  return view.intel.originZones.some((z) => hasRadar(z.unitClass) && z.ageTurns === 0)
-    ? 'overclocked'
-    : 'passive';
+  return seesOpposingOverclock(view) ? 'overclocked' : 'passive';
 }
 
 /**
  * How badly placed a Unit is if it ends the turn where it stands, from the size of the Origin
- * Zone the opponent holds on it (its own Lock Level and class say how big: ADR-0002).
+ * Zone the opponent holds on it (its own Lock Level and class say how big: ADR-0002). Radar Masking
+ * is left out on purpose: an AI that trusts its cover sits still too long, and lost 5 to 10 points on
+ * Standard for it (issue #106).
  */
 function exposureOf(
   unit: FriendlyUnitView,

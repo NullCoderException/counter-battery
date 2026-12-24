@@ -57,6 +57,7 @@ import {
   normalizeDraftAim,
   projectHudState,
   projectInteractionState,
+  readHoveredRadarMasking,
   toggleMapPinAt,
 } from './session-state';
 import { createSettingsStore, type SettingsStore } from './settings-store';
@@ -304,7 +305,15 @@ export function createAppCoordinator(
   const syncAll = (): void => {
     if (disposed) return;
     const preview = computeCurrentAimPreview();
-    renderer.syncView(getRenderView(), projectInteractionState(session, preview, getRevealModel()));
+    renderer.syncView(
+      getRenderView(),
+      projectInteractionState(
+        session,
+        preview,
+        getRevealModel(),
+        readHoveredRadarMasking(currentView, session),
+      ),
+    );
     hud.update(projectHud(preview));
   };
 

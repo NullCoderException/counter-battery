@@ -418,8 +418,24 @@ export const COUNTER_BATTERY_CONFIG = {
   originZoneMinRadiusMeters: 6,
   /** Acoustic Fallback: how much wider the zones are that a side without a living Radar Truck gets. */
   acousticFallbackMultiplier: 1.65,
-  /** Cap on everything that widens a zone, taken together: fallback now, ridge masking (#106) and Chaff (#107) later. */
+  /** Cap on everything that widens a zone, taken together: fallback, Radar Masking, and Chaff (#107) later. */
   maxOriginZoneWideningMultiplier: 2.0,
+  /**
+   * Radar Masking (issue #106): how much wider the Origin Zone gets of a Unit with high ground
+   * between it and the opposing half. From its muzzle, rays fan out towards that half; each finds how
+   * high the terrain rises along it, and the mean of those angles sets the multiplier. It climbs
+   * smoothly from 1 at `ridgeMaskingMinHorizonDeg` to `ridgeMaskingMaxMultiplier` at
+   * `ridgeMaskingFullHorizonDeg`, and never drops below 1.
+   */
+  ridgeMaskingMaxMultiplier: 1.5,
+  ridgeMaskingMinHorizonDeg: 7,
+  ridgeMaskingFullHorizonDeg: 15,
+  ridgeMaskingFanHalfAngleDeg: 45,
+  ridgeMaskingFanRays: 7,
+  ridgeMaskingMuzzleHeightMeters: 2.5,
+  /** From these multipliers up the HUD calls a spot `Partial` and `Masked`. */
+  ridgeMaskingPartialMultiplier: 1.1,
+  ridgeMaskingMaskedMultiplier: 1.35,
   /** High-Gain Overclock with the Radar Truck at or below the playable mean elevation. */
   overclockMultiplier: 0.55,
   /** High-Gain Overclock with the Radar Truck `overclockHighGroundMeters` or more above it. */
@@ -522,7 +538,8 @@ export interface AiDifficultyConfig {
   /**
    * With `scootPrediction`, shoot at the opposing MLRS's Origin Zone ahead of the Howitzer's. Both
    * can shoot and get clear every turn (ADR-0006), but the MLRS has fewer hit points and gives off
-   * the tighter zone, so it is the quicker kill. Unused without `scootPrediction`.
+   * the tighter zone, so it is the quicker kill. Standard does so too since #106, because Radar
+   * Masking helps the tight MLRS zone most. Unused without `scootPrediction`.
    */
   readonly mlrsFocus: boolean;
   /**
@@ -533,6 +550,16 @@ export interface AiDifficultyConfig {
   readonly overclockWorth: number;
   /** Added to the ladder score of an EM Origin Zone: how eagerly the AI hunts the Radar Truck. */
   readonly emZoneFocus: number;
+  /**
+   * Radar Masking (issue #106): score of a fully masked spot over an exposed one when the AI picks a
+   * Scoot destination. Clearing the Lock is worth 110 there, and a Crater costs 24. 0 ignores cover.
+   */
+  readonly ridgeCoverWeight: number;
+  /**
+   * With `scootPrediction`: when an Origin Zone is wider than its class and Lock Level explain, look
+   * for the firing point where Radar Masking would have made it that wide.
+   */
+  readonly readsRidgeMasking: boolean;
 }
 
 /** Side-neutral opposing-turn playback beat timings (ADR-0005). */
@@ -605,12 +632,14 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     mlrsFocus: false,
     overclockWorth: 0.12,
     emZoneFocus: 0,
+    ridgeCoverWeight: 0,
+    readsRidgeMasking: false,
   },
   standard: {
     preset: 'standard',
     label: 'Standard',
     windCompensationFactor: 0.85,
-    aimGroundSpreadMeters: 15,
+    aimGroundSpreadMeters: 12,
     exposureAversion: 0.63,
     planNoise: 0.2,
     avoidPredictableTracks: false,
@@ -622,9 +651,11 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPrediction: true,
     scootPredictionFarBias: 0,
     scootDistanceWeight: 1,
-    mlrsFocus: false,
+    mlrsFocus: true,
     overclockWorth: 0.3,
     emZoneFocus: 40,
+    ridgeCoverWeight: 20,
+    readsRidgeMasking: false,
   },
   veteran: {
     preset: 'veteran',
@@ -645,6 +676,8 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     mlrsFocus: true,
     overclockWorth: 0.42,
     emZoneFocus: 40,
+    ridgeCoverWeight: 20,
+    readsRidgeMasking: true,
   },
 } as const;
 
@@ -1327,6 +1360,21 @@ export interface ScootPathSample {
   readonly clearsScootLock: boolean;
 }
 
+/** HUD summary of Radar Masking (`COUNTER_BATTERY_CONFIG.ridgeMasking*Multiplier`). */
+export type RadarCover = 'exposed' | 'partial' | 'masked';
+
+/** What Radar Masking does for a friendly Unit at one spot (issue #106). */
+export interface RadarMaskingReadout {
+  readonly cover: RadarCover;
+  /** How many times wider terrain makes the Origin Zone of a shot from here; 1 when exposed. */
+  readonly multiplier: number;
+  /**
+   * The viewer holds a Fresh EM Origin Zone, so the opposing radar is Overclocked and sees past
+   * ridges this turn: `multiplier` will not apply.
+   */
+  readonly defeatedByOverclock: boolean;
+}
+
 export type CreateMatchFn = (config: MatchConfig) => MatchEngine;
 export type RestoreMatchFn = (snapshot: MatchSnapshot) => MatchEngine;
 export type CreateAiCommanderFn = (config: AiCommanderConfig) => AiCommander;
@@ -1340,3 +1388,9 @@ export type SolveAimForTargetFn = (
 ) => SolveAimResult;
 export type ComputeScootFieldFn = (view: FactionView, unitId: UnitId) => ScootField;
 export type SampleScootPathFn = (field: ScootField, destination: Vec2) => ScootPathSample;
+/** Radar Masking of a friendly Unit where it stands, or `at` another spot; `null` for a destroyed or unknown Unit. */
+export type ReadRadarMaskingFn = (
+  view: FactionView,
+  unitId: UnitId,
+  at?: Vec2,
+) => RadarMaskingReadout | null;

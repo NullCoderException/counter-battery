@@ -65,6 +65,12 @@ export interface RulesetOverrides {
     | 'overclockMultiplier'
     | 'overclockHighGroundMultiplier'
     | 'overclockHighGroundMeters'
+    | 'ridgeMaskingMaxMultiplier'
+    | 'ridgeMaskingMinHorizonDeg'
+    | 'ridgeMaskingFullHorizonDeg'
+    | 'ridgeMaskingFanHalfAngleDeg'
+    | 'ridgeMaskingFanRays'
+    | 'ridgeMaskingMuzzleHeightMeters'
   >;
   readonly wind?: NumericLeaves<typeof WIND_CONFIG>;
   /** Command Pips per turn (issue #111). The Fair AI plans for whatever number it is given. */
@@ -115,7 +121,7 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'baseline',
     description:
-      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19), Battery Command Pips and the Fair AI presets re-derived for the Radar Truck (issues #111 and #112).',
+      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19), Battery Command Pips and the Fair AI presets re-derived for Radar Masking (issues #111, #112 and #106).',
     overrides: {},
   },
   {
@@ -239,6 +245,15 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
           scootPredictionFarBias: 0.5,
         },
       },
+    },
+  },
+  {
+    name: 'no-ridge-masking',
+    description:
+      'Current defaults without Radar Masking (issue #106): terrain never widens an Origin Zone, and the Fair AI does not look for cover.',
+    overrides: {
+      counterBattery: { ridgeMaskingMaxMultiplier: 1 },
+      aiDifficulty: { standard: { ridgeCoverWeight: 0 }, veteran: { ridgeCoverWeight: 0 } },
     },
   },
   {

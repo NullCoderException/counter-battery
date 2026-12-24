@@ -11,6 +11,7 @@ import {
   type FactionView,
   type FriendlyUnitView,
   type TurnCommand,
+  type Vec2,
 } from '../../src/contracts/sim';
 import type { ArmedUnitClass } from './match-log';
 import type { ActionCommand, BotSetup, PlaytestBot } from './bots';
@@ -33,9 +34,21 @@ export const livingGuns = (view: FactionView) =>
 const canClearForFree = (unit: FriendlyUnitView) =>
   unit.remainingBudgetMeters >= unit.scootClearanceRadiusMeters;
 
-export function scoot(view: FactionView, unit: FriendlyUnitView | undefined, setup: BotSetup): TurnCommand | null {
+export type DestinationBonus = (view: FactionView, unit: FriendlyUnitView, at: Vec2) => number;
+
+export function scoot(
+  view: FactionView,
+  unit: FriendlyUnitView | undefined,
+  setup: BotSetup,
+  bonus?: DestinationBonus,
+): TurnCommand | null {
   if (!unit || (view.remainingCommandPips < 1 && !canClearForFree(unit))) return null;
-  const destination = chooseScootDestination(view, unit, setup.rng);
+  const destination = chooseScootDestination(
+    view,
+    unit,
+    setup.rng,
+    bonus && ((at) => bonus(view, unit, at)),
+  );
   return destination ? { type: 'move', unitId: unit.id, destination } : null;
 }
 
@@ -61,6 +74,8 @@ export interface ShootAndScootVariant {
   readonly only?: ArmedUnitClass;
   /** Intel to shoot at, best first, instead of the freshest. */
   readonly rankTargets?: (view: FactionView) => readonly TargetCandidate[];
+  /** What a Scoot destination is worth beyond getting clear, in points of `chooseScootDestination`. */
+  readonly destinationBonus?: DestinationBonus;
   /** Asked before every order; a command replaces what the bot would do next, `null` leaves it be. */
   readonly interject?: (
     view: FactionView,
@@ -74,6 +89,7 @@ export function createShootAndScoot({
   description,
   only,
   rankTargets = collectTargets,
+  destinationBonus,
   interject,
 }: ShootAndScootVariant): PlaytestBot {
   return {
@@ -86,7 +102,7 @@ export function createShootAndScoot({
         const last = done.at(-1);
         if (last?.type === 'fire') {
           const shooter = view.friendlyUnits.find((u) => u.id === last.unitId);
-          return scoot(view, shooter, setup) ?? reloadWithSparePip(view) ?? END_TURN;
+          return scoot(view, shooter, setup, destinationBonus) ?? reloadWithSparePip(view) ?? END_TURN;
         }
         if (last && last.type !== 'reload' && last.type !== 'overclock_radar') return END_TURN;
         if (view.remainingCommandPips < 1) return END_TURN;
@@ -108,7 +124,7 @@ export function createShootAndScoot({
         if (shot) return { type: 'fire', unitId: shot.unit.id, aim: shot.aim };
         return (
           (last ? null : reloadWithSparePip(view)) ??
-          scoot(view, units.find(isExposed), setup) ??
+          scoot(view, units.find(isExposed), setup, destinationBonus) ??
           END_TURN
         );
       },

@@ -21,8 +21,11 @@ import {
   type DifficultyPreset,
   type FactionView,
   type FriendlyUnitView,
+  type RadarMaskingReadout,
+  type UnitId,
   type Vec2,
 } from '../contracts/sim';
+import { readRadarMasking } from '../sim';
 
 export const MAP_PIN_HIT_RADIUS_METERS = 4.5;
 
@@ -121,10 +124,31 @@ export function createInitialSessionState(
   };
 }
 
+/** Radar Masking where the hovered Scoot would end (issue #106), from the player's own view. */
+export function readHoveredRadarMasking(
+  view: FactionView,
+  session: ClientSessionState,
+): RadarMaskingReadout | null {
+  const path = session.hoveredScootPath;
+  const destination = path?.valid ? path.waypoints.at(-1) : undefined;
+  if (!destination || session.selectedUnitId === null) return null;
+  return readRadarMasking(view, session.selectedUnitId, destination);
+}
+
+function readBatteryRadarMasking(view: FactionView): Partial<Record<UnitId, RadarMaskingReadout>> {
+  const out: Partial<Record<UnitId, RadarMaskingReadout>> = {};
+  for (const unit of view.friendlyUnits) {
+    const readout = readRadarMasking(view, unit.id);
+    if (readout) out[unit.id] = readout;
+  }
+  return out;
+}
+
 export function projectInteractionState(
   session: ClientSessionState,
   aimPreview: AimPreviewResult | null,
   revealModel: RevealOverlayModel | null = null,
+  hoveredRadarMasking: RadarMaskingReadout | null = null,
 ): InteractionState {
   const lastShot = session.selectedUnitId
     ? session.lastShotByUnit[session.selectedUnitId] ?? null
@@ -139,6 +163,7 @@ export function projectInteractionState(
     ghostArcPoints: lastShot ? lastShot.previewPoints : null,
     scootField: session.cachedScootField,
     hoveredScootPath: session.hoveredScootPath,
+    hoveredRadarMasking,
     hoveredTerrainPoint: session.hoveredTerrainPoint,
     playbackPhase: session.playbackPhase,
     inspectingBattlefield: session.inspectingBattlefield,
@@ -263,6 +288,8 @@ export function projectHudState(
     lastShotAim: lastShot,
     showGhostArc: session.showGhostArc,
     hoveredScootPath: session.hoveredScootPath,
+    hoveredRadarMasking: readHoveredRadarMasking(view, session),
+    radarMasking: readBatteryRadarMasking(view),
     hotkeyOverlayOpen: session.hotkeyOverlayOpen,
     matchStartOpen: session.matchStartOpen,
     matchOutcome: view.matchOutcome,

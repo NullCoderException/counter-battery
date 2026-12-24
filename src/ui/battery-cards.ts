@@ -1,6 +1,17 @@
 import type { HudHandlers, HudState } from '../contracts/client';
-import { hasRadar, unitDisplayName, type FriendlyUnitView } from '../contracts/sim';
-import { createPinnedCardPill, formatPipCost } from './scoot-controls';
+import {
+  hasRadar,
+  unitDisplayName,
+  type FriendlyUnitView,
+  type RadarMaskingReadout,
+  type UnitId,
+} from '../contracts/sim';
+import {
+  createPinnedCardPill,
+  formatPipCost,
+  isCoverDefeated,
+  RADAR_COVER_LABELS,
+} from './scoot-controls';
 
 export interface BatteryCardsView {
   readonly element: HTMLElement;
@@ -36,6 +47,24 @@ function stateBadgeLabel(state: CardState): string {
     case 'overclocked':
       return 'HIGH-GAIN';
   }
+}
+
+/** How well terrain hides a Unit from the enemy radar where it stands (Radar Masking, issue #106). */
+function createCoverPill(unitId: UnitId, masking: RadarMaskingReadout): HTMLSpanElement {
+  const defeated = isCoverDefeated(masking);
+  const pill = document.createElement('span');
+  const tone = defeated || masking.cover === 'exposed' ? 'muted' : 'cover';
+  pill.className = `cb-unit-pill cb-unit-pill--${tone}`;
+  pill.dataset.unitCover = unitId;
+  pill.dataset.cover = masking.cover;
+  pill.dataset.defeated = defeated ? 'true' : 'false';
+  pill.textContent = defeated ? 'Cover: No Help' : `Cover: ${RADAR_COVER_LABELS[masking.cover]}`;
+  pill.title = defeated
+    ? 'The enemy radar is Overclocked and sees past ridges: cover will not help this turn.'
+    : masking.cover === 'exposed'
+      ? 'No high ground between this Unit and the enemy half: its Origin Zone gets no wider.'
+      : `High ground in front of this Unit makes its Origin Zone ${masking.multiplier.toFixed(1)} times wider.`;
+  return pill;
 }
 
 export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
@@ -219,10 +248,12 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
                 unit.counterBatteryLockLevel === 3 ? 'cb-unit-pill--danger' : 'cb-unit-pill--warn'
               }`;
               clearancePill.dataset.unitLockStatus = 'exposed';
-              clearancePill.textContent = 'Exposed';
+              clearancePill.textContent = 'No Lock Reset';
             }
             refs.pills.appendChild(clearancePill);
           }
+          const masking = hudState.radarMasking?.[unit.id];
+          if (masking) refs.pills.appendChild(createCoverPill(unit.id, masking));
         }
       }
 

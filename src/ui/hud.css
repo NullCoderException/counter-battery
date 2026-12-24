@@ -625,6 +625,13 @@
   color: #fde68a;
 }
 
+/* Radar Masking (#106): green ground, not the cyan of movement or the mint of Lock Reset. */
+.cb-unit-pill--cover {
+  background: rgba(132, 204, 22, 0.18);
+  border: 1px solid rgba(132, 204, 22, 0.45);
+  color: #d9f99d;
+}
+
 /* Top-right ? Hotkey Cheat-Sheet trigger & modal (#39 AC5) */
 .cb-hotkey-btn {
   pointer-events: auto;
@@ -1915,6 +1922,21 @@
 .cb-scoot-panel__hover[data-state='invalid'],
 .cb-scoot-panel__hover[data-state='pinned'] {
   color: #fca5a5;
+}
+
+.cb-scoot-panel__cover {
+  font-size: 11px;
+  line-height: 1.3;
+  color: #94a3b8;
+}
+
+.cb-scoot-panel__cover[hidden] {
+  display: none;
+}
+
+.cb-scoot-panel__cover[data-cover='partial'][data-defeated='false'],
+.cb-scoot-panel__cover[data-cover='masked'][data-defeated='false'] {
+  color: #bef264;
 }
 
 /* Map Pin tool panel (#80) */

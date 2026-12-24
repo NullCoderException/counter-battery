@@ -195,8 +195,8 @@ describe('quiet-run and no-fire metrics (issue #119)', () => {
   });
 
   it('counts a match capped before any HP loss as one quiet run of the capped length', () => {
-    // Splash too small to hurt anything: every round is quiet, so the run ends only at the cap.
-    const harmless = { splashRadiusMeters: 0.001 };
+    // Neither a hit nor Splash hurts anything: every round is quiet, so the run ends only at the cap.
+    const harmless = { splashRadiusMeters: 0.001, directHitDamage: 0 };
     const restore = applyRulesetOverrides({ unitProfiles: { howitzer: harmless, mlrs: harmless } });
     try {
       const m = runMatch({

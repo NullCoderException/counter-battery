@@ -4,11 +4,12 @@
  *
  * Usage: npm run balance -- [--mode bot-vs-ai|ai-vs-ai] [--matches N] [--seed S] [--max-rounds R]
  *          [--audit] [--ruleset baseline,candidate-a,...] [--overrides '<RulesetOverrides JSON>']
- *   bot-vs-ai (default): [--difficulty recruit,standard,veteran] [--wind on|off|both]
+ *   bot-vs-ai (default): [--difficulty recruit,standard,veteran] [--wind on|off|both] [--by-archetype]
  *          [--bot always-scoot,...] or its older form [--scoot never,always,half]
  *   ai-vs-ai: [--matchup standard:standard,veteran:standard,...] [--swap-sides]
  *   npm run balance -- --list-rulesets | --list-bots
  *
+ * `--by-archetype` follows every cell with the same matches split by Battlefield archetype.
  * `--matches` counts seeds. With `--swap-sides` each seed is played 2 or 4 times (see `duel.ts`).
  *
  * Stdout is deterministic for a given argument set; timing goes to stderr.
@@ -51,7 +52,7 @@ const MODES = ['bot-vs-ai', 'ai-vs-ai'] as const;
 
 /** Flags that only mean something in one mode; using one in the other is an error. */
 const MODE_FLAGS: Readonly<Record<(typeof MODES)[number], readonly string[]>> = {
-  'bot-vs-ai': ['--difficulty', '--scoot', '--bot', '--wind'],
+  'bot-vs-ai': ['--difficulty', '--scoot', '--bot', '--wind', '--by-archetype'],
   'ai-vs-ai': ['--matchup', '--swap-sides'],
 };
 
@@ -76,6 +77,8 @@ export interface BalanceOptions {
   readonly wind: 'on' | 'off' | 'both';
   readonly matchups: readonly Matchup[];
   readonly swapSides: boolean;
+  /** Also summarize the matches of each Battlefield archetype on their own (`bot-vs-ai`). */
+  readonly byArchetype: boolean;
   /** Also print the worst seeds of every cell. */
   readonly audit: boolean;
   readonly rulesets: readonly string[];
@@ -93,6 +96,7 @@ export const DEFAULT_OPTIONS: BalanceOptions = {
   wind: 'on',
   matchups: DEFAULT_MATCHUPS,
   swapSides: false,
+  byArchetype: false,
   audit: false,
   rulesets: ['baseline'],
   customOverrides: null,
@@ -147,6 +151,9 @@ export function parseArgs(
         break;
       case '--swap-sides':
         opts = { ...opts, swapSides: true };
+        break;
+      case '--by-archetype':
+        opts = { ...opts, byArchetype: true };
         break;
       case '--audit':
         opts = { ...opts, audit: true };
@@ -318,6 +325,13 @@ function playBotCells(opts: BalanceOptions, seeds: readonly number[]): CellRepor
       );
       const cell = summarize(difficulty, profile.name, records);
       cells.push(cell);
+      if (opts.byArchetype) {
+        for (const archetype of [...new Set(records.map((m) => m.log.archetype))].sort()) {
+          const subset = records.filter((m) => m.log.archetype === archetype);
+          const label = `${profile.name}, ${archetype} (${subset.length})`;
+          cells.push(summarize(difficulty, label, subset));
+        }
+      }
       noteRejections(cell.shape.label, records.map((m) => m.log));
       if (opts.audit) {
         audits.push(formatAudit(cell.shape.label, records.map(botAuditEntry)));

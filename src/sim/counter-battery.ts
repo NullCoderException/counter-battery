@@ -14,6 +14,7 @@ import {
 import { recordIssuedOriginZone } from './history';
 import { computeOriginZoneRadiusMeters, overclockMultiplierAt } from './origin-zone-radius';
 import type { Prng } from './prng';
+import { computeRidgeMultiplier } from './radar-masking';
 import { computePlayableMeanElevation, sampleHeight } from './terrain';
 import type {
   InternalMatchState,
@@ -149,14 +150,15 @@ function plotOriginZone(
   unit.counterBatteryLockLevel = nextLock;
   unit.lastFiredPosition = { x: unit.x, z: unit.z };
 
+  const overclock = activeOverclockMultiplier(state, observerSide);
   const radiusMeters = computeOriginZoneRadiusMeters({
     unitClass: unit.unitClass,
     lockLevel: nextLock,
     observerHasRadar,
-    // High gain sharpens the fix on a shot. It does nothing for another radar's emission.
-    overclockMultiplier: hasRadar(unit.unitClass)
-      ? null
-      : activeOverclockMultiplier(state, observerSide),
+    // High gain sharpens the fix on a shot. On another radar's emission it only sees past ridges.
+    overclockMultiplier: hasRadar(unit.unitClass) ? null : overclock,
+    ridgeMultiplier:
+      overclock === null ? computeRidgeMultiplier(state.heights, unit.x, unit.z, unit.side) : 1,
   });
   const center = sampleOriginZoneCenter({ x: unit.x, z: unit.z }, radiusMeters, state.prng);
 

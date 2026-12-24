@@ -141,6 +141,10 @@ describe('Scoot diorama overlay, persistent PINNED ring/badge, and Unit movement
     expect(hovered.valid).toBe(true);
     expect(hovered.clearsScootLock).toBe(true);
     expect(formatRemainingBudgetLabel(hovered)).toBe('0 ◆ · 12m left · ✓');
+    const masked = { cover: 'masked', multiplier: 1.4, defeatedByOverclock: false } as const;
+    expect(formatRemainingBudgetLabel(hovered, masked)).toBe('0 ◆ · 12m left · ✓ · Masked');
+    expect(formatRemainingBudgetLabel(hovered, { ...masked, cover: 'exposed' })).not.toContain('sked');
+    expect(formatRemainingBudgetLabel(hovered, { ...masked, defeatedByOverclock: true })).not.toContain('sked');
 
     expect(buildScootFootprintFillPositions(field, view.terrain).length).toBeGreaterThan(0);
     expect(buildScootPerimeterPositions(field, view.terrain).length).toBeGreaterThan(0);

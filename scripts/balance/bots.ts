@@ -30,6 +30,7 @@ import type {
 import type { SideActor } from './match-log';
 import { PIP_EXPLOIT_BOTS, SHOOT_AND_SCOOT } from './pip-bots';
 import { RADAR_BALANCED_BOTS, RADAR_EXPLOIT_BOTS } from './radar-bots';
+import { RIDGE_BALANCED_BOTS, RIDGE_EXPLOIT_BOTS } from './ridge-bots';
 import { createScootBot, SCOOT_POLICIES, type ScootPolicy } from './player-bot';
 import type { Rng } from './rng';
 
@@ -61,7 +62,11 @@ export const REFERENCE_BOTS: readonly PlaytestBot[] = SCOOT_POLICIES.map(createS
  * Bots that play a mechanic the way it is meant to be played. They are reported beside the
  * reference bots and, unlike exploit bots, are not held to "no better than the scooter".
  */
-export const BALANCED_BOTS: readonly PlaytestBot[] = [SHOOT_AND_SCOOT, ...RADAR_BALANCED_BOTS];
+export const BALANCED_BOTS: readonly PlaytestBot[] = [
+  SHOOT_AND_SCOOT,
+  ...RADAR_BALANCED_BOTS,
+  ...RIDGE_BALANCED_BOTS,
+];
 
 /** Every registered bot. Exploit bots go last. */
 export const BOTS: readonly PlaytestBot[] = [
@@ -69,6 +74,7 @@ export const BOTS: readonly PlaytestBot[] = [
   ...BALANCED_BOTS,
   ...PIP_EXPLOIT_BOTS,
   ...RADAR_EXPLOIT_BOTS,
+  ...RIDGE_EXPLOIT_BOTS,
 ];
 
 export function findBot(name: string): PlaytestBot {

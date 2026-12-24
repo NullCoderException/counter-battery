@@ -12,8 +12,9 @@ export interface OriginZoneRadiusInput {
   readonly observerHasRadar: boolean;
   /** `overclockMultiplierAt` while that truck runs in High-Gain Mode, else `null`. */
   readonly overclockMultiplier: number | null;
-  /** Ridge masking (#106) and Chaff (#107) widen a zone. 1 until those tickets land. */
+  /** Radar Masking of the firing point (`computeRidgeMultiplier`). An Overclock sees past it. */
   readonly ridgeMultiplier?: number;
+  /** Chaff (#107) widens a zone. 1 until that ticket lands. */
   readonly chaffMultiplier?: number;
 }
 

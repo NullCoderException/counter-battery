@@ -197,9 +197,15 @@ export function chooseShot(
 /**
  * Picks a reachable Scoot destination past the unit's lock-reset ring, away from the rest of its
  * Battery. It reaches as far as the Movement Budget already bought plus one top-up, so the move
- * costs a Command Pip unless budget is left over.
+ * costs a Command Pip unless budget is left over. `bonusAt` adds to the score of a destination; the
+ * rest of the score spans about 60 points.
  */
-export function chooseScootDestination(view: FactionView, unit: FriendlyUnitView, rng: Rng): Vec2 | null {
+export function chooseScootDestination(
+  view: FactionView,
+  unit: FriendlyUnitView,
+  rng: Rng,
+  bonusAt: (destination: Vec2) => number = () => 0,
+): Vec2 | null {
   if (unit.destroyed || unit.isPinned) return null;
   const field = computeScootField(view, unit.id);
   if (field.isPinned || field.reachBudgetMeters < 2) return null;
@@ -228,7 +234,7 @@ export function chooseScootDestination(view: FactionView, unit: FriendlyUnitView
         );
         score += d < 30 ? (d - 30) * 2 : Math.min(10, (d - 30) * 0.3);
       }
-      score += rng.next() * 6;
+      score += rng.next() * 6 + bonusAt({ x, z });
       scored.push({ dest: { x, z }, score });
     }
   }
