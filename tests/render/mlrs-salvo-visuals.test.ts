@@ -160,7 +160,7 @@ describe('MLRS rocket ordnance visuals, Salvo dispersion ring, and stowed Reload
       destroyed: false,
       movementBudgetMeters: profile.movementBudgetMeters,
       remainingBudgetMeters: profile.movementBudgetMeters,
-      reloadCooldownTurns: 0,
+      needsReload: false,
       isPinned: false,
       fireActionSpent: false,
       counterBatteryLockLevel: 1,

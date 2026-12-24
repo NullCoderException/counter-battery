@@ -34,7 +34,7 @@ function createScootFixture(options: {
       z: u.z,
       hp,
       remainingBudgetMeters: u.remainingBudgetMeters ?? profile.movementBudgetMeters,
-      reloadCooldownTurns: 0,
+      needsReload: false,
       isPinned: false,
       fireActionSpent: false,
       counterBatteryLockLevel: 1,

@@ -52,7 +52,7 @@ function makeFriendlyUnit(
     destroyed: false,
     movementBudgetMeters: profile.movementBudgetMeters,
     remainingBudgetMeters: profile.movementBudgetMeters,
-    reloadCooldownTurns: 0,
+    needsReload: false,
     isPinned: false,
     fireActionSpent: false,
     counterBatteryLockLevel: 1,

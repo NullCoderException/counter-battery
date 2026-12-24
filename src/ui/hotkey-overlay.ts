@@ -46,7 +46,9 @@ const HOTKEY_GROUPS: readonly HotkeyGroup[] = [
       { keys: 'Tab / Click Card or Hull', description: `Select friendly ${CLASS_PROFILES.map((p) => p.displayName).join(' or ')}` },
       { keys: 'M', description: 'Toggle Aim / Scoot mode' },
       { keys: 'P', description: 'Toggle Pin mode (place or remove chalk map pins)' },
-      { keys: 'LMB inside Cyan Footprint', description: 'Scoot activated Unit (Crater 1.75× · >32° blocked)' },
+      { keys: 'LMB inside Cyan Footprint', description: 'Scoot the selected Unit: 1 ◆ buys a Movement Budget, the rest of it is free' },
+      { keys: 'R', description: 'Reload an empty MLRS rack (1 ◆)' },
+      { keys: '◆ ◆', description: 'Command Pips per turn: Fire, Scoot and Reload cost 1 each, one Fire Action per Unit' },
     ],
   },
   {
@@ -57,7 +59,7 @@ const HOTKEY_GROUPS: readonly HotkeyGroup[] = [
       { keys: 'A / D · W / S · Q / E', description: 'Nudge Azimuth / Elevation / Power (hold Shift for fine 0.2 steps)' },
       { keys: 'L / G', description: 'Load previous firing solution / Toggle Ghost Arc' },
       { keys: 'Space / Fire', description: 'Fire Howitzer shell or 6-rocket MLRS Salvo' },
-      { keys: 'End Turn', description: 'End turn manually (confirms if Fire Action unused)' },
+      { keys: 'End Turn', description: 'End the turn (asks first while a Command Pip is unspent)' },
     ],
   },
   {

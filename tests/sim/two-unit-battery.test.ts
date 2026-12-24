@@ -147,7 +147,7 @@ function createCombatFixture(
     z: u.z,
     hp: u.hp,
     remainingBudgetMeters: UNIT_PROFILES[u.unitClass].movementBudgetMeters,
-    reloadCooldownTurns: 0,
+    needsReload: false,
     isPinned: false,
     fireActionSpent: false,
     counterBatteryLockLevel: 1,

@@ -18,7 +18,6 @@ export interface UnitMeshHandle {
     unit: FriendlyUnitView,
     draftAim: AimSolution | null,
     isSelected: boolean,
-    isStandby?: boolean,
     terrain?: TerrainView | null,
   ): void;
   /**
@@ -66,7 +65,6 @@ export function sampleHowitzerRecoilOffset(elapsedSec: number): number {
 }
 
 interface WeaponParts {
-  readonly hullMat: THREE.MeshStandardMaterial;
   readonly mountOffset: THREE.Vector3;
   /** Muzzle point in `weaponPivot` local space (the weapon fires along local -Z). */
   readonly muzzleLocal: THREE.Vector3;
@@ -228,7 +226,6 @@ function createHowitzerParts(
   disposables.materials.push(hullMat, trackMat, barrelMat);
 
   return {
-    hullMat,
     mountOffset: new THREE.Vector3(0, 1.55, 0),
     muzzleLocal: new THREE.Vector3(0, 0, -5.4),
     recoilGroup,
@@ -338,7 +335,6 @@ function createMlrsParts(
   disposables.materials.push(hullMat, podMat, wheelMat, visorMat, tubeMat);
 
   return {
-    hullMat,
     mountOffset: new THREE.Vector3(0, 1.25, 0.85),
     muzzleLocal: new THREE.Vector3(0, 0.2, -2.05),
     recoilGroup: null,
@@ -419,7 +415,7 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
     materials: [],
   };
 
-  const { hullMat, mountOffset, muzzleLocal, recoilGroup } =
+  const { mountOffset, muzzleLocal, recoilGroup } =
     unitClass === 'mlrs'
       ? createMlrsParts(chassisGroup, turretPivot, weaponPivot, disposables)
       : createHowitzerParts(chassisGroup, turretPivot, weaponPivot, disposables);
@@ -452,8 +448,6 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
 
   tagUnitId(group, unitId);
 
-  const baseHullColor = hullMat.color.clone();
-  const standbyHullColor = hullMat.color.clone().multiplyScalar(0.68);
   let lastX = 0;
   let lastZ = 0;
   let chassisHeadingRad = 0;
@@ -531,24 +525,20 @@ export function createUnitMesh(unitId: string, unitClass: UnitClass): UnitMeshHa
       unit: FriendlyUnitView,
       draftAim: AimSolution | null,
       isSelected: boolean,
-      isStandby = false,
       terrain: TerrainView | null = null,
     ): void {
       applySlopeAndSettle(unit.position.x, unit.position.y, unit.position.z, terrain);
       group.visible = !unit.destroyed;
 
       selectionRing.visible = isSelected;
-      ringMat.color.set(isStandby ? '#94a3b8' : '#38bdf8');
-      ringMat.opacity = isStandby ? 0.45 : 0.8;
-      hullMat.color.copy(isStandby ? standbyHullColor : baseHullColor);
 
-      const isReloading = !unit.destroyed && unit.reloadCooldownTurns > 0;
+      const isRackEmpty = !unit.destroyed && unit.needsReload;
       if (reloadCueSprite) {
-        reloadCueSprite.visible = isReloading;
+        reloadCueSprite.visible = isRackEmpty;
       }
 
-      if (isReloading && unitClass === 'mlrs') {
-        // Stow MLRS rocket pod flat along flatbed during Reload Cooldown
+      if (isRackEmpty && unitClass === 'mlrs') {
+        // Stow MLRS rocket pod flat along flatbed while its rack is empty
         aimTurretAt(0, 0);
       } else if (draftAim) {
         // Canonical compass azimuth: 0° = -Z, 90° = +X -> rotation.y = -azRad

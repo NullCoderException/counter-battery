@@ -209,7 +209,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     const engine = restoreMatch(snap);
     const ai = createAiCommander({ side: 'south', difficulty: 'standard', seed: 4040 });
     const southView = engine.getFactionView('south');
-    expect(southView.friendlyUnits.some((u) => !u.destroyed && u.reloadCooldownTurns === 0)).toBe(true);
+    expect(southView.friendlyUnits.some((u) => !u.destroyed && u.needsReload === false)).toBe(true);
     expect(diagnoseAiHoldFire(southView, 'standard')).toBe('no_intel');
     const summary = ai.playTurn(engine);
     expect(summary.fired).toBe(false);
@@ -321,7 +321,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
           z: -80,
           hp: 100,
           remainingBudgetMeters: UNIT_PROFILES.howitzer.movementBudgetMeters,
-          reloadCooldownTurns: 0,
+          needsReload: false,
           isPinned: false,
           fireActionSpent: false,
           counterBatteryLockLevel: 1,
@@ -336,7 +336,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
           z: -68,
           hp: 70,
           remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
-          reloadCooldownTurns: 0,
+          needsReload: false,
           isPinned: false,
           fireActionSpent: false,
           counterBatteryLockLevel: 1,
@@ -351,7 +351,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
           z: 80,
           hp: 0,
           remainingBudgetMeters: 0,
-          reloadCooldownTurns: 0,
+          needsReload: false,
           isPinned: false,
           fireActionSpent: false,
           counterBatteryLockLevel: 1,
@@ -366,7 +366,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
           z: 68,
           hp: 70,
           remainingBudgetMeters: UNIT_PROFILES.mlrs.movementBudgetMeters,
-          reloadCooldownTurns: 1,
+          needsReload: true,
           isPinned: false,
           fireActionSpent: false,
           counterBatteryLockLevel: 1,
@@ -435,7 +435,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
 
           const nView = engine.getFactionView('north');
           const shooter = nView.friendlyUnits.find(
-            (u) => !u.destroyed && u.reloadCooldownTurns === 0,
+            (u) => !u.destroyed && u.needsReload === false,
           );
           const target2d =
             nView.intel.impactContacts[0]?.position ??

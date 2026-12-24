@@ -46,14 +46,13 @@ const RELOAD_BEAT_SEC = 0.6;
 
 /**
  * Starts `side`'s turn (ADR-0006): a full Battery Command Pool, no Unit has fired, and no
- * Movement Budget is bought yet. Budget bought and not driven last turn is lost.
+ * Movement Budget is bought yet. Budget the other side bought and did not drive is lost.
  */
 function resetSideTurnResources(state: InternalMatchState, side: FactionSide): void {
   state.remainingCommandPips = BATTERY_COMMAND_CONFIG.pipsPerTurn;
   for (const unit of state.units) {
-    if (unit.side !== side) continue;
-    unit.fireActionSpent = false;
     unit.remainingBudgetMeters = 0;
+    if (unit.side === side) unit.fireActionSpent = false;
   }
 }
 

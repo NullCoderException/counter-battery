@@ -178,7 +178,7 @@ function isJsdomEnvironment(): boolean {
 }
 
 /**
- * Triangulates reachable Movement Budget cells (`costGrid[idx] <= remainingBudgetMeters`)
+ * Triangulates reachable Movement Budget cells (`costGrid[idx] <= reachBudgetMeters`, one Command Pip top-up included)
  * into terrain-draped triangles (`u + v <= 1` parity) elevated slightly above the surface.
  */
 export function buildScootFootprintFillPositions(
@@ -186,7 +186,7 @@ export function buildScootFootprintFillPositions(
   terrain: TerrainView,
   yOffset = 0.14,
 ): Float32Array {
-  const limit = field.remainingBudgetMeters + BUDGET_EPS;
+  const limit = field.reachBudgetMeters + BUDGET_EPS;
   const coords: number[] = [];
 
   for (let iz = PLAYABLE_MIN_CELL; iz <= PLAYABLE_MAX_CELL; iz += 1) {
@@ -253,7 +253,7 @@ export function buildRoughHatchPositions(
   terrain: TerrainView,
   yOffset = 0.22,
 ): Float32Array {
-  const limit = field.remainingBudgetMeters + BUDGET_EPS;
+  const limit = field.reachBudgetMeters + BUDGET_EPS;
   const coords: number[] = [];
   const inset = 0.28;
 
@@ -354,9 +354,11 @@ export function buildScootPathPositions(
   return out;
 }
 
+/** What the hovered Scoot costs in Command Pips and the Movement Budget it leaves. */
 export function formatRemainingBudgetLabel(sample: ScootPathSample): string {
   const left = Math.max(0, Math.round(sample.remainingBudgetMeters));
-  return sample.clearsScootLock ? `${left}m left · ✓` : `${left}m left`;
+  const text = `${sample.commandPipCost} ◆ · ${left}m left`;
+  return sample.clearsScootLock ? `${text} · ✓` : text;
 }
 
 /**
@@ -744,7 +746,6 @@ export function createScootOverlay(): ScootOverlayHandle {
       // Zero-fill friendly scoot-clearance ring centered strictly on the active/selected friendly Unit's own lastFiredPosition
       const selectedId =
         interactionState?.selectedUnitId ??
-        view.activatedUnitId ??
         view.friendlyUnits.find((u) => !u.destroyed)?.id ??
         null;
       const selectedUnit =
@@ -812,7 +813,7 @@ export function createScootOverlay(): ScootOverlayHandle {
 
       if (field !== lastFieldRef) {
         lastFieldRef = field;
-        const hasReachableFootprint = !field.isPinned && field.remainingBudgetMeters > 0;
+        const hasReachableFootprint = !field.isPinned && field.reachBudgetMeters > 0;
         updateBuffer(
           fillGeo,
           hasReachableFootprint ? buildScootFootprintFillPositions(field, view.terrain) : new Float32Array(0),

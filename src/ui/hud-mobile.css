@@ -380,7 +380,7 @@
 
 /* ---- Short portrait phones: every pixel of height goes back to the Battlefield ---- */
 @media (max-width: 760px) and (max-height: 720px) and (orientation: portrait) {
-  /* The battery card badge already says READY / ACTIVATED. */
+  /* The battery card badge already says READY / EMPTY / FIRED. */
   .cb-fire-dock__header {
     display: none;
   }

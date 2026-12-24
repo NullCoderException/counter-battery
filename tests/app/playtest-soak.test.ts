@@ -228,7 +228,7 @@ describe('full-match playtest soak (#121)', () => {
       expect(selected?.destroyed).toBe(false);
       const ready =
         !selected!.fireActionSpent &&
-        selected!.reloadCooldownTurns === 0 &&
+        selected!.needsReload === false &&
         (view.activatedUnitId === null || view.activatedUnitId === selected!.id);
       expect(button('fire').disabled).toBe(!ready);
     };
@@ -293,7 +293,7 @@ describe('full-match playtest soak (#121)', () => {
           if (renderer.view.matchOutcome !== null) return;
         }
         press(button('end-turn'));
-        if (hudState.confirmingHoldFire) press(button('end-turn'));
+        if (hudState.confirmingEndTurn) press(button('end-turn'));
         await afterStep();
         if (renderer.view.matchOutcome === null) expect(renderer.view.turnNumber).toBe(turn + 1);
       }

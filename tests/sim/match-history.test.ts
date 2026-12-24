@@ -57,7 +57,7 @@ function playScriptedMatch(engine: MatchEngine, southAi: AiCommander, maxRounds 
 
   for (let round = 0; round < maxRounds && engine.isMatchOver() === null; round += 1) {
     const view = engine.getFactionView('north');
-    const shooter = view.friendlyUnits.find((u) => u.hp > 0 && u.reloadCooldownTurns === 0);
+    const shooter = view.friendlyUnits.find((u) => u.hp > 0 && u.needsReload === false);
     const target = trueUnits(engine).find((u) => u.side === 'south' && u.hp > 0);
     if (shooter && target) {
       if (round % 3 === 1) {

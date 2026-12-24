@@ -1,6 +1,6 @@
 import type { HudHandlers, HudState } from '../contracts/client';
 import { unitDisplayName, type FriendlyUnitView } from '../contracts/sim';
-import { createPinnedCardPill } from './scoot-controls';
+import { createPinnedCardPill, formatPipCost } from './scoot-controls';
 
 export interface BatteryCardsView {
   readonly element: HTMLElement;
@@ -8,23 +8,20 @@ export interface BatteryCardsView {
   dispose(): void;
 }
 
-type CardState = 'active' | 'standby' | 'ready' | 'destroyed';
+type CardState = 'ready' | 'empty' | 'fired' | 'destroyed';
 
-function resolveCardState(unit: FriendlyUnitView, hudState: HudState): CardState {
+function resolveCardState(unit: FriendlyUnitView): CardState {
   if (unit.destroyed) return 'destroyed';
-  if (hudState.activatedUnitId === unit.id) return 'active';
-  if (hudState.activatedUnitId !== null && hudState.activatedUnitId !== unit.id) {
-    return 'standby';
-  }
-  return 'ready';
+  if (unit.fireActionSpent) return 'fired';
+  return unit.needsReload ? 'empty' : 'ready';
 }
 
 function stateBadgeLabel(state: CardState): string {
   switch (state) {
-    case 'active':
-      return 'ACTIVATED';
-    case 'standby':
-      return 'Standby';
+    case 'empty':
+      return 'EMPTY';
+    case 'fired':
+      return 'FIRED';
     case 'destroyed':
       return 'DESTROYED';
     case 'ready':
@@ -120,7 +117,7 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
       for (const unit of hudState.friendlyUnits) {
         seen.add(unit.id);
         const refs = getOrCreateCard(unit);
-        const state = resolveCardState(unit, hudState);
+        const state = resolveCardState(unit);
         const isSelected = hudState.selectedUnitId === unit.id;
 
         refs.button.dataset.unitState = state;
@@ -136,23 +133,20 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
           unit.movementBudgetMeters > 0
             ? Math.max(0, Math.min(100, (unit.remainingBudgetMeters / unit.movementBudgetMeters) * 100))
             : 0;
-        refs.budgetText.textContent = `${Math.round(unit.remainingBudgetMeters)} / ${unit.movementBudgetMeters} m`;
+        // A turn starts with no Movement Budget: until a Command Pip buys some, show what it would buy.
+        refs.budgetText.textContent =
+          unit.remainingBudgetMeters > 1e-3
+            ? `${Math.round(unit.remainingBudgetMeters)} m free`
+            : `Scoot ${unit.movementBudgetMeters} m · ${formatPipCost(1)}`;
         refs.budgetFill.style.width = `${budgetPct}%`;
 
         refs.pills.replaceChildren();
         if (!unit.destroyed) {
-          if (unit.fireActionSpent) {
-            const pill = document.createElement('span');
-            pill.className = 'cb-unit-pill cb-unit-pill--muted';
-            pill.textContent = 'FIRED';
-            refs.pills.appendChild(pill);
-          }
-          if (unit.reloadCooldownTurns > 0) {
+          if (unit.needsReload) {
             const pill = document.createElement('span');
             pill.className = 'cb-unit-pill cb-unit-pill--warn';
-            const turns = unit.reloadCooldownTurns;
-            pill.textContent = `Reloading · ${turns} ${turns === 1 ? 'turn' : 'turns'}`;
-            pill.dataset.unitReloading = unit.id;
+            pill.textContent = `Needs Reload · ${formatPipCost(1)}`;
+            pill.dataset.unitNeedsReload = unit.id;
             refs.pills.appendChild(pill);
           }
           if (unit.isPinned) {

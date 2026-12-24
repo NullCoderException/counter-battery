@@ -3,6 +3,7 @@ import type {
   RevealIssuedOriginZone,
   RevealImpactPoint,
   RevealOverlayModel,
+  RevealStepAction,
   RevealStepUnit,
   RevealScootTrack,
   RevealShotArc,
@@ -93,7 +94,18 @@ export function buildRevealStepModel(
   const impacts: RevealImpactPoint[] = [];
   const shotArcs: RevealShotArc[] = [];
   const projectileIds = new Set<string>();
+  const actions: RevealStepAction[] = [];
   for (const action of turn?.actions ?? []) {
+    const unitClass = units.find((u) => u.unitId === action.unitId)?.unitClass;
+    if (unitClass) {
+      actions.push({
+        type: action.type,
+        unitId: action.unitId,
+        unitClass,
+        commandPipCost: action.type === 'scoot' ? action.commandPipCost : 1,
+      });
+    }
+    if (action.type === 'reload') continue;
     if (action.type === 'scoot') {
       scootTracks.push({
         unitId: action.unitId,
@@ -146,6 +158,7 @@ export function buildRevealStepModel(
           (d) => d.turnNumber === turn.turnNumber && d.actingSide === turn.side,
         )
       : [],
+    pipSpends: whole.pipSpends,
     step: {
       stepIndex: index,
       turnNumber: turn?.turnNumber ?? 0,
@@ -153,6 +166,8 @@ export function buildRevealStepModel(
       wind: turn?.wind ?? null,
       units,
       shotArcs,
+      actions,
+      commandPipsSpent: turn?.commandPipsSpent ?? 0,
       issuedOriginZones,
       issuedImpactContacts,
     },

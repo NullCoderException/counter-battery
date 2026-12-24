@@ -71,7 +71,7 @@ function makeFriendlyUnit(overrides: Partial<FriendlyUnitView> = {}): FriendlyUn
     destroyed: false,
     movementBudgetMeters: 30,
     remainingBudgetMeters: 30,
-    reloadCooldownTurns: 0,
+    needsReload: false,
     isPinned: false,
     fireActionSpent: true,
     counterBatteryLockLevel: 1,
