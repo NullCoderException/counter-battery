@@ -238,7 +238,7 @@ describe('Incoming whistle (issue #82)', () => {
 });
 
 function scootOnlyAiTurnSnapshot(): MatchSnapshot {
-  // A solo AI MLRS on Reload Cooldown: its whole turn is a silent repositioning Scoot.
+  // A solo AI MLRS with an empty rack: its whole turn is a silent repositioning Scoot.
   const overrides: JsonObject =     {
         turnNumber: 3,
         activeSide: 'south',

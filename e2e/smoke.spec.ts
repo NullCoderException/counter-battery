@@ -65,6 +65,10 @@ test('plays one Howitzer shot and one AI turn from the Match-Start modal', async
   // End the turn and wait for the AI turn to resolve back to the player.
   const endTurnButton = page.locator('[data-hud-action="end-turn"]');
   await expect(endTurnButton).toBeEnabled();
+  // One Command Pip is left, so the first click only asks.
+  await expect(page.locator('[data-hud-command-pips]')).toHaveAttribute('data-pips-left', '1');
+  await endTurnButton.click();
+  await expect(endTurnButton).toHaveText('Leave 1 ◆ unspent?');
   await endTurnButton.click();
   await expect(statusBanner(page)).toHaveText('Turn 2 · NORTH', { timeout: 150_000 });
   await expectPlaybackIdle(page);

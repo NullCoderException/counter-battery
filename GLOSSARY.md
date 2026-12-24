@@ -13,36 +13,36 @@ An individual self-propelled artillery vehicle on the battlefield, either a Howi
 _Avoid_: Tank, piece, entity, actor, vehicle
 
 **Howitzer**:
-The slower, heavier-armored 155mm artillery unit that fires single precision shells with low radar signature and no reload cooldown.
+The slower, heavier-armored 155mm artillery unit that fires single precision shells with low radar signature and never needs a Manual Reload.
 _Avoid_: SPG, cannon, gun, mortar
 
 **MLRS**:
-The faster, lighter-armored rocket artillery unit that fires high-signature saturation salvos and enters a reload cooldown afterward.
+The faster, lighter-armored rocket artillery unit that fires high-signature saturation salvos, each of which empties its rack until a Manual Reload.
 _Avoid_: Rocket truck, launcher, HIMARS
 
-**Activation**:
-Selecting one surviving unit from the active battery to act for the turn, locked in once that unit moves or fires.
-_Avoid_: Selection, focus, turn-unit
+**Command Pips**:
+The shared order allowance of a Battery—two per turn, shown as ◆ ◆—of which a Fire Action, a Manual Reload and each Movement Budget top-up spend one, on any of its Units in any order. Unspent Command Pips are lost at the end of the turn.
+_Avoid_: AP, Action Points, energy, orders, moves
 
 **Movement Budget**:
-The terrain-weighted distance allowance an activated unit may spend during a turn, split freely before and after firing with no carryover.
+The terrain-weighted driving distance that one Command Pip buys a Unit. It can be split freely before and after firing within the turn, tops up on its own when a path needs it (at most once per move), and never carries over.
 _Avoid_: AP, Action Points, fuel, MP, stamina
 
 **Scoot**:
-Moving a unit using its movement budget—particularly after firing to vacate a compromised firing position.
+Moving a Unit—particularly after firing to vacate a compromised firing position—for one Command Pip, or for none while Movement Budget already bought this turn covers the path.
 _Avoid_: Dash, retreat, evade, relocate
 
 **Fire Action**:
-A unit's single allowed weapon discharge per turn (one Howitzer shell or one MLRS Salvo), consuming the turn's firing allowance and emitting a Radar Signature even if shots land out of bounds.
+A Unit's weapon discharge (one Howitzer shell or one MLRS Salvo) for one Command Pip, at most once per Unit per turn, so that a Battery with two loaded Units can fire both. It emits a Radar Signature even if shots land out of bounds.
 _Avoid_: Attack, shoot action, firing charge
 
 **Battery Annihilation**:
 The v1 win condition where all Units in an opposing Battery reach `0 HP` (simultaneous last-Unit destruction on both sides results in a Draw).
 _Avoid_: Wipeout, elimination, team kill
 
-**Reload Cooldown**:
-The one-turn firing restriction placed on an MLRS after firing, during which it may still scoot while reloading passively.
-_Avoid_: Recharge, lockout, wait turns
+**Manual Reload**:
+Refilling the empty rack of an MLRS for one Command Pip, without which it cannot fire again however many turns pass. It gives off no Radar Signature, and an MLRS may Scoot with an empty rack.
+_Avoid_: Recharge, cooldown, lockout, rearm
 
 **Pinned**:
 The state of a unit boxed in by terrain steeper than the maximum traversable slope, preventing movement while still allowing it to aim and fire.
@@ -101,7 +101,7 @@ The progressive tightening of a Unit's Origin Zone radius across three Lock Leve
 _Avoid_: Lock-on, triangulation stack, camping penalty, Scoot Clear
 
 **Revealed History**:
-The true, unmasked record of a finished match—every Unit position and HP per turn, every Scoot path, every Fire Action with its real launch point, flight and impacts, and the Battlefield Intel each side was issued—which the simulation hands out only once the match is decided.
+The true, unmasked record of a finished match—every Unit position and HP per turn, every Scoot path, every Manual Reload and Command Pip spent, every Fire Action with its real launch point, flight and impacts, and the Battlefield Intel each side was issued—which the simulation hands out only once the match is decided.
 _Avoid_: Replay data, match log, debug view, truth view
 
 **Reveal**:

@@ -147,7 +147,7 @@ describe('MLRS rocket ordnance visuals, Salvo dispersion ring, and stowed Reload
     overlay.dispose();
   });
 
-  it('stows the MLRS rocket pod horizontal and shows subtle RLD diorama cue while on Reload Cooldown', () => {
+  it('stows the MLRS rocket pod horizontal and shows subtle RLD diorama cue while its rack is empty', () => {
     const mlrsMesh = createUnitMesh('north-mlrs', 'mlrs');
     const profile = UNIT_PROFILES.mlrs;
     const baseUnit: FriendlyUnitView = {
