@@ -282,7 +282,7 @@ describe('bot registry (issue #121)', () => {
   });
 
   it('keeps the reference bots playing exactly as recorded', () => {
-    // Recorded for the Radar Truck and the retuned Fair AI (#112). A change here means the fixed
+    // Recorded for Radar Masking and the retuned Fair AI (#106). A change here means the fixed
     // reference moved: fine for a rules or AI change, never for a harness change.
     const seen = (['never', 'always', 'half'] as const).map((scoot) => {
       const m = runMatch({
@@ -294,9 +294,9 @@ describe('bot registry (issue #121)', () => {
       return [m.result, m.rounds, m.playerFireActions, m.playerScoots, m.damageToAi, m.damageToPlayer];
     });
     expect(seen).toEqual([
-      ['loss', 8, 8, 0, 24, 170],
-      ['unfinished', 10, 10, 10, 105, 0],
-      ['unfinished', 10, 10, 6, 0, 100],
+      ['loss', 8, 8, 0, 0, 170],
+      ['unfinished', 10, 10, 10, 82, 0],
+      ['unfinished', 10, 10, 7, 0, 56],
     ]);
   });
 

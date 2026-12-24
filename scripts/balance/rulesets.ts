@@ -121,7 +121,7 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'baseline',
     description:
-      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19), Battery Command Pips and the Fair AI presets re-derived for the Radar Truck (issues #111 and #112).',
+      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19), Battery Command Pips and the Fair AI presets re-derived for Radar Masking (issues #111, #112 and #106).',
     overrides: {},
   },
   {

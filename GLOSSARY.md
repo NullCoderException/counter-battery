@@ -96,8 +96,12 @@ _Avoid_: Weather, time of day, theme, biome
 The weapon-specific detectability emitted when a Unit fires—low for a Howitzer and high for an MLRS—which sets the base radius of the resulting Origin Zone.
 _Avoid_: Noise, loudness, heat, detection level
 
+**Radar Masking**:
+Cover from the opposing Counter-Battery Radar: high ground between a Unit and the opposing half that makes the Origin Zone of anything it emits there wider, never tighter. The HUD grades a spot **Exposed**, **Partial** or **Masked** for the Unit's own side only. A High-Gain Overclock sees past it.
+_Avoid_: Stealth, invisibility, hull-down, radar shadow, defilade
+
 **Origin Zone**:
-The circular, randomly offset Battlefield Intel area plotted on the opposing Faction View when a Unit fires, guaranteed to contain its true launch coordinate and tagged by firing Unit class. How tight it is depends on the Radar Signature, the Counter-Battery Lock and the viewer's Counter-Battery Radar. A High-Gain Overclock plots one of its own kind, the EM Origin Zone.
+The circular, randomly offset Battlefield Intel area plotted on the opposing Faction View when a Unit fires, guaranteed to contain its true launch coordinate and tagged by firing Unit class. How tight it is depends on the Radar Signature, the Counter-Battery Lock, the shooter's Radar Masking and the viewer's Counter-Battery Radar. A High-Gain Overclock plots one of its own kind, the EM Origin Zone.
 _Avoid_: Radar ping, radar blip, blast circle, enemy marker
 
 **Counter-Battery Radar**:
