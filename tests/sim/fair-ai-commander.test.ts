@@ -463,8 +463,9 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     expect(diagnoseAiHoldFire(blind, 'standard', { reloaded: true, overclocked: false })).toBe('no_intel');
   });
 
-  it('plays only legal 2-Pip turns, and uses every kind of action on every preset (#111)', () => {
-    for (const preset of ALL_PRESETS) {
+  it.each(ALL_PRESETS)(
+    'plays only legal 2-Pip turns, and uses every kind of action on %s (#111)',
+    (preset) => {
       const seen = new Set<string>();
       // Veteran Overclocks on about 1 turn in 100, so play on until every kind has turned up.
       for (let seed = 11; seed <= 13 || (seen.size < 4 && seed <= 50); seed += 1) {
@@ -493,8 +494,8 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
         }
       }
       expect([...seen].sort()).toEqual(['fire', 'move', 'overclock_radar', 'reload']);
-    }
-  });
+    },
+  );
 
   it('MULTI-TURN DETERMINISTIC SOAK across Recruit, Standard, and Veteran: 100% legal actions, zero AI friendly-fire breaches, TurnHeldFire verified, and zero Fog of War leakage', () => {
     const archetypes = ['central_ridge_passes', 'twin_ridges_valley', 'rolling_highlands'] as const;
