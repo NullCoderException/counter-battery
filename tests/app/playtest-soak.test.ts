@@ -247,7 +247,7 @@ const SOAK: readonly {
   { difficulty: 'veteran', bot: makeProfile('always', true).bot, seeds: [5] },
   { difficulty: 'recruit', bot: pipDrill, seeds: [12, 14] },
   // Hunts the Radar Truck that pip-drill leaves standing after an Overclock.
-  { difficulty: 'veteran', bot: pipDrill, seeds: [9, 10, 11] },
+  { difficulty: 'veteran', bot: pipDrill, seeds: [10, 11, 13] },
   { difficulty: 'standard', bot: findBot('chaff-camper'), seeds: [21] },
 ];
 
