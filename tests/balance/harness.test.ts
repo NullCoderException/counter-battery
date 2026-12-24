@@ -11,6 +11,7 @@ import {
 } from '../../scripts/balance/harness';
 import { makeProfile } from '../../scripts/balance/bots';
 import { formatTable } from '../../scripts/balance/main';
+import { createMatch } from '../../src/sim';
 import { longestQuietRun } from '../../scripts/balance/match-log';
 import {
   applyRulesetOverrides,
@@ -103,6 +104,20 @@ describe('balance harness ruleset overrides (issue #57)', () => {
       restore();
     }
     expect(AI_DIFFICULTY_PRESETS).toEqual(shipped);
+  });
+
+  it('takes Chaff out of the game with chaff-off, and puts it back (issue #107)', () => {
+    const stock = () =>
+      createMatch({ seed: 1 }).getFactionView('north').friendlyUnits[0]!.remainingChaffRounds;
+    const shipped = stock();
+    expect(shipped).toBeGreaterThan(0);
+    const restore = applyRulesetOverrides(findRuleset('chaff-off').overrides);
+    try {
+      expect(stock()).toBe(0);
+    } finally {
+      restore();
+    }
+    expect(stock()).toBe(shipped);
   });
 
   it('ships a baseline ruleset with no overrides', () => {

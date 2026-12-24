@@ -7,7 +7,7 @@ import type {
   PlaybackCue,
   RendererCallbacks,
 } from '../../src/contracts/client';
-import type { FactionView, ResolutionTimeline } from '../../src/contracts/sim';
+import { isChaff, type FactionView, type ResolutionTimeline } from '../../src/contracts/sim';
 import { bootstrapApp, type AppShellHandle } from '../../src/app';
 import { playRevealMatch, replayUntilFinalEndTurn } from '../reveal/scripted-match';
 
@@ -114,6 +114,7 @@ describe('Reveal turn scrubber (#85)', () => {
     expect(hud.querySelector('[data-reveal-closest-misses="true"]')).toBeNull();
 
     // Every step, walked with the Next button.
+    let chaffShown = 0;
     let cratersSoFar = 0;
     let sawMidMatchCraters = false;
     for (let step = 1; step <= stepCount; step += 1) {
@@ -156,8 +157,16 @@ describe('Reveal turn scrubber (#85)', () => {
       expect(model.scootTracks).toHaveLength(scoots.length);
       expect(model.scootTracks.every((t) => t.side === turn.side)).toBe(true);
       expect(stepInfo.shotArcs.map((a) => a.projectileId)).toEqual(projectiles.map((p) => p.projectileId));
+      // A Chaff round is drawn as an arc and a cloud, not as an impact.
+      const chaff = turn.actions.flatMap((a) =>
+        a.type === 'fire' && isChaff(a.ordnanceType) ? a.projectiles : [],
+      );
+      expect(shown.view.chaffClouds).toEqual(turn.chaffCloudsAtEnd);
+      expect(shown.view.turnNumber).toBe(turn.turnNumber);
+      expect(stepInfo.actions.filter((a) => a.type === 'chaff')).toHaveLength(chaff.length);
+      chaffShown += chaff.length;
       expect(model.impacts.map((p) => p.projectileId)).toEqual(
-        projectiles.filter((p) => !p.outOfBounds).map((p) => p.projectileId),
+        projectiles.filter((p) => !p.outOfBounds && !chaff.includes(p)).map((p) => p.projectileId),
       );
       for (const arc of stepInfo.shotArcs) {
         const projectile = projectiles.find((p) => p.projectileId === arc.projectileId)!;
@@ -204,6 +213,7 @@ describe('Reveal turn scrubber (#85)', () => {
     }
     expect(sawMidMatchCraters).toBe(true);
     expect(cratersSoFar).toBeGreaterThan(1);
+    expect(chaffShown).toBeGreaterThan(0);
 
     // Last step: the terrain is the final one, and there is nowhere further to go.
     expect(Array.from(stub.last.view.terrain.heights)).toEqual(Array.from(finalView.terrain.heights));

@@ -166,6 +166,24 @@ describe('Procedural audio engine (issue #60)', () => {
     expect(rig.voices.map((v) => v.kind)).toEqual(['howitzer_discharge', 'mlrs_ignition', 'impact']);
   });
 
+  it('gives Chaff its own launch pop and a quiet burst in place of an impact (issue #107)', () => {
+    const rig = createRig();
+    gesture();
+    rig.engine.handleCue(launch('howitzer_chaff_155mm'));
+    rig.engine.handleCue(impact('howitzer_chaff_155mm', 60));
+    rig.engine.handleCue(impact('howitzer_chaff_155mm', 60, 'south'));
+    rig.engine.handleCue(impact('howitzer_shell_155mm', 60));
+    expect(rig.voices.map((v) => v.kind)).toEqual([
+      'chaff_launch',
+      'chaff_burst',
+      'chaff_burst',
+      'impact',
+    ]);
+    const [, own, enemy, shell] = rig.voices.map((v) => v.level);
+    expect(enemy).toBe(own);
+    expect(own!).toBeLessThan(shell!);
+  });
+
   it('builds a rocket ignition from noise alone, with no drum-like tone (issue #108)', () => {
     const rig = createRig();
     gesture();

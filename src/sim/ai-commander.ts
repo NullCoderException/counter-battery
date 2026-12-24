@@ -1405,6 +1405,8 @@ interface ChaffScreen {
 const CHAFF_CLASS_WEIGHT = { mlrs: 1, howitzer: 0.7 } as const;
 /** A gun the opponent has no recent fix on gains this much of what an exposed one does. */
 const CHAFF_UNEXPOSED_WEIGHT = 0.4;
+/** Intel at least this tight is worth a shell now rather than a cloud for later. */
+const CHAFF_SURE_TARGET_RADIUS_METERS = 12;
 /** A gun this close to the rim of a cloud would leave it on its next Scoot. */
 const CHAFF_RIM_MARGIN_METERS = 6;
 /** Bursts are tried over each gun, between two of them, and at this distance around each. */
@@ -1449,9 +1451,10 @@ function planChaffScreen(
     const exposed =
       unit.hp < unit.maxHp || (unit.lastFiredPosition !== null && !unit.lockResetCleared);
     const classWeight = CHAFF_CLASS_WEIGHT[unit.unitClass === 'mlrs' ? 'mlrs' : 'howitzer'];
-    return [{ id: unit.id, x, z, need: gain * classWeight * (exposed ? 1 : CHAFF_UNEXPOSED_WEIGHT) }];
+    const need = gain * classWeight * (exposed ? 1 : CHAFF_UNEXPOSED_WEIGHT);
+    return [{ id: unit.id, x, z, exposed, need }];
   });
-  if (!needs.some((n) => n.need > 0)) return null;
+  if (!needs.some((n) => n.exposed && n.need > 0)) return null;
 
   const spots: Vec2[] = needs.map(({ x, z }) => ({ x, z }));
   needs.forEach((a, i) => {
@@ -1494,6 +1497,7 @@ function planChaffScreen(
           Math.hypot(n.x - burst.position.x, n.z - burst.position.z) <=
           CHAFF_CONFIG.cloudRadiusMeters - CHAFF_RIM_MARGIN_METERS,
       );
+      if (!covered.some((n) => n.exposed)) break;
       const worth = preset.chaffWorth * covered.reduce((sum, n) => sum + n.need, 0);
       if (worth > (best?.worth ?? 0)) {
         best = { unitId: shooter.id, aim, worth, covered: new Set(covered.map((n) => n.id)) };
@@ -1564,7 +1568,13 @@ export function planAiTurnFromView(
   // A gun that can answer a sure hit has no reason to hide.
   const hasKillShot =
     shots.size > 0 &&
-    regions.some((r) => r.kind === 'impact_contact' && r.priorityScore >= HIGH_CONFIDENCE_SHOT * 1000);
+    regions.some((r) =>
+      r.kind === 'impact_contact'
+        ? r.priorityScore >= HIGH_CONFIDENCE_SHOT * 1000
+        : r.originZone !== undefined &&
+          r.originZone.freshness !== 'stale' &&
+          r.originZone.radiusMeters <= CHAFF_SURE_TARGET_RADIUS_METERS,
+    );
   const screen = hasKillShot ? null : planChaffScreen(aiView, difficulty, opposingRadar);
   const exposureAt = (unit: FriendlyUnitView, state: PlannedUnitState, screened: boolean): number => {
     if (state.cleared) return 0;

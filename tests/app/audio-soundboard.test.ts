@@ -68,6 +68,8 @@ describe('Audio soundboard fixture page (issue #60)', () => {
         'impact-shell-far',
         'impact-rocket-near',
         'impact-rocket-far',
+        'chaff-launch',
+        'chaff-burst',
       ]),
     );
 

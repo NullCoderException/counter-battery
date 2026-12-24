@@ -7,7 +7,7 @@ import type {
   PlaybackCue,
   RendererCallbacks,
 } from '../../src/contracts/client';
-import type { FactionView, ResolutionTimeline } from '../../src/contracts/sim';
+import { isChaff, type FactionView, type ResolutionTimeline } from '../../src/contracts/sim';
 import { bootstrapApp, type AppShellHandle } from '../../src/app';
 import {
   closestMissFromHistory,
@@ -108,7 +108,7 @@ describe('Post-match Reveal in Inspect Battlefield (#79)', () => {
     expect(model.scootTracks).toHaveLength(actions.filter((a) => a.type === 'scoot').length);
     expect(new Set(model.scootTracks.map((t) => t.side))).toEqual(new Set(['north', 'south']));
     const landed = actions.flatMap((a) =>
-      a.type === 'fire' ? a.projectiles.filter((p) => !p.outOfBounds) : [],
+      a.type === 'fire' && !isChaff(a.ordnanceType) ? a.projectiles.filter((p) => !p.outOfBounds) : [],
     );
     expect(model.impacts).toHaveLength(landed.length);
     expect(new Set(model.impacts.map((p) => p.side))).toEqual(new Set(['north', 'south']));
