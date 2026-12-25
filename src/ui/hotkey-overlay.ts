@@ -60,7 +60,7 @@ const HOTKEY_GROUPS: readonly HotkeyGroup[] = [
       { keys: 'Shift + LMB Drag', description: 'Bend trajectory Elevation vertically' },
       { keys: 'A / D · W / S · Q / E', description: 'Nudge Azimuth / Elevation / Power (hold Shift for fine 0.2 steps)' },
       { keys: 'L / G', description: 'Load previous firing solution / Toggle Ghost Arc' },
-      { keys: 'Space / Fire', description: 'Fire Howitzer shell or 6-rocket MLRS Salvo' },
+      { keys: 'Space / Fire', description: 'Fire two Howitzer shells (1 ◆) or a 6-rocket MLRS Salvo (2 ◆)' },
       { keys: 'End Turn', description: 'End the turn (asks first while a Command Pip is unspent)' },
     ],
   },

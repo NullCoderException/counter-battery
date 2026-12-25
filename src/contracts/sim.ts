@@ -697,7 +697,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     windCompensationFactor: 0.85,
     aimGroundSpreadMeters: 10,
     exposureAversion: 0.63,
-    salvoWorth: 1.35,
+    salvoWorth: 1.3,
     planNoise: 0.1,
     avoidPredictableTracks: false,
     maximizeInterUnitSeparation: true,

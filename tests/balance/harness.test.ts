@@ -9,7 +9,7 @@ import {
   summarize,
   type MatchRecord,
 } from '../../scripts/balance/harness';
-import { makeProfile } from '../../scripts/balance/bots';
+import { findBot, makeBotProfile, makeProfile } from '../../scripts/balance/bots';
 import { formatTable } from '../../scripts/balance/main';
 import { createMatch } from '../../src/sim';
 import { longestQuietRun } from '../../scripts/balance/match-log';
@@ -265,17 +265,17 @@ describe('quiet-run and no-fire metrics (issue #119)', () => {
 });
 
 describe('Veteran scoot prediction against a scooting player (issue #75)', () => {
-  it('lands more Fire Actions on an always-scooting player than the same AI without it', () => {
+  it('lands more Fire Actions on the scooting profile than the same AI without it', () => {
     const play = () => {
-      const records = Array.from({ length: 8 }, (_, i) =>
+      const records = Array.from({ length: 30 }, (_, i) =>
         runMatch({
           seed: i + 1,
           difficulty: 'veteran',
-          profile: makeProfile('always', true),
+          profile: makeBotProfile(findBot('shoot-and-scoot'), true),
           maxRounds: 40,
         }),
       );
-      return summarize('veteran', 'always-scoot+wind', records);
+      return summarize('veteran', 'shoot-and-scoot+wind', records);
     };
 
     const withPrediction = play();

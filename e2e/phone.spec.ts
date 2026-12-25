@@ -94,7 +94,7 @@ test('a phone can start a match, see every control and play a turn by touch', as
   // A second tap confirms leaving a Command Pip unspent. The longer question still has to fit.
   const endTurn = page.locator('[data-hud-action="end-turn"]');
   await endTurn.tap();
-  await expect(endTurn).toHaveText('Leave 1 ◆ unspent?');
+  await expect(endTurn).toHaveText('Leave 2 ◆ unspent?');
   await expectHudFits(page);
   await endTurn.tap();
   await expect(page.locator('[data-hud-status]')).toHaveText('Turn 2 · NORTH', { timeout: 150_000 });

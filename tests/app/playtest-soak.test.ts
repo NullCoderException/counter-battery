@@ -250,7 +250,7 @@ const SOAK: readonly {
   { difficulty: 'recruit', bot: pipDrill, seeds: [12, 14] },
   // Hunts the Radar Truck that pip-drill leaves standing after an Overclock.
   { difficulty: 'veteran', bot: pipDrill, seeds: [10, 11, 13] },
-  { difficulty: 'standard', bot: findBot('chaff-camper'), seeds: [21] },
+  { difficulty: 'standard', bot: findBot('chaff-camper'), seeds: [26] },
 ];
 
 describe('full-match playtest soak (#121)', () => {
@@ -555,7 +555,15 @@ describe('full-match playtest soak (#121)', () => {
     expect(seen.fallbackTurns).toBeGreaterThan(0);
     expect(seen.emZones).toBeGreaterThan(0);
     expect(seen.silencedWithTruck).toBeGreaterThan(0);
-    for (const shape of ['fire move', 'fire fire', 'move fire move', 'reload fire move', 'move move', 'overclock_radar fire']) {
+    for (const shape of [
+      'fire move',
+      'fire move reload',
+      'fire fire',
+      'move fire move',
+      'reload fire move',
+      'move move move',
+      'overclock_radar fire',
+    ]) {
       expect(turnShapes.get(shape) ?? 0, `turns played as ${shape}`).toBeGreaterThan(0);
     }
     expect(consoleError.mock.calls).toEqual([]);

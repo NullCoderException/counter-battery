@@ -413,7 +413,7 @@ describe('MLRS ripple Salvo, dispersion, and empty rack (public src/sim seam, #3
     const { originZones } = engine.getFactionView('south').intel;
     expect(originZones).toHaveLength(1);
     expect(originZones[0]).toMatchObject({ sourceUnitId: 'north-howitzer', lockLevel: 1 });
-    expect(rackEmpty(engine, 'north-howitzer')).toBe(false);
+    expect(fired.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!.needsReload).toBe(false);
   });
 
   it("computes predicted MLRS salvoDispersionRadiusMeters matching actual zero-wind spread footprint across ranges, far wider than the Howitzer's", () => {

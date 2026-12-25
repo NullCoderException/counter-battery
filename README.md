@@ -37,30 +37,30 @@ Open the local URL Vite prints, choose an AI difficulty (**Recruit**, **Standard
 
 Each side commands a three-Unit **Battery** (one **Howitzer**, one **MLRS** and one unarmed **Radar Truck**) across opposite sides of a 256 m × 256 m battlefield. The objective is **Battery Silenced**: reduce both opposing guns to `0 HP`. The Radar Truck does not have to die, but killing it wrecks the enemy's aim.
 
-Each turn your Battery gets **two Command Pips** (`◆ ◆`) to spend on any of its Units, in any order:
+Each turn your Battery gets **three Command Pips** (`◆ ◆ ◆`) to spend on any of its Units, in any order:
 
 | Order | Cost | Rule |
 | :--- | :--- | :--- |
-| **Fire Action** | `1 ◆` | At most one per Unit per turn |
+| **Fire Action** | Howitzer `1 ◆`, MLRS `2 ◆` | At most one per Unit per turn. The Howitzer fires two shells, the MLRS a six-rocket Salvo |
 | **Scoot** | `1 ◆` | Buys one full **Movement Budget**, split freely before and after firing. Driving on what is left of it costs `0 ◆` |
 | **Manual Reload** | `1 ◆` | Refills an empty MLRS rack. If it has not fired this turn, the same Pip also buys it a Movement Budget |
 | **High-Gain Overclock** | `1 ◆` | At most once per turn. The Radar Truck tightens every Origin Zone from the enemy's next turn, and shows the enemy roughly where it stands |
 
-So a turn is a choice. `Fire + Scoot` shoots and gets clear. `Fire + Fire` puts everything in the air and leaves both Units where the enemy's radar just saw them. `Reload + Fire` lets an empty MLRS shoot and still drive clear, but the Howitzer sits the turn out, and `Scoot + Scoot` runs. The turn ends when you end it, and unspent Pips are lost.
+So a turn is a choice. A Salvo and a Scoot take the whole turn. The Howitzer shoots and gets clear for two Pips, and the third reloads the MLRS, moves another Unit or Overclocks the radar. Firing both guns puts everything in the air and leaves both where the enemy's radar just saw them. `Reload + Salvo` lets an empty MLRS shoot and still drive clear, but the Howitzer sits the turn out. The turn ends when you end it, and unspent Pips are lost.
 
 ### The Three-Unit Battery
 
 | Spec | Howitzer (155mm) | MLRS (Rocket Artillery) | Radar Truck |
 | :--- | :--- | :--- | :--- |
 | **Role** | Armored precision sniper | Fast, fragile area saturation | Unarmed eyes of the Battery |
-| **Hit Points** | `100 HP` | `70 HP` | `45 HP` |
-| **Ordnance** | Single `155mm HE Shell` | 6-rocket ripple **Salvo** (with angular dispersion) | None |
+| **Hit Points** | `120 HP` | `85 HP` | `55 HP` |
+| **Ordnance** | Two `155mm HE Shells`, `0.6 s` apart and close together | 6-rocket ripple **Salvo** (with angular dispersion) | None |
 | **Reload** | None (fires every turn) | **Manual Reload** (`1 ◆`) after every Salvo, with a free Scoot before it fires | None |
 | **Movement Budget** | `18 m` | `28 m` | `36 m` |
 | **Lock-Reset Ring (`50%`)** | `9 m` | `14 m` | `18 m` |
 | **Wind Sensitivity** | `1.0×` | `1.5×` | None |
 | **Radar Signature (Base Origin Zone)** | Low — `36 m` radius | High — `15 m` radius | Silent, or `36 m` radius when it Overclocks |
-| **Damage (Direct / Splash)** | `60` / `50–8` (`18 m` radius) | `28` / `24–6` (`13 m` radius) per rocket | None |
+| **Damage (Direct / Splash)** | `60` / `50–8` (`18 m` radius) per shell | `28` / `24–6` (`13 m` radius) per rocket | None |
 | **Crater Size** | `7.0 m` bowl, `2.0 m` deep | `4.5 m` bowl, `1.1 m` deep | None |
 
 ### Symmetric Fog of War & Counter-Battery Radar
@@ -73,14 +73,14 @@ Instead, the duel runs on **Battlefield Intel** that visibly ages across opposin
 - **Origin Zone**: Every **Fire Action** emits a **Radar Signature**, plotting a randomly offset circle on the opponent's map that is guaranteed to contain the true launch point and is tagged by Unit class.
 - **Counter-Battery Lock**: Fire again from the same spot without clearing your friendly cyan scoot-clearance ring (`≥ 50%` of Movement Budget) and the enemy's Origin Zone tightens progressively: **`L1` (`100%`) → `L2` (`65%`) → `L3` (`40%`)**, down to a `6 m` radius.
 - **Radar Masking**: Fire from behind high ground and the enemy's Origin Zone comes out up to `1.5×` wider. Your Unit cards and the Scoot preview grade every spot **Exposed**, **Partial** or **Masked**. Cover does not help while the enemy is Overclocking.
-- **Chaff**: The Howitzer carries `2` Chaff rounds a match. Fire one over your own guns (`C` switches between **HE** and **Chaff**) and it leaves a `38 m` **Chaff Cloud** for the rest of the turn and your next two: Origin Zones of shots fired inside it come out `1.5×` wider, even while the enemy is Overclocking. It does no damage, takes the Howitzer's **Fire Action** for the turn, and the enemy sees the cloud too. Cover, Chaff and Acoustic Fallback together never widen a zone beyond `2×`.
+- **Chaff**: The Howitzer carries `2` Chaff rounds a match. Fire one over your own guns (`C` switches between **HE** and **Chaff**) and it leaves a `38 m` **Chaff Cloud** for the rest of the turn and your next two: Origin Zones of shots fired inside it come out `1.5×` wider, even while the enemy is Overclocking. It costs `1 ◆`, does no damage, takes the Howitzer's **Fire Action** for the turn, and the enemy sees the cloud too. Cover, Chaff and Acoustic Fallback together never widen a zone beyond `2×`.
 - **Radar Truck**: Your **Counter-Battery Radar** is a real, hidden Unit. It listens for free and in silence while it stands. Spend `1 ◆` on a **High-Gain Overclock** and the enemy's next-turn Origin Zones shrink to `55%` (down to `40%` as the truck stands up to `15 m` above the mean ground), but the enemy gets a magenta **EM Origin Zone** around your truck.
 - **Acoustic Fallback**: Lose the truck and you are down to sound ranging. Every enemy Origin Zone comes out `1.65×` wider and Counter-Battery Lock no longer tightens it.
 - **Impact Contact**: Scoring damage against a hidden Unit pins a static marker to the blast point with a qualitative hit band (**Direct Hit**, **Heavy Splash**, or **Light Splash**) — never exact enemy HP, the class of the Unit you hit, or a hull-snapped icon.
 
 ```mermaid
 flowchart LR
-    A["1. Two Command Pips (◆ ◆) for the Battery"] --> B["2. Aim & Fire, 1 ◆ (Wind + Ridge Clearance)"]
+    A["1. Three Command Pips (◆ ◆ ◆) for the Battery"] --> B["2. Aim & Fire, 1 ◆ or 2 ◆ (Wind + Ridge Clearance)"]
     B --> C["Radar Signature Emitted (Offset Origin Zone)"]
     B --> D{"Confirmed Hit?"}
     D -- "Yes" --> E["Static Impact Contact (Direct / Heavy / Light)"]
@@ -102,7 +102,7 @@ flowchart LR
 - **Hybrid Aiming & Tactical Map Pins**: Click or drag on the 3D terrain to rough in Azimuth and Power, hold `Shift` and drag vertically to bend Elevation over ridges, fine-tune with keyboard nudges, toggle a **Ghost Arc** (`G`) or reload your previous shot (`L`), and drop up to 12 chalk **Map Pins** (`P`) to bracket targets and track deductions.
 - **Shifting Wind & Ballistics**: Wind shifts organically between turns, rendered via the live Wind Compass and 3D wind streaks across the diorama. MLRS rockets drift `1.5×` harder than 155mm Howitzer shells.
 - **Procedural Battlefields & Lighting Moods**: Seeded `sfc32` generation builds three terrain archetypes (*Central Ridge & Passes*, *Twin Ridges & Valley*, *Rolling Highlands*) validated by automated spawn-fairness invariants (elevation parity, muzzle clearance, scoot area, and escape routes). Each seed also picks a cosmetic **Lighting Mood** (*Clear day*, *Overcast morning*, or *Golden dusk*) that shifts sun, shadows, and backdrop without affecting simulation determinism or intel color legibility.
-- **Fair AI Commander (Zero Cheating)**: The AI operates through the exact same public `MatchEngine` port and filtered `FactionView` as a human player — it literally cannot read hidden Unit positions. Three locked difficulty presets scale from loose aim and short probe memory (**Recruit**), through an opponent that expects you to Scoot, matches its weapon to the target and notices when you spent both Command Pips firing (**Standard**), to **Veteran**, which aims far tighter, almost always keeps a Pip to Scoot away, and reads a suspiciously wide Origin Zone as a shot from behind a ridge. Standard and Veteran hunt your MLRS first, Scoot into cover, and go after a Radar Truck that has just Overclocked. All three plan their two Command Pips as a whole turn, weighing what a shot or a Manual Reload is worth against the Units it would leave exposed.
+- **Fair AI Commander (Zero Cheating)**: The AI operates through the exact same public `MatchEngine` port and filtered `FactionView` as a human player — it literally cannot read hidden Unit positions. Three locked difficulty presets scale from loose aim and short probe memory (**Recruit**), through an opponent that expects you to Scoot, matches its weapon to the target and notices when you spent all your Command Pips firing (**Standard**), to **Veteran**, which aims far tighter, almost always keeps a Pip to Scoot away, and reads a suspiciously wide Origin Zone as a shot from behind a ridge. Standard and Veteran hunt your MLRS first, Scoot into cover, and go after a Radar Truck that has just Overclocked. All three plan their three Command Pips as a whole turn, weighing what a shot or a Manual Reload is worth against the Units it would leave exposed.
 - **Post-Match Reveal & Turn Scrubber**: Once a match ends, switch on **Reveal** inside *Inspect Battlefield* to inspect the **Revealed History**: every enemy Unit's final position, both sides' Scoot tracks, every impact point, how both sides spent their Command Pips, every Overclock and lost Radar Truck, the per-turn damage log, your **Closest Miss** to each enemy Unit, and a **Reveal Step** turn scrubber to replay ground truth turn by turn.
 - **Zero-Asset Procedural Web Audio**: Every sound — 155mm discharge, MLRS ripple ignition, distance-attenuated explosions, terminal incoming whistle, counter-battery audio cues, radio clicks, scoot engines, and interface clicks — is synthesized on the fly with Web Audio oscillators and filtered noise, driven purely by player-visible playback cues so sound can never leak Fog of War.
 
@@ -128,7 +128,7 @@ flowchart LR
 | | `A / D` · `W / S` · `Q / E` | Nudge Azimuth / Elevation / Power (hold `Shift` for `0.2` fine steps) |
 | | `L` / `G` | Load previous firing solution / Toggle Ghost Arc |
 | | `C` / **HE**, **Chaff** | Switch what the Howitzer fires |
-| | `Space` / **Fire** | Discharge Howitzer shell or 6-rocket MLRS Salvo (`1 ◆`) |
+| | `Space` / **Fire** | Discharge two Howitzer shells (`1 ◆`) or a 6-rocket MLRS Salvo (`2 ◆`) |
 | **Interface** | `?` / `H` | Toggle Hotkey Cheat-Sheet |
 
 ---
