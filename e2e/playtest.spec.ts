@@ -102,6 +102,9 @@ test('plays several full rounds with a responsive HUD and flat GPU buffers', asy
 
     await expect(endTurn).toBeEnabled();
     await endTurn.click();
+    // Scoot + Fire leaves the third Command Pip, so End Turn asks once.
+    await expect(endTurn).toHaveText('Leave 1 ◆ unspent?');
+    await endTurn.click();
     await expect(status).toHaveText(`Turn ${round + 1} · NORTH`, { timeout: 150_000 });
     await idle();
     await expect(endTurn).toBeEnabled();

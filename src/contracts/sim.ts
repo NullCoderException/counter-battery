@@ -733,7 +733,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPredictionFarBias: 0.5,
     scootDistanceWeight: 6,
     mlrsFocus: true,
-    overclockWorth: 0.42,
+    overclockWorth: 0.3,
     emZoneFocus: 40,
     ridgeCoverWeight: 20,
     readsRidgeMasking: true,
