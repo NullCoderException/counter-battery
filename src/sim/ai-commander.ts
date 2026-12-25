@@ -1629,7 +1629,7 @@ export function planAiTurnFromView(
         extend(
           { type: 'fire', shot },
           { ...st, emitted: true, loaded: !emptied, cleared: st.freeBudget },
-          shot.worth,
+          shot.worth * (unit.unitClass === 'mlrs' ? preset.salvoWorth : 1),
           fireActionPipCost(unit.unitClass),
         );
       }

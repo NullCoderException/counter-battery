@@ -277,7 +277,7 @@ export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
     unitClass: 'howitzer',
     displayName: 'Howitzer',
     ordnanceType: 'howitzer_shell_155mm',
-    maxHp: 100,
+    maxHp: 120,
     movementBudgetMeters: 18,
     scootClearanceDistanceMeters: 9,
     requiresManualReload: false,
@@ -308,7 +308,7 @@ export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
     unitClass: 'mlrs',
     displayName: 'MLRS',
     ordnanceType: 'mlrs_rocket',
-    maxHp: 70,
+    maxHp: 85,
     movementBudgetMeters: 28,
     scootClearanceDistanceMeters: 14,
     requiresManualReload: true,
@@ -339,7 +339,7 @@ export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
     unitClass: 'radar',
     displayName: 'Radar Truck',
     ordnanceType: null,
-    maxHp: 45,
+    maxHp: 55,
     movementBudgetMeters: 36,
     scootClearanceDistanceMeters: 18,
     requiresManualReload: false,
@@ -541,6 +541,11 @@ export interface AiDifficultyConfig {
    * the Scoot (`Fire + Scoot`, `Reload + Scoot`).
    */
   readonly exposureAversion: number;
+  /**
+   * Worth of an MLRS Salvo in a turn plan against a Howitzer shot at the same target (issue #135). It
+   * costs twice the Command Pips, so at 1 the AI leaves its MLRS standing.
+   */
+  readonly salvoWorth: number;
   /** Random spread added to each plan's worth, in the same units: how often the AI misjudges a turn. */
   readonly planNoise: number;
   /** Whether the AI actively avoids straight-line scoot tracks. */
@@ -668,6 +673,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     windCompensationFactor: 0.55,
     aimGroundSpreadMeters: 20,
     exposureAversion: 0.2,
+    salvoWorth: 1,
     planNoise: 0.35,
     avoidPredictableTracks: false,
     maximizeInterUnitSeparation: false,
@@ -691,6 +697,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     windCompensationFactor: 0.85,
     aimGroundSpreadMeters: 10,
     exposureAversion: 0.63,
+    salvoWorth: 1.35,
     planNoise: 0.1,
     avoidPredictableTracks: false,
     maximizeInterUnitSeparation: true,
@@ -714,6 +721,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     windCompensationFactor: 0.98,
     aimGroundSpreadMeters: 2.5,
     exposureAversion: 1.15,
+    salvoWorth: 1.6,
     planNoise: 0.04,
     avoidPredictableTracks: true,
     maximizeInterUnitSeparation: true,
