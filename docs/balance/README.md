@@ -15,16 +15,16 @@ Fun in this game comes from balance, so automated playtesting is the main eviden
 
 The two differ where the game misses its goal, or sits so near the edge that any change which reshuffles the match PRNG could cross it by luck. A band like that is a "no regression" band: today's value plus room for seed noise. **When a ticket reaches a goal, it should tighten the band to it in the same PR**, unless luck alone could then fail it.
 
-The scooting profile on Standard, in v1, after Command Pips (#111), with the Radar Truck (#112), with Radar Masking (#106), with Chaff (#107) and with three Command Pips (#135):
+The scooting profile on Standard, in v1, after Command Pips (#111), with the Radar Truck (#112), with Radar Masking (#106), with Chaff (#107), with three Command Pips (#135) and with the stronger Chaff (#136):
 
-| Metric | v1 | #111 | #112 | #106 | #107 | Now | Band | Goal | |
-|---|--:|--:|--:|--:|--:|--:|--:|--:|---|
-| Win rate | 32% | 41% | 40% | 45% | 43% | 42% | 35 to 45% | same | met, so the goal is now the band |
-| Median quiet run | 5 rounds | 4 rounds | 4 rounds | 4 rounds | 5 rounds | 4 rounds | 5 or less | 3 or less | not met |
-| p90 quiet run | 15 rounds | 8 rounds | 9 rounds | 9 rounds | 10 rounds | 8 rounds | 11 or less | same | met, so the goal is now the band |
-| No-fire turns | 17% | 1% | 1% | 1% | 2% | 2% | 12% or less | same | met, so the goal is now the band |
+| Metric | v1 | #111 | #112 | #106 | #107 | #135 | Now | Band | Goal | |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|---|
+| Win rate | 32% | 41% | 40% | 45% | 43% | 42% | 39% | 35 to 45% | same | met, so the goal is now the band |
+| Median quiet run | 5 rounds | 4 rounds | 4 rounds | 4 rounds | 5 rounds | 4 rounds | 4 rounds | 5 or less | 3 or less | not met |
+| p90 quiet run | 15 rounds | 8 rounds | 9 rounds | 9 rounds | 10 rounds | 8 rounds | 9 rounds | 11 or less | same | met, so the goal is now the band |
+| No-fire turns | 17% | 1% | 1% | 1% | 2% | 2% | 1% | 12% or less | same | met, so the goal is now the band |
 
-On other seeds the win rate averages about 43% (4,000 matches), with a median quiet run of 4 rounds and a median of 17 to 18 rounds.
+On other seeds the win rate averages about 41% (4,400 matches), with a median quiet run of 4 rounds and a median of 17 to 18 rounds.
 
 **The scooting profile is the `shoot-and-scoot` bot since #111** (v1: `always-scoot`). A Manual Reload before firing now includes a Scoot, which `always-scoot` never uses, and reference bots must not change how they play.
 
@@ -52,12 +52,13 @@ The same seeds always give the same table. The noise that matters is a different
 | Veteran mirror | 800 | North 45 to 53%, opening side 46 to 54% | Its opening side was slightly handicapped in v1, so it got the larger sample |
 | Standard vs Recruit | 320 | 74 to 85% | Well clear of 60% |
 | Veteran vs Standard | 320 | 63 to 76% | Clear of 60% |
+| `chaff-opener`, `chaff-spare-pip` | 600 each | about ±5 points against the scooting profile | Level with it since #136. On 200 matches `chaff-spare-pip` read 8 points better, on 4,400 fresh ones 0.5. See the [report](./stronger-chaff-2026-12.md#the-gate) |
 | `howitzer-only`, `mlrs-only` | 600 each | about ±6 points against the scooting profile | `mlrs-only` leads it by 5 points here and by 2 to 3 on fresh seeds (#135). See the [report](./gun-balance-2026-12.md#the-version-that-ships) |
 | Each other exploit bot | 200 | about ±7 points against the scooting profile | Every bot adds to the gate's run time |
 
 Mirror bands are wider than the 45 to 55% goal because 400 matches cannot tell 55% from 50% reliably. The nightly run plays 1,600 to 3,200 per mirror: read the goal column there.
 
-A gate run is 7,240 matches and takes about 4 minutes on 4 cores. Keep it there. If new bots or cells push it over, make room by lowering a count that has margin to spare.
+A gate run is 8,240 matches and takes about 4 and a half minutes on 4 cores. Keep it there. If new bots or cells push it over, make room by lowering a count that has margin to spare.
 
 ## Reading a failure
 
@@ -85,6 +86,7 @@ Every play note on #113 becomes one of these, so that it is tested from then on:
 
 ## Reports
 
+- [stronger-chaff-2026-12.md](./stronger-chaff-2026-12.md): Chaff that leaves the Howitzer its shot and widens zones ×2, each alone and together (#136)
 - [gun-balance-2026-12.md](./gun-balance-2026-12.md): three Command Pips, the Salvo price and the two-shell Howitzer, before and after (#135)
 - [chaff-2026-12.md](./chaff-2026-12.md): Chaff, and the guns and the Overclock measured again (#107)
 - [ridge-masking-2026-12.md](./ridge-masking-2026-12.md): Radar Masking, the retuned Standard AI, and the guns and the Overclock measured again (#106)

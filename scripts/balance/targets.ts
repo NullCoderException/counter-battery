@@ -92,7 +92,11 @@ const duel = (a: DifficultyPreset, b: DifficultyPreset, seeds: number): DuelCell
 /** Few, because every registered bot adds to the gate's run time. The slack below allows for it. */
 const EXPLOIT_BOT_SEEDS = 200;
 
-/** `howitzer-only` and `mlrs-only` play level with the scooting profile, so luck needs a bigger sample. */
+/**
+ * These play level with the scooting profile, so on 200 seeds luck alone can carry them past the
+ * slack. The Chaff bots joined with issue #136: `docs/balance/stronger-chaff-2026-12.md`.
+ */
+const LEVEL_BOTS = ['howitzer-only', 'mlrs-only', 'chaff-opener', 'chaff-spare-pip'] as const;
 const LEVEL_BOT_SEEDS = 600;
 
 /** Seats every exploit bot (neither reference nor balanced), so registering one is all it takes to gate it. */
@@ -128,18 +132,12 @@ export const TARGET_CELLS: Readonly<Record<string, Cell>> = {
   'Standard vs Recruit': duel('standard', 'recruit', 80),
   'Veteran vs Standard': duel('veteran', 'standard', 80),
   ...exploitCells(BOTS),
-  'Standard, howitzer-only': {
-    kind: 'bot',
-    difficulty: 'standard',
-    bot: 'howitzer-only',
-    seeds: LEVEL_BOT_SEEDS,
-  },
-  'Standard, mlrs-only': {
-    kind: 'bot',
-    difficulty: 'standard',
-    bot: 'mlrs-only',
-    seeds: LEVEL_BOT_SEEDS,
-  },
+  ...Object.fromEntries(
+    LEVEL_BOTS.map((bot): [string, BotCell] => [
+      `Standard, ${bot}`,
+      { kind: 'bot', difficulty: 'standard', bot, seeds: LEVEL_BOT_SEEDS },
+    ]),
+  ),
 };
 
 /** The rest of the grid: no target reads it, but the nightly report shows it. */
