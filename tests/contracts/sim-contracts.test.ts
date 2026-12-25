@@ -180,7 +180,8 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
 
     // Issue #112: the better the preset, the more an Overclock is worth to it.
     expect(recruit.overclockWorth).toBeLessThan(standard.overclockWorth);
-    expect(standard.overclockWorth).toBeLessThan(veteran.overclockWorth);
+    // Since #135 Veteran values it no more than Standard: with three Pips it did it too often.
+    expect(veteran.overclockWorth).toBeGreaterThanOrEqual(standard.overclockWorth);
     expect(recruit.emZoneFocus).toBe(0);
     expect(standard.emZoneFocus).toBeGreaterThan(0);
 

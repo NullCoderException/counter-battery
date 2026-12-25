@@ -270,7 +270,7 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'before-gun-balance',
     description:
-      'The rules before issue #135: two Command Pips, every Fire Action costs one, one undispersed Howitzer shell, max HP 100/70/45, and no extra AI worth on a Salvo.',
+      'The rules before issue #135: two Command Pips, every Fire Action costs one, one undispersed Howitzer shell, max HP 100/70/45, no extra AI worth on a Salvo, and a Veteran that Overclocks more.',
     overrides: {
       batteryCommand: { pipsPerTurn: 2 },
       unitProfiles: {
@@ -282,7 +282,7 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
         mlrs: { maxHp: 70, firePipCost: 1 },
         radar: { maxHp: 45 },
       },
-      aiDifficulty: { standard: { salvoWorth: 1 }, veteran: { salvoWorth: 1 } },
+      aiDifficulty: { standard: { salvoWorth: 1 }, veteran: { salvoWorth: 1, overclockWorth: 0.42 } },
     },
   },
   {
