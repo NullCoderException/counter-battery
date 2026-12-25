@@ -97,10 +97,12 @@ function playScriptedMatch(engine: MatchEngine, southAi: AiCommander, maxRounds 
     southAi.playTurn(engine);
     const incoming = engine.getIncomingTimeline('north');
     if (incoming) timelines.push(incoming);
-    // Two Pips can buy two Fire Actions, so count launches: one per shell, six per Salvo.
+    // One turn can hold several Fire Actions, so count launches: two per Howitzer, six per Salvo.
     const launches = (incoming?.events ?? []).filter((e) => e.type === 'projectile_launched');
     const salvoRockets = launches.filter((e) => e.unitClass === 'mlrs').length;
-    shotsDispatched.south += launches.length - salvoRockets + salvoRockets / UNIT_PROFILES.mlrs.salvoCount;
+    shotsDispatched.south +=
+      (launches.length - salvoRockets) / UNIT_PROFILES.howitzer.salvoCount +
+      salvoRockets / UNIT_PROFILES.mlrs.salvoCount;
     sample();
   }
   return { timelines, outcome: engine.isMatchOver(), midMatchReads, shotsDispatched, scootsDispatched };
@@ -172,7 +174,7 @@ describe('revealed match history (issue #64)', () => {
     for (const turn of history.turns) {
       for (const action of turn.actions) {
         if (action.type !== 'fire') continue;
-        expect(action.projectiles.length).toBe(action.unitClass === 'mlrs' ? 6 : 1);
+        expect(action.projectiles.length).toBe(action.unitClass === 'mlrs' ? 6 : 2);
         for (const p of action.projectiles) {
           expect(p.origin).toEqual(action.launchPoint);
           expect(p.impactTimeSec).toBeGreaterThan(p.launchTimeSec);

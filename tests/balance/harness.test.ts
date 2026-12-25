@@ -45,7 +45,7 @@ describe('balance harness ruleset overrides (issue #57)', () => {
         unitProfiles: { howitzer: { maxHp: 1, bogus: 2 } as never },
       }),
     ).toThrow(/bogus/);
-    expect(UNIT_PROFILES.howitzer.maxHp).toBe(100);
+    expect(UNIT_PROFILES.howitzer.maxHp).toBe(120);
   });
 
   it('patches Fair AI on/off knobs and the nullable probe memory, and restores them (issue #75)', () => {

@@ -16,6 +16,8 @@ import {
 } from '../../src/contracts/sim';
 import { bootstrapApp, type AppShellHandle } from '../../src/app';
 import { createMatch, sampleScootPath } from '../../src/sim';
+import { findRuleset } from '../../scripts/balance/rulesets';
+import { useRules } from '../support/rules';
 
 interface DeferredTimelineCall {
   readonly timeline: ResolutionTimeline;
@@ -149,8 +151,8 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     expect(howitzerCard).not.toBeNull();
     expect(mlrsCard).not.toBeNull();
 
-    expect(root.querySelector('[data-unit-hp="north-howitzer"]')?.textContent).toBe('100 / 100 HP');
-    expect(root.querySelector('[data-unit-hp="north-mlrs"]')?.textContent).toBe('70 / 70 HP');
+    expect(root.querySelector('[data-unit-hp="north-howitzer"]')?.textContent).toBe('120 / 120 HP');
+    expect(root.querySelector('[data-unit-hp="north-mlrs"]')?.textContent).toBe('85 / 85 HP');
     expect(howitzerCard.dataset.unitSelected).toBe('true');
 
     // 1. Card click switches preview to MLRS
@@ -174,7 +176,7 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     expect(mlrsCard.dataset.unitSelected).toBe('true');
     azInput.blur();
 
-    // 5. Tab on past the Radar Truck back to the Howitzer, and Fire -> 1 of 2 Command Pips spent
+    // 5. Tab on past the Radar Truck back to the Howitzer, and Fire -> 1 of 3 Command Pips spent
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
     expect(
       root.querySelector<HTMLElement>('[data-unit-card="north-radar"]')!.dataset.unitSelected,
@@ -189,10 +191,10 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     const pipMeter = root.querySelector<HTMLElement>('[data-hud-command-pips]')!;
     expect(howitzerCard.dataset.unitState).toBe('fired');
     expect(mlrsCard.dataset.unitState).toBe('ready');
-    expect(pipMeter.dataset.pipsLeft).toBe('1');
+    expect(pipMeter.dataset.pipsLeft).toBe('2');
     expect(root.querySelector('[data-hud-fire-status="true"]')?.textContent).toBe('FIRED');
 
-    // 6. The other Unit is still ready: Fire + Fire spends the second Pip
+    // 6. The other Unit is still ready: Fire + Fire spends the other two Pips
     mlrsCard.click();
     expect(root.querySelector('[data-hud-fire-status="true"]')?.textContent).toBe('READY');
     expect(fireBtn.disabled).toBe(false);
@@ -220,126 +222,131 @@ describe('Two-Unit Battery orchestration in jsdom (real sim + real HUD + stub re
     expect(visited).toEqual(['north-howitzer', 'north-mlrs', 'north-mlrs-2', 'north-howitzer']);
   });
 
-  it('silences the opposing Battery to open the Match-End modal, toggles Inspect Battlefield / Show Summary pill, and starts a New Match', async () => {
-    const engine = createMatch({ seed: 35, flatTerrain: true });
-    const { stub, hudRoot: root } = setupApp('?fixture=two-unit-battery', engine);
+  // Four direct hits with one exact shell each: the script is about the match end, not the guns.
+  describe('under the rules before issue #135', () => {
+    useRules(findRuleset('before-gun-balance').overrides);
 
-    const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
-    const endTurnBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="end-turn"]')!;
-    const modal = root.querySelector<HTMLElement>('[data-match-end-modal="true"]')!;
-    const showSummaryPill = root.querySelector<HTMLButtonElement>('[data-hud-action="show-summary"]')!;
+    it('silences the opposing Battery to open the Match-End modal, toggles Inspect Battlefield / Show Summary pill, and starts a New Match', async () => {
+      const engine = createMatch({ seed: 35, flatTerrain: true });
+      const { stub, hudRoot: root } = setupApp('?fixture=two-unit-battery', engine);
 
-    expect(modal.hidden).toBe(true);
-    expect(showSummaryPill.hidden).toBe(true);
+      const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
+      const endTurnBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="end-turn"]')!;
+      const modal = root.querySelector<HTMLElement>('[data-match-end-modal="true"]')!;
+      const showSummaryPill = root.querySelector<HTMLButtonElement>('[data-hud-action="show-summary"]')!;
 
-    const aimAndFireAtUnit = async (targetUnitId: string): Promise<void> => {
+      expect(modal.hidden).toBe(true);
+      expect(showSummaryPill.hidden).toBe(true);
+
+      const aimAndFireAtUnit = async (targetUnitId: string): Promise<void> => {
+        const latestView = stub.syncCalls[stub.syncCalls.length - 1]!.view;
+        const shooter = latestView.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
+        const target = engine
+          .getFactionView('south')
+          .friendlyUnits.find((u) => u.id === targetUnitId)!;
+        const solved = solveWindCompensatedFlatAimAt45(
+          'howitzer',
+          shooter.position.x,
+          shooter.position.z,
+          target.position.x,
+          target.position.z,
+          latestView.wind,
+        );
+        setInputValue(root, 'azimuth', solved.azimuthDeg);
+        setInputValue(root, 'elevation', 45);
+        setInputValue(root, 'power', solved.powerPct);
+        fireBtn.click();
+        await drainTimelines(stub);
+      };
+
+      // Post-fire Scoot (the HUD auto-enters Scoot mode after firing) so the AI's counter-battery reply
+      // does not destroy the player's Howitzer before the Battery Silenced shot. Pick the first
+      // reachable spot (per the cached ScootField) just past the lock-reset ring.
+      const scootHowitzer = async (): Promise<void> => {
+        const latest = stub.syncCalls[stub.syncCalls.length - 1]!;
+        expect(latest.interaction.mode).toBe('scoot');
+        const field = latest.interaction.scootField!;
+        expect(field).not.toBeNull();
+        const shooter = latest.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
+        const dist = UNIT_PROFILES.howitzer.movementBudgetMeters - 1;
+        const candidates = [270, 90, 0, 45, 135, 180, 225, 315].map((deg) => ({
+          x: Math.round(shooter.position.x + dist * Math.sin((deg * Math.PI) / 180)),
+          z: Math.round(shooter.position.z - dist * Math.cos((deg * Math.PI) / 180)),
+        }));
+        const dest = candidates.find((c) => sampleScootPath(field, c).valid)!;
+        expect(dest).toBeDefined();
+        stub.callbacks!.onTerrainClick(
+          { x: dest.x, y: 0, z: dest.z },
+          { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false },
+        );
+        await drainTimelines(stub);
+        expect(
+          stub.syncCalls[stub.syncCalls.length - 1]!.view.friendlyUnits.find(
+            (u) => u.id === 'north-howitzer',
+          )!.lockResetCleared,
+        ).toBe(true);
+      };
+
+      // Turn 1: hit south-mlrs (70 -> 10 HP)
+      await aimAndFireAtUnit('south-mlrs');
+      await scootHowitzer();
+      endTurnBtn.click();
+      await drainTimelines(stub);
+
+      // Turn 2: destroy south-mlrs at its current (post-Scoot) position (10 -> 0 HP -> wreck + destroyed toast!)
+      await aimAndFireAtUnit('south-mlrs');
+      expect(root.textContent).toContain('Enemy MLRS Destroyed!');
+      await scootHowitzer();
+      endTurnBtn.click();
+      await drainTimelines(stub);
+
+      // Turn 3: hit south-howitzer (100 -> 40 HP)
+      await aimAndFireAtUnit('south-howitzer');
+      await scootHowitzer();
+      endTurnBtn.click();
+      await drainTimelines(stub);
+
+      // Turn 4: destroy south-howitzer -> Battery Silenced Victory!
+      await aimAndFireAtUnit('south-howitzer');
+
+      expect(modal.hidden).toBe(false);
+      expect(modal.dataset.matchResult).toBe('victory');
+      expect(root.querySelector('[data-match-end-title="true"]')?.textContent).toBe('Victory');
+      expect(root.querySelector('[data-match-stat="turns"]')?.textContent).toBe('4');
+      const finalView = stub.syncCalls[stub.syncCalls.length - 1]!.view;
+      expect(root.querySelector('[data-match-stat="shots"]')?.textContent).toBe('4');
+      expect(root.querySelector('[data-match-stat="hits"]')?.textContent).toBe('4');
+      expect(root.querySelector('[data-match-stat="craters"]')?.textContent).toBe(
+        String(finalView.matchOutcome!.stats.cratersCarved),
+      );
+      expect(finalView.matchOutcome!.stats.cratersCarved).toBeGreaterThanOrEqual(4);
+      expect(root.querySelector('[data-match-stat="survivors"]')?.textContent).toContain('Howitzer (');
+      expect(root.querySelector('[data-match-stat="survivors"]')?.textContent).toContain('MLRS (');
+      const initialSeedText = root.querySelector('[data-match-stat="seed"]')?.textContent;
+      expect(initialSeedText).toBeTruthy();
+
+      // Inspect Battlefield hides modal and reveals Show Summary pill
+      const inspectBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="inspect-battlefield"]')!;
+      inspectBtn.click();
+      expect(modal.hidden).toBe(true);
+      expect(showSummaryPill.hidden).toBe(false);
+      expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.inspectingBattlefield).toBe(true);
+
+      // Show Summary pill reopens modal
+      showSummaryPill.click();
+      expect(modal.hidden).toBe(false);
+      expect(showSummaryPill.hidden).toBe(true);
+
+      // New Match resets the game with a fresh seed and hides modal
+      const newMatchBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="new-match"]')!;
+      newMatchBtn.click();
+      expect(modal.hidden).toBe(true);
+      expect(showSummaryPill.hidden).toBe(true);
+      expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 1 · NORTH');
       const latestView = stub.syncCalls[stub.syncCalls.length - 1]!.view;
-      const shooter = latestView.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
-      const target = engine
-        .getFactionView('south')
-        .friendlyUnits.find((u) => u.id === targetUnitId)!;
-      const solved = solveWindCompensatedFlatAimAt45(
-        'howitzer',
-        shooter.position.x,
-        shooter.position.z,
-        target.position.x,
-        target.position.z,
-        latestView.wind,
-      );
-      setInputValue(root, 'azimuth', solved.azimuthDeg);
-      setInputValue(root, 'elevation', 45);
-      setInputValue(root, 'power', solved.powerPct);
-      fireBtn.click();
-      await drainTimelines(stub);
-    };
-
-    // Post-fire Scoot (the HUD auto-enters Scoot mode after firing) so the AI's counter-battery reply
-    // does not destroy the player's Howitzer before the Battery Silenced shot. Pick the first
-    // reachable spot (per the cached ScootField) just past the lock-reset ring.
-    const scootHowitzer = async (): Promise<void> => {
-      const latest = stub.syncCalls[stub.syncCalls.length - 1]!;
-      expect(latest.interaction.mode).toBe('scoot');
-      const field = latest.interaction.scootField!;
-      expect(field).not.toBeNull();
-      const shooter = latest.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
-      const dist = UNIT_PROFILES.howitzer.movementBudgetMeters - 1;
-      const candidates = [270, 90, 0, 45, 135, 180, 225, 315].map((deg) => ({
-        x: Math.round(shooter.position.x + dist * Math.sin((deg * Math.PI) / 180)),
-        z: Math.round(shooter.position.z - dist * Math.cos((deg * Math.PI) / 180)),
-      }));
-      const dest = candidates.find((c) => sampleScootPath(field, c).valid)!;
-      expect(dest).toBeDefined();
-      stub.callbacks!.onTerrainClick(
-        { x: dest.x, y: 0, z: dest.z },
-        { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false },
-      );
-      await drainTimelines(stub);
-      expect(
-        stub.syncCalls[stub.syncCalls.length - 1]!.view.friendlyUnits.find(
-          (u) => u.id === 'north-howitzer',
-        )!.lockResetCleared,
-      ).toBe(true);
-    };
-
-    // Turn 1: hit south-mlrs (70 -> 10 HP)
-    await aimAndFireAtUnit('south-mlrs');
-    await scootHowitzer();
-    endTurnBtn.click();
-    await drainTimelines(stub);
-
-    // Turn 2: destroy south-mlrs at its current (post-Scoot) position (10 -> 0 HP -> wreck + destroyed toast!)
-    await aimAndFireAtUnit('south-mlrs');
-    expect(root.textContent).toContain('Enemy MLRS Destroyed!');
-    await scootHowitzer();
-    endTurnBtn.click();
-    await drainTimelines(stub);
-
-    // Turn 3: hit south-howitzer (100 -> 40 HP)
-    await aimAndFireAtUnit('south-howitzer');
-    await scootHowitzer();
-    endTurnBtn.click();
-    await drainTimelines(stub);
-
-    // Turn 4: destroy south-howitzer -> Battery Silenced Victory!
-    await aimAndFireAtUnit('south-howitzer');
-
-    expect(modal.hidden).toBe(false);
-    expect(modal.dataset.matchResult).toBe('victory');
-    expect(root.querySelector('[data-match-end-title="true"]')?.textContent).toBe('Victory');
-    expect(root.querySelector('[data-match-stat="turns"]')?.textContent).toBe('4');
-    const finalView = stub.syncCalls[stub.syncCalls.length - 1]!.view;
-    expect(root.querySelector('[data-match-stat="shots"]')?.textContent).toBe('4');
-    expect(root.querySelector('[data-match-stat="hits"]')?.textContent).toBe('4');
-    expect(root.querySelector('[data-match-stat="craters"]')?.textContent).toBe(
-      String(finalView.matchOutcome!.stats.cratersCarved),
-    );
-    expect(finalView.matchOutcome!.stats.cratersCarved).toBeGreaterThanOrEqual(4);
-    expect(root.querySelector('[data-match-stat="survivors"]')?.textContent).toContain('Howitzer (');
-    expect(root.querySelector('[data-match-stat="survivors"]')?.textContent).toContain('MLRS (');
-    const initialSeedText = root.querySelector('[data-match-stat="seed"]')?.textContent;
-    expect(initialSeedText).toBeTruthy();
-
-    // Inspect Battlefield hides modal and reveals Show Summary pill
-    const inspectBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="inspect-battlefield"]')!;
-    inspectBtn.click();
-    expect(modal.hidden).toBe(true);
-    expect(showSummaryPill.hidden).toBe(false);
-    expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.inspectingBattlefield).toBe(true);
-
-    // Show Summary pill reopens modal
-    showSummaryPill.click();
-    expect(modal.hidden).toBe(false);
-    expect(showSummaryPill.hidden).toBe(true);
-
-    // New Match resets the game with a fresh seed and hides modal
-    const newMatchBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="new-match"]')!;
-    newMatchBtn.click();
-    expect(modal.hidden).toBe(true);
-    expect(showSummaryPill.hidden).toBe(true);
-    expect(root.querySelector('[data-hud-status="true"]')?.textContent).toBe('Turn 1 · NORTH');
-    const latestView = stub.syncCalls[stub.syncCalls.length - 1]!.view;
-    expect(latestView.matchOutcome).toBeNull();
-    expect(latestView.destroyedWrecks).toEqual([]);
-    expect(String(latestView.seed)).not.toBe(initialSeedText);
+      expect(latestView.matchOutcome).toBeNull();
+      expect(latestView.destroyedWrecks).toEqual([]);
+      expect(String(latestView.seed)).not.toBe(initialSeedText);
+    });
   });
 });

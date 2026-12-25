@@ -52,14 +52,17 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     const howitzer = UNIT_PROFILES.howitzer;
     const mlrs = UNIT_PROFILES.mlrs;
 
-    expect(howitzer.maxHp).toBe(100);
+    expect(howitzer.maxHp).toBe(120);
     expect(howitzer.movementBudgetMeters).toBe(18);
     expect(howitzer.scootClearanceDistanceMeters).toBe(9);
     expect(howitzer.requiresManualReload).toBe(false);
     expect(howitzer.windSensitivity).toBe(1.0);
     expect(howitzer.minMuzzleSpeedMetersPerSec).toBe(20);
     expect(howitzer.maxMuzzleSpeedMetersPerSec).toBe(82);
-    expect(howitzer.salvoCount).toBe(1);
+    expect(howitzer.salvoCount).toBe(2);
+    expect(howitzer.salvoIntervalSec).toBe(0.6);
+    expect(howitzer.dispersion).toEqual({ azimuthDeg: 0.8, elevationDeg: 0.5, speedPct: 1 });
+    expect(howitzer.firePipCost).toBe(1);
     expect(howitzer.directHitDamage).toBe(60);
     expect(howitzer.splashRadiusMeters).toBe(18);
     expect(howitzer.splashMaxDamage).toBe(50);
@@ -68,7 +71,7 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     expect(howitzer.crater.depthMeters).toBe(2.0);
     expect(howitzer.crater.rimHeightMeters).toBe(0.35);
 
-    expect(mlrs.maxHp).toBe(70);
+    expect(mlrs.maxHp).toBe(85);
     expect(mlrs.movementBudgetMeters).toBe(28);
     expect(mlrs.scootClearanceDistanceMeters).toBe(14);
     expect(mlrs.requiresManualReload).toBe(true);
@@ -76,6 +79,7 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
     expect(mlrs.minMuzzleSpeedMetersPerSec).toBe(20);
     expect(mlrs.maxMuzzleSpeedMetersPerSec).toBe(72);
     expect(mlrs.salvoCount).toBe(6);
+    expect(mlrs.firePipCost).toBe(2);
     expect(mlrs.salvoIntervalSec).toBe(0.2);
     expect(mlrs.dispersion).toEqual({ azimuthDeg: 2.5, elevationDeg: 1.5, speedPct: 3 });
     expect(mlrs.directHitDamage).toBe(28);
@@ -93,7 +97,7 @@ describe('Simulation contract constants and Issue #20 / ADR invariants', () => {
 
   it('locks the unarmed Radar Truck profile and which rules ask about it (#112)', () => {
     const { radar } = UNIT_PROFILES;
-    expect(radar.maxHp).toBe(45);
+    expect(radar.maxHp).toBe(55);
     expect(radar.movementBudgetMeters).toBe(36);
     expect(radar.scootClearanceDistanceMeters).toBe(18);
     expect(radar.salvoCount).toBe(0);

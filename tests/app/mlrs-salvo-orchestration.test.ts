@@ -179,13 +179,13 @@ describe('MLRS Salvo, Manual Reload HUD, bottom-dock collapse, and cinematic ove
     expect(fireBtn.hidden).toBe(false);
     expect(reloadBtn.hidden).toBe(true);
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true }));
-    expect(pipMeter.dataset.pipsLeft).toBe('2');
+    expect(pipMeter.dataset.pipsLeft).toBe('3');
 
-    // Reload + Fire: R spends one Command Pip and brings a Movement Budget, the Salvo spends the other
+    // Reload + Fire: R spends one Command Pip and brings a Movement Budget, the Salvo spends the other two
     mlrsCard.click();
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'r', bubbles: true, cancelable: true }));
     await flushMicrotasks();
-    expect(pipMeter.dataset.pipsLeft).toBe('1');
+    expect(pipMeter.dataset.pipsLeft).toBe('2');
     expect(mlrsCard.textContent).not.toContain('Needs Reload');
     expect(mlrsCard.textContent).toContain('28 m free');
     expect(fireStatus.textContent).toBe('READY');

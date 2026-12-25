@@ -273,7 +273,7 @@ export const firedBy = (turn: TurnLog, unitClass?: UnitClass): boolean =>
 
 /**
  * What the action-mix columns report, each as a share of a side's turns. This is the extension
- * point for new actions: log the action in `observeActions`, then add an entry here. How a turn's Command Pips were spent is in `PIP_SPENDS` below.
+ * point for new actions: log the action in `observeActions`, then add an entry here. How a turn's Command Pips were spent is `pipSpendOf` below.
  */
 export const ACTION_MIX: readonly ActionMixEntry[] = [
   ...ARMED_CLASSES.map((c) => ({ label: `fire ${c}`, matches: (t: TurnLog) => firedBy(t, c) })),
@@ -303,70 +303,40 @@ const PIP_ACTION_NAMES = {
   overclock: 'Overclock',
 } as const;
 
-/** Every way to spend a 2-Pip turn, in spend order, then the turns that left a Pip or both. */
-export const PIP_SPENDS = [
-  'Fire + Scoot',
-  'Scoot + Fire',
-  'Fire + Fire',
-  'Fire + Reload',
-  'Reload + Fire',
-  'Reload + Scoot',
-  'Scoot + Reload',
-  'Scoot + Scoot',
-  'Overclock + Fire',
-  'Fire + Overclock',
-  'Overclock + Scoot',
-  'Scoot + Overclock',
-  'Overclock + Reload',
-  'Reload + Overclock',
-  'Chaff + Fire',
-  'Fire + Chaff',
-  'Chaff + Scoot',
-  'Scoot + Chaff',
-  'Chaff + Reload',
-  'Reload + Chaff',
-  'Chaff + Overclock',
-  'Overclock + Chaff',
-  'Fire',
-  'Chaff',
-  'Reload',
-  'Scoot',
-  'Overclock',
-  'none',
-  'other',
-] as const;
-
-export type PipSpend = (typeof PIP_SPENDS)[number];
-
 /**
- * The turn's Pip-spending actions in the order they were made. A Scoot inside Movement Budget
- * already bought spends nothing and is left out. `other` only shows up under a ruleset with a
- * different number of Pips per turn.
+ * The turn's Pip-spending actions in the order they were made, such as `Fire + Scoot + Reload`, or
+ * `none`. A Scoot inside Movement Budget already bought spends nothing and is left out.
  */
-export function pipSpendOf(turn: TurnLog): PipSpend {
+export function pipSpendOf(turn: TurnLog): string {
   const label = turn.actions
     .filter((a) => a.pipCost > 0)
     .map((a) => PIP_ACTION_NAMES[a.type])
     .join(' + ');
-  if (label === '') return 'none';
-  return (PIP_SPENDS as readonly string[]).includes(label) ? (label as PipSpend) : 'other';
+  return label || 'none';
 }
 
 export interface PipSpendMix {
-  /** Share of `turns` per `PIP_SPENDS` entry, in the same order; they sum to 1. */
-  readonly shares: readonly number[];
+  /** Share of `turns` per way to spend them (`pipSpendOf`), most common first; they sum to 1. */
+  readonly shares: ReadonlyMap<string, number>;
   /**
    * Action entropy: Shannon entropy of `shares` in bits. 0 means every turn was spent the same
-   * way; the more evenly a side mixes its turns, the higher it gets (at most about 4.9).
+   * way; the more evenly a side mixes its turns, the higher it gets.
    */
   readonly entropyBits: number;
 }
 
 export function measurePipSpends(turns: readonly TurnLog[]): PipSpendMix {
-  const counts = PIP_SPENDS.map(() => 0);
-  for (const turn of turns) counts[PIP_SPENDS.indexOf(pipSpendOf(turn))]! += 1;
-  const shares = counts.map((c) => (turns.length > 0 ? c / turns.length : 0));
-  const entropyBits = shares.reduce((sum, p) => (p > 0 ? sum - p * Math.log2(p) : sum), 0);
+  const counts = new Map<string, number>();
+  for (const turn of turns) {
+    const spend = pipSpendOf(turn);
+    counts.set(spend, (counts.get(spend) ?? 0) + 1);
+  }
+  const shares = new Map(
+    [...counts]
+      .sort(([a, n], [b, m]) => m - n || (a < b ? -1 : 1))
+      .map(([spend, count]) => [spend, count / turns.length]),
+  );
+  const entropyBits = [...shares.values()].reduce((sum, p) => sum - p * Math.log2(p), 0);
   return { shares, entropyBits };
 }
 

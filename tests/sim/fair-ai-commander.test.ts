@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AI_DIFFICULTY_PRESETS,
   BATTLEFIELD_CONFIG,
   TIMELINE_CONFIG,
   UNIT_PROFILES,
@@ -20,6 +21,7 @@ import {
   restoreMatch,
   solveAimForTarget,
 } from '../../src/sim';
+import { withRules } from '../support/rules';
 
 const ALL_PRESETS: readonly DifficultyPreset[] = ['recruit', 'standard', 'veteran'];
 
@@ -219,8 +221,8 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
   });
 
   it('implements Command Pip deduction, role-matched Howitzer/MLRS selection, the empty-rack turn of a solo MLRS, and snapshot memory parity', () => {
-    // 1. Command Pip deduction on Veteran: two Fresh Origin Zones are two Pips spent on firing, so
-    //    nobody moved and last turn's Impact Contact still marks its Unit
+    // 1. Command Pip deduction on Veteran: Fresh Origin Zones of both guns are all three Pips spent on
+    //    firing, so nobody moved and last turn's Impact Contact still marks its Unit
     const deductionSnap = createCustomFlatSnapshot({
       turnNumber: 2,
       activeSide: 'south',
@@ -272,21 +274,25 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
     const deductionImpacts = deductionIncoming.events.filter(
       (e): e is ProjectileImpactedEvent => e.type === 'projectile_impacted' && !e.outOfBounds,
     );
-    // The shell goes on the deduced contact, and the second Pip hides the Howitzer that fired it.
-    const shells = deductionImpacts.filter((e) => e.ordnanceType === 'howitzer_shell_155mm');
-    expect(shells).toHaveLength(1);
-    expect(Math.hypot(shells[0]!.position.x - -45, shells[0]!.position.z - -75)).toBeLessThan(8);
-    expect(deductionImpacts).toHaveLength(1);
-    const deductionHow = deductionEngine
+    // One gun fires, on the deduced contact, and the last Pip hides it.
+    const [deductionShooter, ...otherShooters] = deductionEngine
       .getFactionView('south')
-      .friendlyUnits.find((u) => u.unitClass === 'howitzer')!;
-    expect(deductionHow.lockResetCleared).toBe(true);
+      .friendlyUnits.filter((u) => u.lastFiredPosition !== null);
+    expect(otherShooters).toEqual([]);
+    expect(deductionImpacts).toHaveLength(UNIT_PROFILES[deductionShooter!.unitClass].salvoCount);
+    const mean = (axis: 'x' | 'z') =>
+      deductionImpacts.reduce((sum, e) => sum + e.position[axis], 0) / deductionImpacts.length;
+    expect(Math.hypot(mean('x') - -45, mean('z') - -75)).toBeLessThan(8);
+    expect(deductionShooter!.lockResetCleared).toBe(true);
 
     // 2. Role-matched ordnance on a Fresh Howitzer Origin Zone in range: the Howitzer answers a tight
-    //    zone, an MLRS Salvo saturates a wide one, and the second Pip pays for a Scoot either way
-    for (const { radiusMeters, unitClass, launches } of [
-      { radiusMeters: 10, unitClass: 'howitzer', launches: 1 },
-      { radiusMeters: 36, unitClass: 'mlrs', launches: UNIT_PROFILES.mlrs.salvoCount },
+    //    zone, an MLRS Salvo saturates a wide one, and a Pip left over pays for a Scoot either way.
+    //    The Veteran's extra worth on a Salvo (issue #135) makes it spend a full rack on either.
+    const { salvoWorth } = AI_DIFFICULTY_PRESETS.veteran;
+    for (const { radiusMeters, worth, unitClass } of [
+      { radiusMeters: 10, worth: 1, unitClass: 'howitzer' },
+      { radiusMeters: 10, worth: salvoWorth, unitClass: 'mlrs' },
+      { radiusMeters: 36, worth: salvoWorth, unitClass: 'mlrs' },
     ] as const) {
       const roleSnap = createCustomFlatSnapshot({
         turnNumber: 2,
@@ -311,13 +317,16 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
       });
       const roleEngine = restoreMatch(roleSnap);
       const roleAi = createAiCommander({ side: 'south', difficulty: 'veteran', seed: 4040 });
-      expect(roleAi.playTurn(roleEngine)).toEqual({ acted: true, fired: true, scooted: true, reloaded: false, overclocked: false, firedChaff: false });
+      const played = withRules({ aiDifficulty: { veteran: { salvoWorth: worth } } }, () =>
+        roleAi.playTurn(roleEngine),
+      );
+      expect(played).toEqual({ acted: true, fired: true, scooted: true, reloaded: false, overclocked: false, firedChaff: false });
       const roleIncoming = roleEngine.getIncomingTimeline('north')!;
       const roleLaunches = roleIncoming.events.filter(
         (e): e is MaskedProjectileLaunchedEvent =>
           e.type === 'projectile_launched' && e.visibility === 'masked_incoming',
       );
-      expect(roleLaunches).toHaveLength(launches);
+      expect(roleLaunches).toHaveLength(UNIT_PROFILES[unitClass].salvoCount);
       expect(roleLaunches.every((l) => l.unitClass === unitClass)).toBe(true);
       expect(roleIncoming.events.some((e) => e.type === 'unit_moved')).toBe(false);
       const shooter = roleEngine
@@ -452,7 +461,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
       createCustomFlatSnapshot({
         turnNumber: 2,
         activeSide: 'south',
-        remainingCommandPips: 2,
+        remainingCommandPips: 3,
         originZones: { north: [], south: [zone] },
       }),
     );
@@ -464,7 +473,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
   });
 
   it.each(ALL_PRESETS)(
-    'plays only legal 2-Pip turns, and uses every kind of action on %s (#111)',
+    'plays only legal turns of three Pips or fewer, and uses every kind of action on %s (#111)',
     (preset) => {
       const seen = new Set<string>();
       // Veteran Overclocks on about 1 turn in 100, so play on until every kind has turned up.
@@ -490,7 +499,7 @@ describe('Fair AI Commander (Recruit / Standard / Veteran), Non-Interference & S
         for (let turn = 0; turn < 40 && engine.isMatchOver() === null; turn += 1) {
           pipsSpent = 0;
           ais[turn % 2]!.playTurn(checked);
-          expect(pipsSpent).toBeLessThanOrEqual(2);
+          expect(pipsSpent).toBeLessThanOrEqual(3);
         }
       }
       expect([...seen].sort()).toEqual(['fire', 'move', 'overclock_radar', 'reload']);

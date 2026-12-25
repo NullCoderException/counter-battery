@@ -42,6 +42,8 @@ type AiDifficultyOverride = {
 type UnitProfileOverride = Pick<
   NumericLeaves<(typeof UNIT_PROFILES)[UnitClass]>,
   | 'maxHp'
+  | 'firePipCost'
+  | 'salvoCount'
   | 'movementBudgetMeters'
   | 'scootClearanceDistanceMeters'
   | 'windSensitivity'
@@ -124,7 +126,7 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'baseline',
     description:
-      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19), Battery Command Pips and the Fair AI presets re-derived for Radar Masking (issues #111, #112 and #106), with Chaff (issue #107).',
+      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19), Battery Command Pips and the Fair AI presets re-derived for Radar Masking (issues #111, #112 and #106), with Chaff (issue #107), three Command Pips, a Salvo that costs two and a two-shell Howitzer (issue #135).',
     overrides: {},
   },
   {
@@ -264,6 +266,34 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
     description:
       'Current defaults without Chaff (issue #107): every Howitzer starts with 0 rounds. Plays exactly like the game before Chaff.',
     overrides: { chaff: { roundsPerHowitzer: 0 } },
+  },
+  {
+    name: 'before-gun-balance',
+    description:
+      'The rules before issue #135: two Command Pips, every Fire Action costs one, one undispersed Howitzer shell, max HP 100/70/45, and no extra AI worth on a Salvo.',
+    overrides: {
+      batteryCommand: { pipsPerTurn: 2 },
+      unitProfiles: {
+        howitzer: {
+          maxHp: 100,
+          salvoCount: 1,
+          dispersion: { azimuthDeg: 0, elevationDeg: 0, speedPct: 0 },
+        },
+        mlrs: { maxHp: 70, firePipCost: 1 },
+        radar: { maxHp: 45 },
+      },
+      aiDifficulty: { standard: { salvoWorth: 1 }, veteran: { salvoWorth: 1 } },
+    },
+  },
+  {
+    name: 'two-pips-two-shells',
+    description:
+      'The alternative measured in issue #135: today\'s two-shell Howitzer and max HP, but two Command Pips and every Fire Action costs one.',
+    overrides: {
+      batteryCommand: { pipsPerTurn: 2 },
+      unitProfiles: { mlrs: { firePipCost: 1 } },
+      aiDifficulty: { standard: { salvoWorth: 1 }, veteran: { salvoWorth: 1 } },
+    },
   },
   {
     name: 'both-trucks-dead',

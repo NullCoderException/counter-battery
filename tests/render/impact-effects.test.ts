@@ -24,6 +24,7 @@ import {
 import { createParticlePool } from '../../src/render/particle-pool';
 import { createTimelinePlayer } from '../../src/render/timeline-player';
 import { createMatch } from '../../src/sim';
+import { ONE_EXACT_SHELL, useRules } from '../support/rules';
 
 const ORDNANCE: readonly OrdnanceType[] = ['howitzer_shell_155mm', 'mlrs_rocket'];
 const ORIGIN: Vec3 = { x: 0, y: 0, z: 0 };
@@ -300,6 +301,8 @@ describe('Layered impact effects (issue #78, pure geometry, zero WebGL)', () => 
 });
 
 describe('Impact effect timing (issue #78)', () => {
+  useRules(ONE_EXACT_SHELL);
+
   it('plays the impact effect in the same playback step that applies the CraterPatch', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
     const howitzer = engine

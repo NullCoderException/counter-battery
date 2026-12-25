@@ -73,10 +73,10 @@ function aimAt(engine: MatchEngine, shooter: UnitId, targetId: UnitId): AimSolut
 }
 
 describe('Battery Command Pips (ADR-0006, issue #111)', () => {
-  it('gives the active side two Pips, and the turn ends only on end_turn, spent or not', () => {
+  it('gives the active side three Pips, and the turn ends only on end_turn, spent or not', () => {
     const engine = flatMatch();
-    expect(pipsPerTurn).toBe(2);
-    expect([pips(engine), pips(engine, 'south')]).toEqual([2, 0]);
+    expect(pipsPerTurn).toBe(3);
+    expect([pips(engine), pips(engine, 'south')]).toEqual([3, 0]);
 
     order(engine, fire('north-howitzer'));
     order(engine, fire('north-mlrs'));
@@ -84,13 +84,13 @@ describe('Battery Command Pips (ADR-0006, issue #111)', () => {
     expect(engine.getFactionView('north').activeSide).toBe('north');
 
     order(engine, { type: 'end_turn' });
-    expect([pips(engine), pips(engine, 'south')]).toEqual([0, 2]);
-    // South leaves both Pips unspent. They do not carry over.
+    expect([pips(engine), pips(engine, 'south')]).toEqual([0, 3]);
+    // South leaves all three Pips unspent. They do not carry over.
     order(engine, { type: 'end_turn' }, 'south');
-    expect(pips(engine)).toBe(2);
+    expect(pips(engine)).toBe(3);
   });
 
-  it('allows each Unit one Fire Action per turn and rejects a third Pip', () => {
+  it('allows each Unit one Fire Action per turn and rejects a Salvo that a single Pip cannot pay for', () => {
     const engine = flatMatch({ 'north-mlrs': { needsReload: true } });
     order(engine, fire('north-howitzer'));
     expect(engine.dispatch('north', fire('north-howitzer'))).toMatchObject({
@@ -103,7 +103,27 @@ describe('Battery Command Pips (ADR-0006, issue #111)', () => {
       ok: false,
       code: 'insufficient_command_pips',
     });
-    expect(pips(engine)).toBe(0);
+    expect(pips(engine)).toBe(1);
+  });
+
+  it('charges two Pips for a Salvo and one for a Howitzer Fire Action (issue #135)', () => {
+    const salvo = flatMatch();
+    order(salvo, fire('north-mlrs'));
+    expect(pips(salvo)).toBe(1);
+    // The Pip that is left still fires the Howitzer, gets a gun clear or fills the rack.
+    order(salvo, fire('north-howitzer'));
+    expect(pips(salvo)).toBe(0);
+
+    const shells = flatMatch();
+    order(shells, fire('north-howitzer'));
+    expect(pips(shells)).toBe(2);
+    drive(shells, 'north-howitzer', 10);
+    expect(shells.dispatch('north', fire('north-mlrs'))).toMatchObject({
+      ok: false,
+      code: 'insufficient_command_pips',
+    });
+    expect(pips(shells)).toBe(1);
+    expect(unit(shells, 'north-mlrs')).toMatchObject({ needsReload: false, fireActionSpent: false });
   });
 
   it('never fires a Unit twice, even through a Manual Reload', () => {
@@ -125,7 +145,7 @@ describe('Battery Command Pips (ADR-0006, issue #111)', () => {
     const { timeline } = order(engine, reload('north-mlrs'));
     expect(timeline.events.map((e) => e.type)).toEqual(['unit_reloaded']);
     expect(unit(engine, 'north-mlrs').needsReload).toBe(false);
-    expect(pips(engine)).toBe(1);
+    expect(pips(engine)).toBe(2);
     for (const id of ['north-mlrs', 'north-howitzer']) {
       expect(engine.dispatch('north', reload(id))).toMatchObject({ ok: false, code: 'already_loaded' });
     }
@@ -181,6 +201,7 @@ describe('Battery Command Pips (ADR-0006, issue #111)', () => {
     const broke = flatMatch({ 'north-mlrs': { needsReload: true } });
     order(broke, fire('north-howitzer'));
     drive(broke, 'north-howitzer', 10);
+    drive(broke, 'north-howitzer', 12);
     expect(broke.dispatch('north', reload('north-mlrs'))).toMatchObject({
       ok: false,
       code: 'insufficient_command_pips',
@@ -195,10 +216,11 @@ describe('Battery Command Pips (ADR-0006, issue #111)', () => {
     expect(drive(engine, 'north-howitzer', 6).commandPipCost).toBe(1);
     expect(unit(engine, 'north-howitzer').remainingBudgetMeters).toBeCloseTo(budget - 6, 3);
     order(engine, fire('north-howitzer'));
-    expect(pips(engine)).toBe(0);
+    expect(pips(engine)).toBe(1);
     expect(drive(engine, 'north-howitzer', budget - 6.5).commandPipCost).toBe(0);
 
-    // Out of Pips and of budget.
+    // Out of budget, and the last Pip goes to the other gun.
+    expect(drive(engine, 'north-mlrs', 5).commandPipCost).toBe(1);
     const { x, z } = unit(engine, 'north-howitzer').position;
     expect(
       engine.dispatch('north', {
@@ -213,7 +235,7 @@ describe('Battery Command Pips (ADR-0006, issue #111)', () => {
     const engine = flatMatch();
     const budget = UNIT_PROFILES.howitzer.movementBudgetMeters;
     const { x, z } = unit(engine, 'north-howitzer').position;
-    // Two Pips would pay for it, but one move buys at most one top-up.
+    // The Pips would pay for it, but one move buys at most one top-up.
     expect(
       engine.dispatch('north', {
         type: 'move',
@@ -221,7 +243,7 @@ describe('Battery Command Pips (ADR-0006, issue #111)', () => {
         destination: { x: x + budget + 4, z },
       }),
     ).toMatchObject({ ok: false, code: 'insufficient_budget' });
-    expect(pips(engine)).toBe(2);
+    expect(pips(engine)).toBe(3);
 
     drive(engine, 'north-howitzer', 10);
     const field = computeScootField(engine.getFactionView('north'), 'north-howitzer');
@@ -232,7 +254,7 @@ describe('Battery Command Pips (ADR-0006, issue #111)', () => {
     // Scoot + Scoot: the second top-up adds to what is left of the first.
     expect(drive(engine, 'north-howitzer', 12)).toMatchObject({ commandPipCost: 1 });
     expect(unit(engine, 'north-howitzer').remainingBudgetMeters).toBeCloseTo(2 * budget - 22, 3);
-    expect(pips(engine)).toBe(0);
+    expect(pips(engine)).toBe(1);
 
     // Whatever is left is lost at the end of the turn.
     order(engine, { type: 'end_turn' });
@@ -258,7 +280,7 @@ describe('Battery Command Pips (ADR-0006, issue #111)', () => {
     expect(count(recap, 'turn_ended')).toBe(1);
     expect(count(recap, 'turn_held_fire')).toBe(0);
     for (const type of ['projectile_launched', 'projectile_impacted']) {
-      expect(count(recap, type)).toBe(1 + UNIT_PROFILES.mlrs.salvoCount);
+      expect(count(recap, type)).toBe(UNIT_PROFILES.howitzer.salvoCount + UNIT_PROFILES.mlrs.salvoCount);
     }
     // Each half keeps the rhythm it has on its own, so the join tells nothing about real launch times.
     const beats = recap.events.filter((e) => e.type === 'turn_beat');
@@ -291,6 +313,7 @@ describe('Battery Command Pips (ADR-0006, issue #111)', () => {
     );
     expect(ordnance).toEqual([
       ...Array.from({ length: UNIT_PROFILES.mlrs.salvoCount }, () => 'mlrs_rocket'),
+      'howitzer_shell_155mm',
       'howitzer_shell_155mm',
     ]);
     expect(recap.events.filter((e) => e.type === 'match_ended')).toHaveLength(1);
@@ -328,7 +351,7 @@ describe('Battery Command Pips (ADR-0006, issue #111)', () => {
 
   it('records Pip spends and Manual Reloads for the Reveal', () => {
     const engine = flatMatch({ 'south-mlrs': { hp: 0 }, 'south-howitzer': { hp: 5 } });
-    // Turn 1: a split Scoot costs one Pip across both legs.
+    // Turn 1: a split Scoot costs one Pip across both legs, and the Salvo two.
     drive(engine, 'north-mlrs', 6);
     order(engine, fire('north-mlrs'));
     drive(engine, 'north-mlrs', 6);
@@ -340,7 +363,7 @@ describe('Battery Command Pips (ADR-0006, issue #111)', () => {
 
     const turns = engine.getRevealedHistory()!.turns;
     expect(turns.map((t) => [t.side, t.commandPipsSpent])).toEqual([
-      ['north', 2],
+      ['north', 3],
       ['south', 0],
       ['north', 2],
     ]);

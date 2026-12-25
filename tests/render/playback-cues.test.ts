@@ -45,7 +45,7 @@ function firePlayer(
 }
 
 describe('Playback cues for audio and effects (issue #77, ADR-0004)', () => {
-  it('emits launch then impact for a friendly Howitzer shot, in playback order', () => {
+  it('emits both launches, then both impacts, for a friendly Howitzer Fire Action, in playback order', () => {
     const engine = createMatch({ seed: 32, flatTerrain: true });
     const howitzer = engine
       .getFactionView('north')
@@ -56,7 +56,12 @@ describe('Playback cues for audio and effects (issue #77, ADR-0004)', () => {
     const sequence = cues
       .map((c) => c.cue.type)
       .filter((t) => t === 'projectile_launched' || t === 'projectile_impacted');
-    expect(sequence).toEqual(['projectile_launched', 'projectile_impacted']);
+    expect(sequence).toEqual([
+      'projectile_launched',
+      'projectile_launched',
+      'projectile_impacted',
+      'projectile_impacted',
+    ]);
 
     const launch = cues.find((c) => c.cue.type === 'projectile_launched')!.cue;
     const impact = cues.find((c) => c.cue.type === 'projectile_impacted')!.cue;

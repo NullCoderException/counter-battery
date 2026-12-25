@@ -11,6 +11,7 @@ import {
   type UnitId,
 } from '../../src/contracts/sim';
 import { createMatch, restoreMatch, solveAimForTarget } from '../../src/sim';
+import { ONE_EXACT_SHELL, withRules } from '../support/rules';
 
 const SAFE_AIM: AimSolution = { azimuthDeg: 90, elevationDeg: 45, powerPct: 40 };
 const { originZoneBaseRadiusMeters: BASE, acousticFallbackMultiplier: FALLBACK } =
@@ -98,7 +99,7 @@ describe('Radar Truck and Counter-Battery Radar (ADR-0007, issue #112)', () => {
       ]);
     }
     expect(unit(engine, 'north-radar')).toMatchObject({
-      hp: 45,
+      hp: 55,
       movementBudgetMeters: 36,
       scootClearanceRadiusMeters: 18,
     });
@@ -106,7 +107,7 @@ describe('Radar Truck and Counter-Battery Radar (ADR-0007, issue #112)', () => {
       ok: false,
       code: 'unit_unarmed',
     });
-    expect(engine.getFactionView('north').remainingCommandPips).toBe(2);
+    expect(engine.getFactionView('north').remainingCommandPips).toBe(3);
   });
 
   it('listens for free: shots plot normal zones and the truck gives nothing away', () => {
@@ -125,12 +126,12 @@ describe('Radar Truck and Counter-Battery Radar (ADR-0007, issue #112)', () => {
       });
       expect(engine.dispatch('north', overclock('south-radar'))).toMatchObject({ ok: false });
       order(engine, 'north', overclock('north-radar'));
-      expect(engine.getFactionView('north').remainingCommandPips).toBe(1);
+      expect(engine.getFactionView('north').remainingCommandPips).toBe(2);
       expect(unit(engine, 'north-radar').overclocked).toBe(true);
       expect(engine.dispatch('north', overclock('north-radar'))).toMatchObject({
         code: 'already_overclocked',
       });
-      expect(engine.getFactionView('north').remainingCommandPips).toBe(1);
+      expect(engine.getFactionView('north').remainingCommandPips).toBe(2);
 
       const spent = matchWith();
       order(spent, 'north', fire('north-howitzer'), fire('north-mlrs'));
@@ -331,7 +332,7 @@ describe('Radar Truck and Counter-Battery Radar (ADR-0007, issue #112)', () => {
 
   it('reports a hit on a hidden truck with a hit band and never its class', () => {
     const engine = matchWith({ 'south-radar': { x: 0, z: 40 } });
-    const { timeline } = shoot(engine, 'south-radar', 9);
+    const { timeline } = withRules(ONE_EXACT_SHELL, () => shoot(engine, 'south-radar', 9));
     expect(unit(engine, 'south-radar', 'south').destroyed).toBe(false);
     expect(unit(engine, 'south-radar', 'south').hp).toBeLessThan(UNIT_PROFILES.radar.maxHp);
     const contact = timeline.events.find((e) => e.type === 'impact_contact_plotted')!;

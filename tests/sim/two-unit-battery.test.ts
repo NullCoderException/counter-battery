@@ -8,9 +8,12 @@ import {
   type MatchEndedEvent,
 } from '../../src/contracts/sim';
 import { createMatch, restoreMatch } from '../../src/sim';
+import { ONE_EXACT_SHELL, useRules } from '../support/rules';
+
+useRules(ONE_EXACT_SHELL);
 
 describe('Default Battery, harmless shots, and match end (public src/sim seam)', () => {
-  it('spawns full Batteries (Howitzer 100 HP, MLRS 70 HP, Radar Truck 45 HP) for both sides', () => {
+  it('spawns full Batteries (Howitzer 120 HP, MLRS 85 HP, Radar Truck 55 HP) for both sides', () => {
     const engine = createMatch({ seed: 35, flatTerrain: true });
     const northView = engine.getFactionView('north');
     const southView = engine.getFactionView('south');
@@ -26,25 +29,25 @@ describe('Default Battery, harmless shots, and match end (public src/sim seam)',
     expect(mlrs).toBeDefined();
 
     expect(howitzer!.hp).toBe(UNIT_PROFILES.howitzer.maxHp);
-    expect(howitzer!.maxHp).toBe(100);
+    expect(howitzer!.maxHp).toBe(120);
     expect(howitzer!.movementBudgetMeters).toBe(UNIT_PROFILES.howitzer.movementBudgetMeters);
     expect(howitzer!.destroyed).toBe(false);
 
     expect(mlrs!.hp).toBe(UNIT_PROFILES.mlrs.maxHp);
-    expect(mlrs!.maxHp).toBe(70);
+    expect(mlrs!.maxHp).toBe(85);
     expect(mlrs!.movementBudgetMeters).toBe(UNIT_PROFILES.mlrs.movementBudgetMeters);
     expect(mlrs!.destroyed).toBe(false);
 
     const truck = northView.friendlyUnits.find((u) => u.unitClass === 'radar')!;
-    expect(truck.hp).toBe(45);
-    expect(truck.maxHp).toBe(45);
+    expect(truck.hp).toBe(55);
+    expect(truck.maxHp).toBe(55);
     expect(truck.movementBudgetMeters).toBe(36);
     expect(truck.destroyed).toBe(false);
 
     // Opposing units are hidden while alive (ADR-0001)
     expect(northView.opposingUnits.map((u) => u.visibility)).toEqual(['hidden', 'hidden', 'hidden']);
     expect(northView.destroyedWrecks).toEqual([]);
-    expect(northView.remainingCommandPips).toBe(2);
+    expect(northView.remainingCommandPips).toBe(3);
     expect(southView.remainingCommandPips).toBe(0);
     expect(engine.isMatchOver()).toBeNull();
   });
@@ -70,7 +73,7 @@ describe('Default Battery, harmless shots, and match end (public src/sim seam)',
     expect(impact.outOfBounds).toBe(true);
     expect(impact.craterPatch).toBeNull();
     expect(impact.friendlyDamage).toEqual([]);
-    expect(res.view.remainingCommandPips).toBe(1);
+    expect(res.view.remainingCommandPips).toBe(2);
     expect(res.view.friendlyUnits.find((u) => u.id === howitzer.id)!.fireActionSpent).toBe(true);
   });
 });

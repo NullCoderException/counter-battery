@@ -163,7 +163,7 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     const movedHow = postMove1.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
     expect(movedHow.position.x).toBeCloseTo(dest1.x, 3);
     expect(movedHow.remainingBudgetMeters).toBeCloseTo(leftAfterMove1, 1);
-    expect(postMove1.view.remainingCommandPips).toBe(1);
+    expect(postMove1.view.remainingCommandPips).toBe(2);
     expect(root.querySelector('[data-hud-scoot-budget="true"]')?.textContent).toContain(
       `${leftAfterMove1} m free · +${howBudget} m for 1 ◆`,
     );
@@ -195,7 +195,8 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     const depletedHow = depletedSync.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
     expect(depletedHow.remainingBudgetMeters).toBeCloseTo(0, 1);
     expect(depletedHow.isPinned).toBe(false);
-    expect(scootBtn.disabled).toBe(true);
+    // The third Command Pip could still buy another Scoot.
+    expect(scootBtn.disabled).toBe(false);
   });
 
   it('keeps an empty MLRS in Aim while Reload + Fire still fits in the turn, and enters Scoot once it does not', async () => {
@@ -214,7 +215,7 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     await drainTimelines(stub);
     expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('scoot');
 
-    // End Turn 1 + AI Turn 1 -> Turn 2 begins with MLRS selected, its rack empty and two Command Pips -> Aim, next to Reload
+    // End Turn 1 + AI Turn 1 -> Turn 2 begins with MLRS selected, its rack empty and three Command Pips -> Aim, next to Reload
     endTurnBtn.click(); // Leave 1 ◆ unspent?
     endTurnBtn.click();
     await drainTimelines(stub);
@@ -223,13 +224,13 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     expect(turn2StartSync.interaction.selectedUnitId).toBe('north-mlrs');
     expect(turn2StartSync.interaction.mode).toBe('aim');
 
-    // Select the Howitzer (ready to fire) -> Aim mode; firing it leaves one Command Pip
+    // Select the Howitzer (ready to fire) -> Aim mode; firing it leaves two Command Pips
     howitzerCard.click();
     expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('aim');
     fireBtn.click();
     await drainTimelines(stub);
 
-    // Select the MLRS again: it cannot reload and fire with one Pip -> auto-enters Scoot mode!
+    // Select the MLRS again: it cannot reload and fire with two Pips -> auto-enters Scoot mode!
     mlrsCard.click();
     const previewEmptySync = stub.syncCalls[stub.syncCalls.length - 1]!;
     expect(previewEmptySync.interaction.mode).toBe('scoot');
@@ -247,23 +248,25 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     const aimBtn = root.querySelector<HTMLButtonElement>('[data-hud-mode-btn="aim"]')!;
     const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
 
-    // Spend the full Howitzer budget pre-fire
-    scootBtn.click();
-    const startUnit = stub.syncCalls[stub.syncCalls.length - 1]!.view.friendlyUnits.find(
-      (u) => u.id === 'north-howitzer',
-    )!;
-    stub.callbacks!.onTerrainClick(
-      {
-        x: startUnit.position.x + UNIT_PROFILES.howitzer.movementBudgetMeters,
-        y: 0,
-        z: startUnit.position.z,
-      },
-      { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false },
-    );
-    await drainTimelines(stub);
+    // Spend the full Howitzer budget pre-fire, out and back
+    for (const direction of [1, -1]) {
+      scootBtn.click();
+      const { position } = stub.syncCalls[stub.syncCalls.length - 1]!.view.friendlyUnits.find(
+        (u) => u.id === 'north-howitzer',
+      )!;
+      stub.callbacks!.onTerrainClick(
+        {
+          x: position.x + direction * UNIT_PROFILES.howitzer.movementBudgetMeters,
+          y: 0,
+          z: position.z,
+        },
+        { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false },
+      );
+      await drainTimelines(stub);
+    }
 
-    // Budget is now 0 m -> auto-returns to Aim so player can immediately fire. The other Command Pip
-    // could still buy a second Scoot.
+    // Budget is now 0 m -> auto-returns to Aim so player can immediately fire. The last Command Pip
+    // could still buy a third Scoot.
     expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('aim');
     expect(aimBtn.dataset.active).toBe('true');
     expect(scootBtn.disabled).toBe(false);
@@ -272,6 +275,7 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     fireBtn.click();
     await drainTimelines(stub);
     expect(stub.syncCalls[stub.syncCalls.length - 1]!.interaction.mode).toBe('aim');
+    expect(scootBtn.disabled).toBe(true);
   });
 
   it('renders Pinned · >32° card pill and disables Scoot while keeping Aim & Fire active on a Pinned Unit', () => {
@@ -318,8 +322,9 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
       opposingUnits: baseView.opposingUnits,
       intel: baseView.intel,
       selectedUnitId: 'north-howitzer',
-      commandPipsPerTurn: 2,
-      remainingCommandPips: 2,
+      commandPipsPerTurn: 3,
+      remainingCommandPips: 3,
+      firePipCost: 1,
       mode: 'aim',
       draftAim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 45 },
       arcPreset: 'standard',

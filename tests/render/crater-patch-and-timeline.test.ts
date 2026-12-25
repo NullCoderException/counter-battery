@@ -5,6 +5,9 @@ import { createHowitzerShellMesh } from '../../src/render/projectile-mesh';
 import { createTerrainMesh } from '../../src/render/terrain-mesh';
 import { createTimelinePlayer } from '../../src/render/timeline-player';
 import { createMatch } from '../../src/sim';
+import { ONE_EXACT_SHELL, useRules } from '../support/rules';
+
+useRules(ONE_EXACT_SHELL);
 
 describe('Presentation dirty-rect CraterPatch & timeline visual timing (pure geometry, zero WebGL)', () => {
   it('applies CraterPatch dirty rect to 128x128 PlaneGeometry and recomputes normals and bounds', () => {

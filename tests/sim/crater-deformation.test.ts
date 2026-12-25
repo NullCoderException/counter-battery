@@ -6,6 +6,9 @@ import {
   type ProjectileImpactedEvent,
 } from '../../src/contracts/sim';
 import { createMatch, restoreMatch } from '../../src/sim';
+import { ONE_EXACT_SHELL, useRules } from '../support/rules';
+
+useRules(ONE_EXACT_SHELL);
 
 function triangleSlopeDeg(
   x0: number,

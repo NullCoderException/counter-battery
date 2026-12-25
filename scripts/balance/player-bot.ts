@@ -10,7 +10,7 @@
  * Origin Zone, else the Deployment Zone), preferring a loaded MLRS over the Howitzer. After
  * firing it may Scoot the firing Unit past its lock-reset ring, depending on the profile.
  *
- * Under Battery Command Pips (issue #111) that is `Fire + Scoot`, which spends both Pips. The
+ * Under Battery Command Pips (issue #111) that is `Fire + Scoot`, which spends two Pips. The
  * bots know one more thing, because the rules now demand it: a Command Pip they would otherwise
  * leave unspent goes on the Manual Reload of an empty rack. They still fire only as the first
  * action of a turn. So `always-scoot` reloads its MLRS only on a turn with nothing to fire, and

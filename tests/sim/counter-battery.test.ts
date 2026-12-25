@@ -227,10 +227,11 @@ describe('Manual Counter-Battery Radar & 3-level Lock tightening (public src/sim
     expect(dzClearedEvent).toBeDefined();
     const northPostView = procEngine.getFactionView('north');
     expect(northPostView.intel.deploymentZone).toBeNull();
-    expect(northPostView.intel.originZones).toHaveLength(1);
-    expect(northPostView.intel.originZones[0]!.id).toBe(ozEvent!.intel.id);
-    expect(northPostView.intel.originZones[0]!.ageTurns).toBe(0);
-    expect(northPostView.intel.originZones[0]!.freshness).toBe('fresh');
+    // Both guns may have fired, so look the plotted zone up by its Unit.
+    const plotted = northPostView.intel.originZones.find((z) => z.id === ozEvent!.intel.id)!;
+    expect(plotted).toBeDefined();
+    expect(plotted.ageTurns).toBe(0);
+    expect(plotted.freshness).toBe('fresh');
 
     // Verify South's true launch coordinate is strictly inside the plotted Origin Zone
     const southUnit = procEngine

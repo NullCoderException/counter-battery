@@ -163,20 +163,28 @@ describe('Battery rosters (issue #120, public src/sim seam)', () => {
     fireAt(engine, 'north', 'north-mlrs', { x: 100, z: 20 });
     expect(unit('north-mlrs')).toMatchObject({ needsReload: true, fireActionSpent: true });
     expect(unit('north-mlrs-2')).toMatchObject({ needsReload: false, fireActionSpent: false });
-    fireAt(engine, 'north', 'north-mlrs-2', { x: 100, z: 20 });
-
-    // Two Command Pips serve the whole Battery, however many Units it fields.
-    expect(engine.getFactionView('north').remainingCommandPips).toBe(0);
-    const third = engine.dispatch('north', {
+    
+    // Three Command Pips serve the whole Battery, however many Units it fields: no second Salvo.
+    const second = engine.dispatch('north', {
       type: 'fire',
-      unitId: 'north-howitzer',
+      unitId: 'north-mlrs-2',
       aim: { azimuthDeg: 90, elevationDeg: 45, powerPct: 50 },
     });
-    expect(third).toMatchObject({ ok: false, code: 'insufficient_command_pips' });
+    expect(second).toMatchObject({ ok: false, code: 'insufficient_command_pips' });
+    fireAt(engine, 'north', 'north-howitzer', { x: 100, z: 20 });
+    expect(engine.getFactionView('north').remainingCommandPips).toBe(0);
+    endTurn('north');
+    endTurn('south');
+    fireAt(engine, 'north', 'north-mlrs-2', { x: 100, z: 20 });
+    expect(unit('north-mlrs-2').needsReload).toBe(true);
     endTurn('north');
 
     const zones = engine.getFactionView('south').intel.originZones;
-    expect(zones.map((z) => z.sourceUnitId).sort()).toEqual(['north-mlrs', 'north-mlrs-2']);
+    expect(zones.map((z) => z.sourceUnitId).sort()).toEqual([
+      'north-howitzer',
+      'north-mlrs',
+      'north-mlrs-2',
+    ]);
   });
 
   it('hides every living opposing Unit and ends only when the last one is destroyed', () => {
@@ -213,6 +221,7 @@ describe('Battery rosters (issue #120, public src/sim seam)', () => {
   });
 
   it('plays three-Unit AI matches to the same end, history included, across a snapshot restore', () => {
+    const json = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
     const play = (restoreAtTurn: number | null) => {
       let engine = createMatch({ seed: 11, rosters: THREE_UNITS });
       let commanders = {
@@ -221,7 +230,6 @@ describe('Battery rosters (issue #120, public src/sim seam)', () => {
       };
       for (let turn = 0; turn < 160 && engine.isMatchOver() === null; turn += 1) {
         if (turn === restoreAtTurn) {
-          const json = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
           engine = restoreMatch(json(engine.exportSnapshot()));
           commanders = {
             north: restoreAiCommander(json(commanders.north.exportSnapshot())),
@@ -237,8 +245,9 @@ describe('Battery rosters (issue #120, public src/sim seam)', () => {
     const restored = play(9);
     const history = straight.getRevealedHistory();
     expect(history).not.toBeNull();
-    expect(restored.exportSnapshot()).toEqual(straight.exportSnapshot());
-    expect(restored.getRevealedHistory()).toEqual(history);
+    // Through JSON on both sides, because a calm wind can hold a -0, which JSON writes as 0.
+    expect(json(restored.exportSnapshot())).toEqual(json(straight.exportSnapshot()));
+    expect(json(restored.getRevealedHistory())).toEqual(json(history));
 
     const allIds = SIDES.flatMap((side) => THREE_UNIT_IDS[side]);
     expect(history!.initialUnits.map((u) => u.unitId)).toEqual(allIds);

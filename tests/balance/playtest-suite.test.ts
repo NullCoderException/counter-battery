@@ -30,6 +30,8 @@ import {
   type TurnLog,
 } from '../../scripts/balance/match-log';
 import { createRng } from '../../scripts/balance/rng';
+import { findRuleset } from '../../scripts/balance/rulesets';
+import { withRules } from '../support/rules';
 
 type Hp = readonly [howitzer: number, mlrs: number];
 
@@ -153,7 +155,10 @@ describe('match-shape metrics (issue #121)', () => {
     expect(same.entropyBits).toBe(0);
     const mixed = measurePipSpends([turn(FIRE_H, FIRE_M), turn(FIRE_H, SCOOT_H)]);
     expect(mixed.entropyBits).toBe(1);
-    expect(mixed.shares.reduce((a, b) => a + b, 0)).toBeCloseTo(1);
+    expect([...mixed.shares]).toEqual([
+      ['Fire + Fire', 0.5],
+      ['Fire + Scoot', 0.5],
+    ]);
   });
 
   it('reports the columns for a bot-vs-ai cell', () => {
@@ -283,15 +288,18 @@ describe('bot registry (issue #121)', () => {
   });
 
   it('keeps the reference bots playing exactly as recorded', () => {
-    // Recorded for the Fair AI that fires Chaff and the retuned Standard (#107). A change here means the fixed
-    // reference moved: fine for a rules or AI change, never for a harness change.
+    // Recorded for the Fair AI that fires Chaff and the retuned Standard (#107), and played under the
+    // rules of that time. A change here means the fixed reference moved: fine for an AI change, never
+    // for a harness change.
     const seen = (['never', 'always', 'half'] as const).map((scoot) => {
-      const m = runMatch({
-        seed: 11,
-        difficulty: 'standard',
-        profile: makeProfile(scoot, true),
-        maxRounds: 10,
-      });
+      const m = withRules(findRuleset('before-gun-balance').overrides, () =>
+        runMatch({
+          seed: 11,
+          difficulty: 'standard',
+          profile: makeProfile(scoot, true),
+          maxRounds: 10,
+        }),
+      );
       return [m.result, m.rounds, m.playerFireActions, m.playerScoots, m.damageToAi, m.damageToPlayer];
     });
     expect(seen).toEqual([
@@ -301,7 +309,7 @@ describe('bot registry (issue #121)', () => {
     ]);
   });
 
-  it('plays each 2-Pip bot the way its name says', () => {
+  it('plays each Command Pip bot the way its name says', () => {
     const spendsOf = (bot: string) => {
       const profile = makeBotProfile(findBot(bot), true);
       const turns = [1, 2, 3].flatMap(

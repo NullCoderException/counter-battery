@@ -196,7 +196,7 @@ describe('Coaching hint triggers (issue #81)', () => {
     expect(COACHING_HINT_MESSAGES.lock_level).toContain('Counter-Battery Lock');
     expect(COACHING_HINT_MESSAGES.impact_contact).toContain('Impact Contact');
     expect(COACHING_HINT_MESSAGES.strong_wind).toContain('wind compass');
-    expect(COACHING_HINT_MESSAGES.command_pips).toContain('2 Command Pips (◆ ◆)');
+    expect(COACHING_HINT_MESSAGES.command_pips).toContain('3 Command Pips (◆ ◆ ◆)');
     expect(COACHING_HINT_MESSAGES.empty_rack).toContain('Reload it (R) for 1 Command Pip');
   });
 
