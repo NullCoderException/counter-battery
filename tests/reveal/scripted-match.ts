@@ -26,7 +26,7 @@ export const REVEAL_MATCH_CONFIG: MatchConfig = {
 export const AIM_OFFSET_METERS = 45;
 
 /** The Howitzer fires a Chaff round in place of its shell in this round (issue #107). */
-export const CHAFF_ROUND = 2;
+export const CHAFF_ROUND = 1;
 
 interface TrueUnit {
   readonly id: string;
