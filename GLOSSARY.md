@@ -37,7 +37,7 @@ Moving a Unit—particularly after firing to vacate a compromised firing positio
 _Avoid_: Dash, retreat, evade, relocate
 
 **Fire Action**:
-A Unit's weapon discharge, at most once per Unit per turn: two Howitzer shells in quick succession or one Chaff round for one Command Pip, or one MLRS Salvo for two. A Battery with two loaded Units can fire both in one turn. It emits a Radar Signature even if shots land out of bounds.
+A Unit's weapon discharge, at most once per Unit per turn: two Howitzer shells in quick succession for one Command Pip, or one MLRS Salvo for two. A Chaff round costs one Command Pip and does not count as the Howitzer's Fire Action for the turn. A Battery with two loaded Units can fire both in one turn. It emits a Radar Signature even if shots land out of bounds.
 _Avoid_: Attack, shoot action, firing charge
 
 **Battery Silenced**:
@@ -101,7 +101,7 @@ Cover from the opposing Counter-Battery Radar: high ground between a Unit and th
 _Avoid_: Stealth, invisibility, hull-down, radar shadow, defilade
 
 **Chaff Cloud**:
-The area over which a Howitzer's Chaff round has spread its foil. For the rest of that turn and its side's next two, whatever its own side emits from inside it gives a wider Origin Zone. It deals no damage and leaves no Crater, and both sides see where it hangs but not what is under it. Chaff rounds are few and are not replaced.
+The area over which a Howitzer's Chaff round has spread its foil. For the rest of that turn and its side's next two, whatever its own side emits from inside it gives an Origin Zone twice as wide. It deals no damage and leaves no Crater, and both sides see where it hangs but not what is under it. Chaff rounds are few and are not replaced. Each gives off a Radar Signature like a shot and advances the Counter-Battery Lock.
 _Avoid_: Smoke, smokescreen, jammer, decoy, stealth field
 
 **Origin Zone**:

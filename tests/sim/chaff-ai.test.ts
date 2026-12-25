@@ -96,8 +96,8 @@ describe('Fair AI Commander with Chaff (issue #107)', () => {
 
   it.each([
     ['standard', { exposed: true }],
-    // Veteran takes any fair shot from a gun that can Scoot out afterwards, so it gets none here.
-    ['veteran', { exposed: true, originZones: [] }],
+    // Veteran rather takes any fair shot, or Overclocks when it knows nothing, so its fix is stale here.
+    ['veteran', { exposed: true, originZones: [zone({ createdOnTurn: 1, ageTurns: 4 })] }],
   ] as const)('%s hangs a cloud over an exposed MLRS when it has no sure target', (difficulty, setup) => {
     {
       let screened = 0;
@@ -113,6 +113,11 @@ describe('Fair AI Commander with Chaff (issue #107)', () => {
       }
       expect(screened, difficulty).toBeGreaterThan(SEEDS.length / 3);
     }
+  });
+
+  it('still fires a gun on some of the turns it fires Chaff (issue #136)', () => {
+    const turns = SEEDS.map((seed) => play(southToMove({ exposed: true }), 'standard', seed));
+    expect(turns.some((t) => t.firedChaff && t.fired)).toBe(true);
   });
 
   it('Recruit never fires Chaff', () => {

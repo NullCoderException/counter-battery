@@ -1,5 +1,5 @@
 /**
- * The Chaff bots of issue #107. Registered in `bots.ts`, which documents the interface and the rules
+ * The Chaff bots of issues #107 and #136. Registered in `bots.ts`, which documents the interface and the rules
  * for bots.
  */
 
@@ -13,8 +13,14 @@ import {
   type Vec2,
 } from '../../src/contracts/sim';
 import { readRadarMasking } from '../../src/sim';
-import type { ActionCommand, BotSetup, PlaytestBot } from './bots';
-import { createShootAndScoot, END_TURN, isExposed, livingGuns, scoot } from './pip-bots';
+import type { BotSetup, PlaytestBot } from './bots';
+import {
+  createShootAndScoot,
+  END_TURN,
+  HOWITZER_TARGET_RADIUS_METERS,
+  isExposed,
+  livingGuns,
+} from './pip-bots';
 import {
   chooseShot,
   collectTargets,
@@ -43,7 +49,9 @@ const isScreened = (view: FactionView, unit: FriendlyUnitView) =>
 /** The Chaff round that hides the most guns not already under a lasting cloud, the MLRS first. */
 function chooseChaff(view: FactionView, setup: BotSetup): TurnCommand | null {
   if (view.remainingCommandPips < 1) return null;
-  const shooter = livingGuns(view).find((u) => u.remainingChaffRounds > 0 && !u.fireActionSpent);
+  const shooter = livingGuns(view).find(
+    (u) => u.remainingChaffRounds > 0 && (!CHAFF_CONFIG.spendsFireAction || !u.fireActionSpent),
+  );
   if (!shooter) return null;
   const guns = livingGuns(view).filter((u) => !isScreened(view, u));
   if (guns.length === 0) return null;
@@ -84,40 +92,29 @@ function chooseChaff(view: FactionView, setup: BotSetup): TurnCommand | null {
   return best && { type: 'fire', unitId: shooter.id, aim: best.aim, ordnanceType: CHAFF };
 }
 
-const firedChaff = (done: readonly ActionCommand[]) =>
-  done.some((c) => c.type === 'fire' && c.ordnanceType === CHAFF);
-
 /** Points per 1.0 of zone multiplier, as for `cover-seeker` in `ridge-bots.ts`. */
 const COVER_POINTS = 50;
-/** Intel at least this tight is worth a shell now rather than a cloud for later. */
-const SURE_TARGET_RADIUS_METERS = 12;
+/** The best intel suits the Howitzer, so the turn leaves a Command Pip over. */
+const isHowitzerTurn = (view: FactionView) => {
+  const target = collectTargets(view)[0];
+  return target !== undefined && target.radiusMeters <= HOWITZER_TARGET_RADIUS_METERS;
+};
 
 /**
- * Balanced Chaff: when the turn holds no sure target and the Battery is not under a cloud, the
- * Howitzer hangs one over the guns, and the MLRS fires from inside it (or reloads) on the other
- * Command Pip. For the next two turns both guns shoot and Scoot under the cloud.
+ * Balanced Chaff: when the turn holds no sure target and a gun is exposed, the Howitzer hangs a cloud
+ * over the guns first and then shoots and Scoots under it. It keeps its Scoots inside for as long as
+ * the cloud hangs, and looks for ridges.
  */
 const CHAFF_SCREENER = createShootAndScoot({
   name: 'chaff-screener',
   description:
-    'Balanced Chaff: shoot-and-scoot that hangs a cloud over its guns when it has no tight target, fires or reloads the MLRS under it, and keeps its Scoots inside.',
+    'Balanced Chaff: shoot-and-scoot that hangs a cloud over its guns when it has no tight target and one is exposed, and keeps its Scoots under cover.',
   destinationBonus: (view, unit, at) =>
     ((readRadarMasking(view, unit.id, at)?.totalMultiplier ?? 1) - 1) * COVER_POINTS,
-  interject(view, done, setup) {
-    if (done.length === 0) {
-      const target = collectTargets(view)[0];
-      if (target && target.radiusMeters <= SURE_TARGET_RADIUS_METERS) return null;
-      return livingGuns(view).some((u) => isExposed(u)) ? chooseChaff(view, setup) : null;
-    }
-    if (!firedChaff(done)) return null;
-    if (done.length > 1) {
-      const exposed = view.remainingCommandPips >= 1 ? livingGuns(view).find(isExposed) : undefined;
-      return scoot(view, exposed, setup) ?? END_TURN;
-    }
-    const shot = chooseShot(view, setup.rng, setup.windCompensation);
-    if (shot) return { type: 'fire', unitId: shot.unit.id, aim: shot.aim };
-    return reloadWithSparePip(view) ?? scoot(view, livingGuns(view).find(isExposed), setup) ?? END_TURN;
-  },
+  interject: (view, done, setup) =>
+    done.length === 0 && !isHowitzerTurn(view) && livingGuns(view).some(isExposed)
+      ? chooseChaff(view, setup)
+      : null,
 });
 
 export const CHAFF_BALANCED_BOTS: readonly PlaytestBot[] = [CHAFF_SCREENER];
@@ -150,6 +147,13 @@ export const CHAFF_EXPLOIT_BOTS: readonly PlaytestBot[] = [
     interject(view, done, setup) {
       return done.length === 0 ? chooseChaff(view, setup) : null;
     },
+  }),
+  createShootAndScoot({
+    name: 'chaff-spare-pip',
+    description:
+      'Exploit bot: shoot-and-scoot that opens its Howitzer turns with a Chaff round while it has any, on the Command Pip those turns leave over, to see whether Chaff at its cheapest is too good.',
+    interject: (view, done, setup) =>
+      done.length === 0 && isHowitzerTurn(view) ? chooseChaff(view, setup) : null,
   }),
   createShootAndScoot({
     name: 'cloud-chaser',

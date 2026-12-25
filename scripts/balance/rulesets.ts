@@ -31,7 +31,7 @@ import {
 } from '../../src/contracts/sim';
 
 type NumericLeaves<T> = {
-  -readonly [K in keyof T]?: T[K] extends number ? number : T[K] extends object ? NumericLeaves<T[K]> : never;
+  -readonly [K in keyof T]?: T[K] extends number ? number : T[K] extends boolean ? boolean : T[K] extends object ? NumericLeaves<T[K]> : never;
 };
 
 /** Every Fair AI knob of a difficulty preset (numbers, switches and the nullable probe memory). */
@@ -113,6 +113,12 @@ const PRE_TUNING_2026_12_UNIT_PROFILES = {
   },
 } as const satisfies RulesetOverrides['unitProfiles'];
 
+/** Chaff as issue #107 shipped it. */
+const BEFORE_STRONGER_CHAFF = {
+  chaff: { spendsFireAction: true, originZoneMultiplier: 1.5 },
+  aiDifficulty: { standard: { chaffWorth: 0.7 }, veteran: { chaffWorth: 0.7 } },
+} as const satisfies RulesetOverrides;
+
 /**
  * Named constant sets from the balance report (`docs/balance/baseline-2026-12.md`), so its
  * before/after numbers are reproducible with `npm run balance -- --ruleset <name>`. Every set
@@ -126,7 +132,7 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'baseline',
     description:
-      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19), Battery Command Pips and the Fair AI presets re-derived for Radar Masking (issues #111, #112 and #106), with Chaff (issue #107), three Command Pips, a Salvo that costs two and a two-shell Howitzer (issue #135).',
+      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19), Battery Command Pips and the Fair AI presets re-derived for Radar Masking (issues #111, #112 and #106), with Chaff (issue #107), three Command Pips, a Salvo that costs two and a two-shell Howitzer (issue #135), and Chaff that leaves the Howitzer its shot (issue #136).',
     overrides: {},
   },
   {
@@ -268,10 +274,17 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
     overrides: { chaff: { roundsPerHowitzer: 0 } },
   },
   {
+    name: 'before-stronger-chaff',
+    description:
+      'The Chaff of issue #107, before issue #136: a round spends the Howitzer\'s Fire Action, a cloud widens Origin Zones x1.5, and the Fair AI rates a cloud higher.',
+    overrides: BEFORE_STRONGER_CHAFF,
+  },
+  {
     name: 'before-gun-balance',
     description:
-      'The rules before issue #135: two Command Pips, every Fire Action costs one, one undispersed Howitzer shell, max HP 100/70/45, no extra AI worth on a Salvo, and a Veteran that Overclocks more.',
+      'The rules before issues #135 and #136: the Chaff of before-stronger-chaff, two Command Pips, every Fire Action costs one, one undispersed Howitzer shell, max HP 100/70/45, no extra AI worth on a Salvo, and a Veteran that Overclocks more.',
     overrides: {
+      chaff: BEFORE_STRONGER_CHAFF.chaff,
       batteryCommand: { pipsPerTurn: 2 },
       unitProfiles: {
         howitzer: {
@@ -282,7 +295,10 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
         mlrs: { maxHp: 70, firePipCost: 1 },
         radar: { maxHp: 45 },
       },
-      aiDifficulty: { standard: { salvoWorth: 1 }, veteran: { salvoWorth: 1, overclockWorth: 0.42 } },
+      aiDifficulty: {
+        standard: { salvoWorth: 1, chaffWorth: 0.7 },
+        veteran: { salvoWorth: 1, overclockWorth: 0.42, chaffWorth: 0.7 },
+      },
     },
   },
   {

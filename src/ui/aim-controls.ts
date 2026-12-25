@@ -174,7 +174,7 @@ export function createAimControls(handlers: HudHandlers): AimControlsView {
   heBtn.textContent = 'HE';
   const chaffBtn = createOrdnanceButton(
     'chaff',
-    `Chaff round (C): no damage. Its cloud makes the Origin Zones of shots fired inside it ×${CHAFF_CONFIG.originZoneMultiplier} wider, this turn and your next ${CHAFF_CONFIG.cloudDurationTurns}.`,
+    `Chaff round (C): no damage, and the Howitzer keeps its shot for the turn. Its cloud makes the Origin Zones of shots fired inside it ×${CHAFF_CONFIG.originZoneMultiplier} wider, this turn and your next ${CHAFF_CONFIG.cloudDurationTurns}.`,
   );
   presetsRow.append(ordnanceGroup);
 
