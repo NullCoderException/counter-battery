@@ -1513,8 +1513,10 @@ function planChaffScreen(
 
 /** Where a plan leaves one Unit. Two plans that leave every Unit alike are the same plan. */
 interface PlannedUnitState {
-  /** Fired, or Overclocked if it is a Radar Truck. Either gives off an Origin Zone, once per turn. */
+  /** Fired, Chaff included, or Overclocked if it is a Radar Truck. Each gives off an Origin Zone. */
   emitted: boolean;
+  /** Its Fire Action for the turn is spent. A Chaff round leaves it (issue #136). */
+  fired: boolean;
   loaded: boolean;
   /** Out of its Origin Zone by the end of the turn: it Scooted and has not fired since, or drives `freeBudget`. */
   cleared: boolean;
@@ -1564,7 +1566,7 @@ export function planAiTurnFromView(
 
   const opposingRadar = readOpposingRadar(aiView);
   const start = new Map<UnitId, PlannedUnitState>(
-    livingUnits.map((u) => [u.id, { emitted: false, loaded: !u.needsReload, cleared: false, freeBudget: false }]),
+    livingUnits.map((u) => [u.id, { emitted: false, fired: false, loaded: !u.needsReload, cleared: false, freeBudget: false }]),
   );
   // A gun that can answer a sure hit has no reason to hide.
   const hasKillShot =
@@ -1579,8 +1581,10 @@ export function planAiTurnFromView(
   const screen = hasKillShot ? null : planChaffScreen(aiView, difficulty, opposingRadar);
   const exposureAt = (unit: FriendlyUnitView, state: PlannedUnitState, screened: boolean): number => {
     if (state.cleared) return 0;
-    const hidden =
-      screened && state.emitted && unit.id !== screen?.unitId && screen?.covered.has(unit.id);
+    // The round that makes the cloud is not hidden by it. What the Howitzer fires after it is.
+    const emittedInside =
+      state.emitted && (unit.id !== screen?.unitId || (state.fired && !CHAFF_CONFIG.spendsFireAction));
+    const hidden = screened && emittedInside && screen?.covered.has(unit.id);
     return (
       exposureOf(unit, state.emitted, opposingRadar) /
       (hidden ? CHAFF_CONFIG.originZoneMultiplier : 1)
@@ -1594,7 +1598,7 @@ export function planAiTurnFromView(
     const key = `${draft.screened ? 's' : ''}${livingUnits
       .map((u) => {
         const st = draft.units.get(u.id)!;
-        return `${st.emitted ? 'e' : '-'}${st.loaded ? 'l' : '-'}${st.cleared ? 'c' : '-'}`;
+        return `${st.emitted ? 'e' : '-'}${st.fired ? 'f' : '-'}${st.loaded ? 'l' : '-'}${st.cleared ? 'c' : '-'}`;
       })
       .join('|')}`;
     if (!drafts.has(key)) drafts.set(key, draft);
@@ -1619,16 +1623,16 @@ export function planAiTurnFromView(
       if (screen?.unitId === unit.id && draft.steps.length === 0) {
         extend(
           { type: 'chaff', unitId: unit.id, aim: screen.aim },
-          { ...st, emitted: true },
+          { ...st, emitted: true, fired: CHAFF_CONFIG.spendsFireAction },
           screen.worth,
         );
       }
       const shot = shots.get(unit.id);
-      if (shot && st.loaded && !st.emitted) {
+      if (shot && st.loaded && !st.fired) {
         const emptied = UNIT_PROFILES[unit.unitClass].requiresManualReload;
         extend(
           { type: 'fire', shot },
-          { ...st, emitted: true, loaded: !emptied, cleared: st.freeBudget },
+          { ...st, emitted: true, fired: true, loaded: !emptied, cleared: st.freeBudget },
           shot.worth * (unit.unitClass === 'mlrs' ? preset.salvoWorth : 1),
           fireActionPipCost(unit.unitClass),
         );

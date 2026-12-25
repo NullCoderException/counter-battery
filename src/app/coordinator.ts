@@ -551,7 +551,8 @@ export function createAppCoordinator(
       hoveredScootPath: null,
     };
     if (currentView.matchOutcome === null) {
-      applySmartMode('post_fire');
+      // A Chaff round leaves the Howitzer its shot, so the next thing to do is usually to aim it.
+      applySmartMode(ordnanceType ? 'post_chaff' : 'post_fire');
     }
     syncAll();
     emitFriendlyDamageToasts(result.timeline, currentView);

@@ -129,7 +129,31 @@ describe('Chaff in the HUD (issue #107)', () => {
     expect(chaff().textContent).toBe(`Chaff (${ROUNDS - 1})`);
     expect(chaff().dataset.active).toBe('false');
     expect(hud.textContent).toContain('Chaff Cloud up');
-    expect(cover('north-mlrs')).toBe(`Cover: Chaff ×${CHAFF_CONFIG.originZoneMultiplier}`);
+    expect(cover('north-mlrs')).toBe(`Cover: Chaff ×${CHAFF_CONFIG.originZoneMultiplier.toFixed(1)}`);
+  });
+
+  it('leaves the Howitzer its shot, and offers Chaff again once that is fired (issue #136)', async () => {
+    const { hud, renderer, chaff, fire, aimHome } = setup();
+    const status = () => hud.querySelector('[data-hud-fire-dock]')!.textContent;
+    aimHome();
+    chaff().click();
+    fire().click();
+    await settle();
+    // Straight back to aiming the shells, not to a Scoot.
+    expect(renderer.interaction.mode).toBe('aim');
+    expect(fire().disabled).toBe(false);
+    expect(fire().textContent).toContain('Fire');
+
+    fire().click();
+    await settle();
+    expect(renderer.view.friendlyUnits[0]!.fireActionSpent).toBe(true);
+    expect(renderer.view.remainingCommandPips).toBe(1);
+    hud.querySelector<HTMLButtonElement>('[data-hud-mode-btn="aim"]')!.click();
+    expect(fire().disabled).toBe(true);
+    expect(status()).toContain('FIRED');
+    chaff().click();
+    expect(fire().disabled).toBe(false);
+    expect(status()).not.toContain('FIRED');
   });
 
   it('shows the cloud in the Scoot cover preview, inside it and not outside', async () => {

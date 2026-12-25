@@ -5,6 +5,7 @@ import {
   fireActionPipCost,
   hasRadar,
   isChaff,
+  CHAFF_CONFIG,
   type AimSolution,
   type ChaffCloudView,
   type CraterPatch,
@@ -148,7 +149,7 @@ function sampleDispersedVelocity(
  * the Unit is armed, and that it carries `ordnanceType`.
  *
  * A Chaff round flies like any other shell and plots an Origin Zone like any other shot, but bursts
- * into a Chaff Cloud. It flies past Units instead of hitting them, so where it bursts can never tell
+ * into a Chaff Cloud and leaves the Howitzer its Fire Action for the turn (issue #136). It flies past Units instead of hitting them, so where it bursts can never tell
  * its side that a hidden Unit is there (ADR-0001).
  *
  * Resolves synchronously in strict chronological impact order, producing both:
@@ -191,7 +192,7 @@ export function resolveFireSalvo(
     });
   }
 
-  unit.fireActionSpent = true;
+  if (!firesChaff || CHAFF_CONFIG.spendsFireAction) unit.fireActionSpent = true;
   if (profile.requiresManualReload) {
     unit.needsReload = true;
   }

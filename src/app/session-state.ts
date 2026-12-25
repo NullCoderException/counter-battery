@@ -13,6 +13,7 @@ import {
   type RevealOverlayModel,
 } from '../contracts/client';
 import {
+  CHAFF_CONFIG,
   fireActionPipCost,
   BALLISTICS_CONFIG,
   DEFAULT_DIFFICULTY_PRESET,
@@ -223,13 +224,16 @@ export function projectHudState(
         resolveOrdnance(view, session) === 'chaff' ? 'howitzer_chaff_155mm' : undefined,
       )
     : 1;
+  // A Chaff round is no Fire Action, so the Howitzer may fire one after its shells too (issue #136).
+  const firesFreeChaff =
+    !CHAFF_CONFIG.spendsFireAction && resolveOrdnance(view, session) === 'chaff';
   const canFire =
     isViewerTurn &&
     view.matchOutcome === null &&
     session.playbackPhase === 'idle' &&
     selectedUnit !== null &&
     isArmed(selectedUnit.unitClass) &&
-    !selectedUnit.fireActionSpent &&
+    (!selectedUnit.fireActionSpent || firesFreeChaff) &&
     !selectedUnit.needsReload &&
     view.remainingCommandPips >= firePipCost;
 
@@ -268,9 +272,8 @@ export function projectHudState(
           u.needsReload ||
           (hasRadar(u.unitClass)
             ? !u.overclocked
-            : !u.fireActionSpent &&
-              // A Howitzer's Chaff round never costs more than its shells.
-              view.remainingCommandPips >= fireActionPipCost(u.unitClass))),
+            : u.remainingChaffRounds > 0 ||
+              (!u.fireActionSpent && view.remainingCommandPips >= fireActionPipCost(u.unitClass)))),
     );
 
   const lastShot = session.selectedUnitId

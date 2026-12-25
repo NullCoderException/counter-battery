@@ -339,7 +339,10 @@ describe('full-match playtest soak (#121)', () => {
       );
       expect(button('reload').hidden).toBe(!empty);
       expect(button('fire').disabled).toBe(
-        !canPayToFire || empty || isTruck || selected!.fireActionSpent,
+        !canPayToFire ||
+          empty ||
+          isTruck ||
+          (selected!.fireActionSpent && hudState.ordnance !== 'chaff'),
       );
       expect(button('reload').disabled).toBe(!hasPip || !empty);
       expect(find('[data-hud-command-pips]').dataset.pipsLeft).toBe(

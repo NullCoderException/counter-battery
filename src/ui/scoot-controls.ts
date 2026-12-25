@@ -45,6 +45,7 @@ export function describeCover(masking: RadarMaskingReadout): {
 
 export type SmartModeTrigger =
   | 'post_fire'
+  | 'post_chaff'
   | 'select_unit'
   | 'turn_start'
   | 'post_move'

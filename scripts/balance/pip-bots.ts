@@ -7,7 +7,9 @@
  */
 
 import {
+  fireActionPipCost,
   isArmed,
+  isChaff,
   type FactionView,
   type FriendlyUnitView,
   type TurnCommand,
@@ -57,7 +59,7 @@ export const isExposed = (unit: FriendlyUnitView) =>
   unit.lastFiredPosition !== null && !unit.lockResetCleared;
 
 /** The Howitzer answers intel this tight; a Salvo saturates anything wider. */
-const HOWITZER_TARGET_RADIUS_METERS = 12;
+export const HOWITZER_TARGET_RADIUS_METERS = 12;
 
 /**
  * Balanced play: one gun shoots and gets clear every turn.
@@ -65,6 +67,8 @@ const HOWITZER_TARGET_RADIUS_METERS = 12;
  * - A loaded gun fires, then Scoots on the next Pip. An empty MLRS reloads, fires, and gets clear
  *   on the Movement Budget that the Manual Reload brought.
  * - A Howitzer turn leaves a Pip over, which reloads an empty rack.
+ * - A Chaff round that `interject` opened with takes that Pip: the turn goes on with the Howitzer,
+ *   which can still fire and get clear, unless Chaff spends its Fire Action (before issue #136).
  *
  * The bots of `radar-bots.ts` play the same turn around their Radar Truck.
  */
@@ -85,6 +89,14 @@ export interface ShootAndScootVariant {
   ) => TurnCommand | null;
 }
 
+export const isChaffOrder = (command: ActionCommand) =>
+  command.type === 'fire' && command.ordnanceType !== undefined && isChaff(command.ordnanceType);
+
+/** Whether the Command Pips left pay for a shot of this gun, the Manual Reload before it included. */
+const canStillFire = (view: FactionView, unit: FriendlyUnitView) =>
+  !unit.fireActionSpent &&
+  view.remainingCommandPips >= fireActionPipCost(unit.unitClass) + (unit.needsReload ? 1 : 0);
+
 export function createShootAndScoot({
   name,
   description,
@@ -97,9 +109,11 @@ export function createShootAndScoot({
     name,
     description,
     start: (setup) => ({
-      nextCommand(view, done) {
-        const instead = interject?.(view, done, setup);
+      nextCommand(view, orders) {
+        const instead = interject?.(view, orders, setup);
         if (instead) return instead;
+        const done = orders.filter((c) => !isChaffOrder(c));
+        const afterChaff = done.length < orders.length;
         const last = done.at(-1);
         if (last?.type === 'fire') {
           const shooter = view.friendlyUnits.find((u) => u.id === last.unitId);
@@ -113,13 +127,15 @@ export function createShootAndScoot({
         const targets = rankTargets(view);
         const target = targets[0];
         const suited =
-          target && target.radiusMeters <= HOWITZER_TARGET_RADIUS_METERS ? 'howitzer' : 'mlrs';
-        const units = livingGuns(view);
+          afterChaff || (target && target.radiusMeters <= HOWITZER_TARGET_RADIUS_METERS)
+            ? 'howitzer'
+            : 'mlrs';
+        const units = afterChaff ? livingGuns(view).filter((u) => canStillFire(view, u)) : livingGuns(view);
         const gun =
           units.find((u) => u.id === last?.unitId) ??
           units.find((u) => u.unitClass === (only ?? suited)) ??
           units[0];
-        if (!gun) return END_TURN;
+        if (!gun) return reloadWithSparePip(view) ?? END_TURN;
         if (gun.needsReload) return { type: 'reload', unitId: gun.id };
 
         const others = orderedShooters(view).filter((u) => u.id !== gun.id && gun.unitClass !== only);

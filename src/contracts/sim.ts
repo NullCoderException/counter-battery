@@ -235,8 +235,10 @@ export const CHAFF_CONFIG = {
   cloudRadiusMeters: 38,
   /** Turns of the deploying side a cloud covers after the one it was fired on. */
   cloudDurationTurns: 2,
-  /** How many times wider the Origin Zone gets of a Unit that emits from inside a cloud. */
-  originZoneMultiplier: 1.5,
+  /** How many times wider the Origin Zone gets of a Unit that emits from inside a cloud (issue #136). */
+  originZoneMultiplier: 2,
+  /** Whether a round uses up the Howitzer's Fire Action for the turn. It did until issue #136. */
+  spendsFireAction: false as boolean,
 } as const;
 
 /** Whether a round of this type bursts into a Chaff Cloud: no damage, no Crater, no Impact Contact. */
@@ -257,7 +259,7 @@ export interface UnitProfile {
   /** Command Pips a Fire Action with the primary ordnance costs (issue #135). 0 marks an unarmed class. */
   readonly firePipCost: CommandPipCost;
   readonly windSensitivity: number;
-  /** Projectiles per Fire Action; a Chaff round is always a single one. 0 marks an unarmed class: the weapon numbers below are then unused. */
+  /** Projectiles per Fire Action. A Chaff round is always a single one. 0 marks an unarmed class: the weapon numbers below are then unused. */
   readonly salvoCount: number;
   /** Linear powerPct [0, 100] maps to [minMuzzleSpeedMetersPerSec, maxMuzzleSpeedMetersPerSec]. */
   readonly minMuzzleSpeedMetersPerSec: number;
@@ -713,7 +715,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     emZoneFocus: 40,
     ridgeCoverWeight: 20,
     readsRidgeMasking: false,
-    chaffWorth: 0.7,
+    chaffWorth: 0.2,
   },
   veteran: {
     preset: 'veteran',
@@ -737,7 +739,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     emZoneFocus: 40,
     ridgeCoverWeight: 20,
     readsRidgeMasking: true,
-    chaffWorth: 0.7,
+    chaffWorth: 0.2,
   },
 } as const;
 

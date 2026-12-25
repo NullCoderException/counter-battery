@@ -142,7 +142,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
         statusEl.textContent = 'DESTROYED';
       } else if (selectedUnit?.overclocked) {
         statusEl.textContent = 'OVERCLOCKED';
-      } else if (selectedUnit?.fireActionSpent) {
+      } else if (selectedUnit?.fireActionSpent && !hudState.canFire) {
         statusEl.textContent = 'FIRED';
       } else if (needsReload) {
         statusEl.textContent = 'RACK EMPTY';

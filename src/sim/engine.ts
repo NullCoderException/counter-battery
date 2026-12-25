@@ -2,6 +2,7 @@ import {
   BATTERY_COMMAND_CONFIG,
   TIMELINE_CONFIG,
   UNIT_PROFILES,
+  CHAFF_CONFIG,
   carriesChaff,
   fireActionPipCost,
   hasRadar,
@@ -218,7 +219,7 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
             message: 'No Chaff rounds are left.',
           };
         }
-        if (unit.fireActionSpent) {
+        if (unit.fireActionSpent && (!firesChaff || CHAFF_CONFIG.spendsFireAction)) {
           return {
             ok: false,
             code: 'unit_already_fired',

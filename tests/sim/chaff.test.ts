@@ -95,7 +95,7 @@ const restores: (() => void)[] = [];
 afterEach(() => {
   while (restores.length > 0) restores.pop()!();
 });
-function patchChaff(values: Partial<Record<keyof typeof CHAFF_CONFIG, number>>): void {
+function patchChaff(values: { -readonly [K in keyof typeof CHAFF_CONFIG]?: number | boolean }): void {
   const before = { ...CHAFF_CONFIG };
   Object.assign(CHAFF_CONFIG, values);
   restores.push(() => Object.assign(CHAFF_CONFIG, before));
@@ -103,18 +103,55 @@ function patchChaff(values: Partial<Record<keyof typeof CHAFF_CONFIG, number>>):
 
 describe('Chaff (issue #107)', () => {
   describe('Fire Action', () => {
-    it('is the Howitzer’s one Fire Action for one Command Pip, and needs no Manual Reload', () => {
+    it('costs one Command Pip and leaves the Howitzer its Fire Action, before or after it (#136)', () => {
       const engine = matchWith();
       expect(howitzer(engine.getFactionView('north')).remainingChaffRounds).toBe(ROUNDS);
       const { view } = chaff(engine, 'north', { x: 0, z: -20 });
       expect(view.remainingCommandPips).toBe(2);
       expect(howitzer(view)).toMatchObject({
         remainingChaffRounds: ROUNDS - 1,
-        fireActionSpent: true,
+        fireActionSpent: false,
         needsReload: false,
       });
+      const shot = fire(engine, 'north-howitzer');
+      expect(howitzer(shot.view).fireActionSpent).toBe(true);
+      expect(shot.view.remainingCommandPips).toBe(1);
+      const again: TurnCommand = { type: 'fire', unitId: 'north-howitzer', aim: OUT_OF_BOUNDS };
+      expect(code(engine.dispatch('north', again))).toBe('unit_already_fired');
+
+      const after = chaff(engine, 'north', { x: 0, z: -20 });
+      expect(after.view.remainingCommandPips).toBe(0);
+      expect(howitzer(after.view).remainingChaffRounds).toBe(ROUNDS - 2);
+    });
+
+    it('can spend the Fire Action, as it did in #107', () => {
+      patchChaff({ spendsFireAction: true });
+      const engine = matchWith();
+      expect(howitzer(chaff(engine, 'north', { x: 0, z: -20 }).view).fireActionSpent).toBe(true);
       const again = chaffCommand('north-howitzer', OUT_OF_BOUNDS);
       expect(code(engine.dispatch('north', again))).toBe('unit_already_fired');
+    });
+
+    it('hides the shells that follow it, and the opponent is left with the last zone alone', () => {
+      const engine = matchWith();
+      const gun = howitzer(engine.getFactionView('north')).position;
+      const home = { x: gun.x + 20, z: gun.z };
+      chaff(engine, 'north', home);
+      fire(engine, 'north-howitzer');
+      endTurn(engine, 'north');
+      const zones = engine
+        .getFactionView('south')
+        .intel.originZones.filter((z) => z.sourceUnitId === 'north-howitzer');
+      expect(zones).toHaveLength(1);
+      expect(zones[0]!.lockLevel).toBe(2);
+      expect(zones[0]!.radiusMeters).toBeCloseTo(
+        BASE.howitzer * CFG.lockLevelRadiusMultiplier[2] * CHAFF,
+      );
+      const plotted = engine
+        .getIncomingTimeline('south')!
+        .events.filter((e) => e.type === 'origin_zone_plotted');
+      expect(plotted).toHaveLength(2);
+      expect(plotted[1]).toMatchObject({ replacedOriginZoneId: plotted[0]!.intel.id });
     });
 
     it('refuses ordnance the Unit does not carry, and Chaff once the rounds are gone', () => {
