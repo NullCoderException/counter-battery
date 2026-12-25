@@ -13,6 +13,7 @@ import {
   type RevealOverlayModel,
 } from '../contracts/client';
 import {
+  fireActionPipCost,
   BALLISTICS_CONFIG,
   DEFAULT_DIFFICULTY_PRESET,
   hasRadar,
@@ -216,6 +217,12 @@ export function projectHudState(
   const isViewerTurn = view.activeSide === view.viewerSide;
   const selectedUnit =
     view.friendlyUnits.find((u) => u.id === session.selectedUnitId && !u.destroyed) ?? null;
+  const firePipCost = selectedUnit
+    ? fireActionPipCost(
+        selectedUnit.unitClass,
+        resolveOrdnance(view, session) === 'chaff' ? 'howitzer_chaff_155mm' : undefined,
+      )
+    : 1;
   const canFire =
     isViewerTurn &&
     view.matchOutcome === null &&
@@ -224,7 +231,7 @@ export function projectHudState(
     isArmed(selectedUnit.unitClass) &&
     !selectedUnit.fireActionSpent &&
     !selectedUnit.needsReload &&
-    view.remainingCommandPips >= 1;
+    view.remainingCommandPips >= firePipCost;
 
   const canReload =
     isViewerTurn &&
@@ -259,7 +266,11 @@ export function projectHudState(
         !u.destroyed &&
         (!u.isPinned ||
           u.needsReload ||
-          (hasRadar(u.unitClass) ? !u.overclocked : !u.fireActionSpent)),
+          (hasRadar(u.unitClass)
+            ? !u.overclocked
+            : !u.fireActionSpent &&
+              // A Howitzer's Chaff round never costs more than its shells.
+              view.remainingCommandPips >= fireActionPipCost(u.unitClass))),
     );
 
   const lastShot = session.selectedUnitId
@@ -282,6 +293,7 @@ export function projectHudState(
     selectedUnitId: session.selectedUnitId,
     commandPipsPerTurn: view.commandPipsPerTurn,
     remainingCommandPips: view.remainingCommandPips,
+    firePipCost,
     mode: session.mode,
     draftAim: session.draftAim,
     arcPreset: session.arcPreset,

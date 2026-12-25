@@ -48,7 +48,7 @@ export const COACHING_HINT_PRIORITY: readonly CoachingHintId[] = [
 /** One line each, in GLOSSARY.md terms. */
 export const COACHING_HINT_MESSAGES: Readonly<Record<CoachingHintId, string>> = {
   command_pips:
-    'You have 2 Command Pips (◆ ◆) a turn. Fire, Scoot, Reload and Overclock cost 1 each. Each Unit can fire once.',
+    'You have 3 Command Pips (◆ ◆ ◆) a turn. An MLRS Salvo costs 2; Howitzer fire, Scoot, Reload and Overclock cost 1. Each Unit can fire once.',
   radar_lost:
     'Radar Truck lost: on Acoustic Fallback, enemy Origin Zones are wider and Lock no longer tightens them.',
   em_origin_zone:

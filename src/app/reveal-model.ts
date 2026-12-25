@@ -10,11 +10,20 @@ import type {
 } from '../contracts/client';
 import {
   UNIT_PROFILES,
+  fireActionPipCost,
   isChaff,
+  type CommandPipCost,
   type FactionSide,
+  type RevealedAction,
   type RevealedMatchHistory,
   type RevealedUnitState,
 } from '../contracts/sim';
+
+/** Command Pips one recorded action spent. */
+export function revealedPipCost(action: RevealedAction): CommandPipCost {
+  if (action.type === 'scoot') return action.commandPipCost;
+  return action.type === 'fire' ? fireActionPipCost(action.unitClass, action.ordnanceType) : 1;
+}
 
 /**
  * Projects the unmasked match record into the static post-match Reveal overlay (issue #79).
@@ -50,7 +59,7 @@ export function buildRevealOverlayModel(
     for (const action of turn.actions) {
       const firesChaff = action.type === 'fire' && isChaff(action.ordnanceType);
       spends[action.side][firesChaff ? 'chaff' : action.type] +=
-        action.type === 'scoot' ? action.commandPipCost : 1;
+        revealedPipCost(action);
       // Chaff was never aimed at anyone, so it is neither an impact nor a miss.
       if (firesChaff) continue;
       if (action.type === 'reload' || action.type === 'overclock') continue;

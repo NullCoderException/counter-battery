@@ -1,6 +1,7 @@
 import {
   ORDNANCE_SPECS,
   UNIT_PROFILES,
+  fireActionPipCost,
   type AimSolution,
   type ChaffCloudView,
   type CommandPipCost,
@@ -164,7 +165,7 @@ export function recordRadarLost(state: InternalMatchState, side: FactionSide): v
 }
 
 /**
- * Opens a Fire Action record (one Command Pip); the returned function appends each resolved
+ * Opens a Fire Action record with the Command Pips it spent; the returned function appends each resolved
  * projectile.
  */
 export function recordFireAction(
@@ -187,7 +188,7 @@ export function recordFireAction(
   };
   const turn = currentTurn(state, state.history);
   turn.actions.push(action);
-  turn.commandPipsSpent += 1;
+  turn.commandPipsSpent += fireActionPipCost(unit.unitClass, ordnanceType);
   return (projectile) => {
     action.projectiles.push(projectile);
   };

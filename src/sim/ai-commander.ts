@@ -6,6 +6,7 @@ import {
   COUNTER_BATTERY_CONFIG,
   DEFAULT_DIFFICULTY_PRESET,
   UNIT_PROFILES,
+  fireActionPipCost,
   hasRadar,
   isArmed,
   type AiCommander,
@@ -330,7 +331,7 @@ export function isAiAimStrictlySafe(
       return false;
     }
 
-    // Never Splash any living friendly Unit (extra safety buffer for MLRS dispersion)
+    // Never Splash any living friendly Unit (extra safety buffer for dispersion)
     const safetyBuffer = profile.salvoCount > 1 ? 3.5 : 1.5;
     const minSafeDist = profile.splashRadiusMeters + safetyBuffer;
     for (const friendly of friendlyHitboxes) {
@@ -352,7 +353,7 @@ export function isAiAimStrictlySafe(
     return false;
   }
 
-  // 2. For dispersed multi-rocket Salvos (MLRS), verify all 8 extreme corners + axis extremes
+  // 2. For Fire Actions with dispersion, verify all 8 extreme corners + axis extremes
   const { azimuthDeg: azB, elevationDeg: elB, speedPct: spdB } = profile.dispersion;
   if (profile.salvoCount > 1 && (azB > 0 || elB > 0 || spdB > 0)) {
     const corners: ReadonlyArray<readonly [number, number, number]> = [
@@ -388,15 +389,17 @@ export function isAiAimStrictlySafe(
 /**
  * Command Pip deduction (`Standard` / `Veteran`, issue #111, ADR-0006).
  *
- * Every Fire Action and every Overclock plots a Fresh (`ageTurns === 0`) Origin Zone and costs one
- * Command Pip, and
- * a Unit starts its turn with no Movement Budget. So when the opponent's last turn plotted as
- * many Fresh Origin Zones as it had Pips, none was left for a Scoot: no opposing Unit has moved
+ * Every Fire Action and every Overclock plots a Fresh (`ageTurns === 0`) Origin Zone tagged with the
+ * class of its Unit, and what each costs is public. A Unit starts its turn with no Movement Budget.
+ * So when the Fresh Origin Zones of the opponent's last turn add up to its whole Command Pool, no
+ * Pip was left for a Scoot: no opposing Unit has moved
  * since the AI last looked. Everything read here is in the AI's own `FactionView`.
  */
 export function opponentSpentEveryPipFiring(view: FactionView): boolean {
-  const fresh = view.intel.originZones.filter((z) => z.ageTurns === 0).length;
-  return fresh >= view.commandPipsPerTurn;
+  const spent = view.intel.originZones
+    .filter((z) => z.ageTurns === 0)
+    .reduce((sum, z) => sum + (hasRadar(z.unitClass) ? 1 : fireActionPipCost(z.unitClass)), 0);
+  return spent >= view.commandPipsPerTurn;
 }
 
 /** An Impact Contact from the AI's last turn marks a Unit that has not moved since (see above). */
@@ -659,14 +662,14 @@ const SCOOT_PREDICTION_STAY_CHANCE = {
 } as const;
 const SCOOT_PREDICTION_OPENING_ROUNDS = 2;
 /**
- * A Fresh zone's Unit had one Command Pip left after firing, so it is at most one Movement Budget
- * away. Each turn a zone has aged, its Unit had a full Pool and has not fired: this is the assumed
+ * A Fresh zone's Unit is taken to be at most one Movement Budget away: a Howitzer's side has a Pip
+ * for a second leg, but more often spends it elsewhere. Each turn a zone has aged, its Unit had a full Pool and has not fired: this is the assumed
  * chance per such turn that it drove one more leg.
  */
 const SCOOT_PREDICTION_EXTRA_LEG_CHANCE = 0.25;
 /** Share of a clean miss's Splash radius treated as proven empty (the rest allows for terrain height). */
 const SCOOT_PREDICTION_PROBE_CLEAR_FRACTION = 0.9;
-/** Extra reach credited to an MLRS Salvo for its dispersion when scoring an aim point. */
+/** Extra reach credited to a gun that fires several projectiles for its dispersion when scoring an aim point. */
 const SCOOT_PREDICTION_SALVO_REACH_METERS = 5;
 /** A guess at the edge of the blast counts this much less than one at its centre (Splash falloff). */
 const SCOOT_PREDICTION_EDGE_DISCOUNT = 0.5;
@@ -747,7 +750,7 @@ function readZoneWidening(
  * Fair by construction (ADR-0001, ADR-0002). Inputs are one current Origin Zone from
  * `FactionView(side)`, the rules every player knows (the firing point lies inside the zone; a Unit
  * that scoots to reset its lock ends between its lock-reset ring and its Movement Budget away; a
- * Fire Action leaves one Command Pip, so one top-up at most), the visible terrain and wrecks, and
+ * Fire Action leaves few Command Pips, so one top-up is assumed), the visible terrain and wrecks, and
  * the AI's own clean misses since the zone appeared. It never reads a
  * hidden position and never combines the zone with a superseded one.
  *
@@ -1211,7 +1214,7 @@ export function chooseAiScootDestination(
 }
 
 // ---------------------------------------------------------------------------
-// 2-Pip turn planning (issue #111, ADR-0006)
+// Whole-turn planning (issue #111, ADR-0006)
 // ---------------------------------------------------------------------------
 
 /** Ladder score at which the AI counts a target as high-confidence, as a fraction of 1000. */
@@ -1533,10 +1536,8 @@ interface PlanDraft {
  * explicit `difficulty`, serializable `AiEpistemicMemory`, and its own `sfc32` PRNG
  * (`ADR-0001`, `ADR-0002`, `ADR-0005`).
  *
- * It lists every way to spend the turn's Command Pips on Fire Actions, Manual Reloads and Scoots
- * (`Fire + Scoot`, `Fire + Fire`, `Fire + Reload`, `Reload + Fire`, `Reload + Scoot`,
- * `Scoot + Scoot`, an Overclock with any of them, a Chaff round to open with, and the shorter
- * ones), and takes the one worth most: the worth of its shots, Chaff and Overclock and of a rack
+ * It lists every way to spend the turn's Command Pips on Fire Actions, Manual Reloads, Scoots and an
+ * Overclock, with or without a Chaff round to open with, the shorter ones included, and takes the one worth most: the worth of its shots, Chaff and Overclock and of a rack
  * reloaded for next turn, less `exposureAversion` times the exposure of every Unit it leaves inside
  * an Origin Zone, plus up to `planNoise` of misjudgement.
  */
@@ -1601,7 +1602,8 @@ export function planAiTurnFromView(
 
     for (const unit of livingUnits) {
       const st = draft.units.get(unit.id)!;
-      const extend = (step: AiPlanStep, next: PlannedUnitState, worth = 0): void => {
+      const extend = (step: AiPlanStep, next: PlannedUnitState, worth = 0, pipCost = 1): void => {
+        if (pipCost > pipsLeft) return;
         const units = new Map(draft.units);
         units.set(unit.id, next);
         visit(
@@ -1611,7 +1613,7 @@ export function planAiTurnFromView(
             emissionWorth: draft.emissionWorth + worth,
             screened: draft.screened || step.type === 'chaff',
           },
-          pipsLeft - 1,
+          pipsLeft - pipCost,
         );
       };
       if (screen?.unitId === unit.id && draft.steps.length === 0) {
@@ -1628,6 +1630,7 @@ export function planAiTurnFromView(
           { type: 'fire', shot },
           { ...st, emitted: true, loaded: !emptied, cleared: st.freeBudget },
           shot.worth,
+          fireActionPipCost(unit.unitClass),
         );
       }
       if (!st.loaded) {

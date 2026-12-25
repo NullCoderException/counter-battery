@@ -11,6 +11,7 @@
 
 import {
   UNIT_PROFILES,
+  fireActionPipCost,
   hasRadar,
   isChaff,
   isArmed,
@@ -123,7 +124,12 @@ function observeActions(
               ? 'chaff'
               : LOGGED_ACTION_TYPES[command.type],
           unitClass: unit.unitClass,
-          pipCost: moved?.type === 'unit_moved' ? moved.commandPipCost : 1,
+          pipCost:
+            moved?.type === 'unit_moved'
+              ? moved.commandPipCost
+              : command.type === 'fire'
+                ? fireActionPipCost(unit.unitClass, command.ordnanceType)
+                : 1,
           // Only the shooter's own timeline is read: what it shows is what the shooter may know.
           hitOpponent:
             command.type === 'fire' &&

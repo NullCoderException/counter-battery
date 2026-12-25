@@ -50,7 +50,7 @@ const HOTKEY_GROUPS: readonly HotkeyGroup[] = [
       { keys: 'R', description: 'Reload an empty MLRS rack (1 ◆), with a free Scoot if it has not fired this turn' },
       { keys: 'C', description: 'Howitzer: switch between HE and Chaff. A Chaff Cloud over your guns widens the Origin Zones of shots fired inside it' },
       { keys: 'O', description: 'Overclock the Radar Truck (1 ◆): tighter Origin Zones from the enemy’s next shots, but it reveals the truck’s area' },
-      { keys: '◆ ◆', description: 'Command Pips per turn: Fire, Scoot, Reload and Overclock cost 1 each, one Fire Action per Unit' },
+      { keys: '◆ ◆ ◆', description: 'Command Pips per turn: an MLRS Salvo costs 2, Howitzer fire, Scoot, Reload and Overclock 1 each. One Fire Action per Unit' },
     ],
   },
   {

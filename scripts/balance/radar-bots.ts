@@ -31,8 +31,12 @@ const RADAR_OPERATOR = createShootAndScoot({
   name: 'radar-operator',
   description:
     'Balanced radar play: shoot-and-scoot that Overclocks instead of the Scoot after a Howitzer shot from a new position, at most twice from one truck position.',
-  interject(view, done) {
+  interject(view, done, setup) {
     const last = done.at(-1);
+    const shot = done.find((c) => c.type === 'fire');
+    if (last?.type === 'overclock_radar' && shot) {
+      return scoot(view, view.friendlyUnits.find((u) => u.id === shot.unitId), setup) ?? END_TURN;
+    }
     if (last?.type !== 'fire') return null;
     const shooter = view.friendlyUnits.find((u) => u.id === last.unitId);
     const truck = truckOf(view);
@@ -58,8 +62,10 @@ export const RADAR_EXPLOIT_BOTS: readonly PlaytestBot[] = [
     interject(view, done) {
       if (!truckOf(view)) return null;
       if (done.length === 0) return overclock(view);
-      return done.at(-1)?.type === 'fire'
-        ? END_TURN
+      return done.some((c) => c.type === 'fire')
+        ? view.remainingCommandPips >= 1
+          ? null
+          : END_TURN
         : livingGuns(view).some((u) => !u.needsReload)
           ? null
           : (reloadWithSparePip(view) ?? END_TURN);

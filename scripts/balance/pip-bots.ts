@@ -104,7 +104,9 @@ export function createShootAndScoot({
           const shooter = view.friendlyUnits.find((u) => u.id === last.unitId);
           return scoot(view, shooter, setup, destinationBonus) ?? reloadWithSparePip(view) ?? END_TURN;
         }
-        if (last && last.type !== 'reload' && last.type !== 'overclock_radar') return END_TURN;
+        if (last && last.type !== 'reload' && last.type !== 'overclock_radar') {
+          return reloadWithSparePip(view) ?? END_TURN;
+        }
         if (view.remainingCommandPips < 1) return END_TURN;
 
         const targets = rankTargets(view);

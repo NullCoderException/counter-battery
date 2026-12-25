@@ -1,5 +1,5 @@
 import type { HudHandlers, HudState } from '../contracts/client';
-import { hasRadar, type UnitClass } from '../contracts/sim';
+import { fireActionPipCost, hasRadar, isArmed, type UnitClass } from '../contracts/sim';
 import { createAimControls } from './aim-controls';
 import { createMapPinPanel } from './pin-controls';
 import { createScootControls, formatPipCost } from './scoot-controls';
@@ -65,14 +65,14 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
     });
     pipMeter.dataset.pipsLeft = String(left);
     pipMeter.setAttribute('aria-label', `${left} of ${total} Command Pips left`);
-    pipMeter.title = `${left} of ${total} Command Pips left. Fire, Scoot, Reload and Overclock cost ${formatPipCost(1)} each.`;
+    pipMeter.title = `${left} of ${total} Command Pips left. An MLRS Salvo costs ${formatPipCost(fireActionPipCost('mlrs'))}. Howitzer fire, Scoot, Reload and Overclock cost ${formatPipCost(1)} each.`;
   };
 
   const fireBtn = document.createElement('button');
   fireBtn.type = 'button';
   fireBtn.className = 'cb-btn cb-btn--fire';
   fireBtn.dataset.hudAction = 'fire';
-  fireBtn.textContent = `Fire · ${formatPipCost(1)}`;
+  fireBtn.textContent = 'Fire';
   fireBtn.addEventListener('click', () => handlers.onFire());
 
   // Takes the Fire button's place while the selected Unit's rack is empty.
@@ -124,6 +124,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
       const selectedUnit =
         hudState.friendlyUnits.find((u) => u.id === hudState.selectedUnitId) ?? null;
       const isRadar = selectedUnit !== null && hasRadar(selectedUnit.unitClass);
+      const isGun = selectedUnit !== null && isArmed(selectedUnit.unitClass);
       const canAdjustAim =
         isPlayerIdle && selectedUnit !== null && !selectedUnit.destroyed && !isRadar;
       const needsReload = selectedUnit !== null && !selectedUnit.destroyed && selectedUnit.needsReload;
@@ -147,6 +148,8 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
         statusEl.textContent = 'RACK EMPTY';
       } else if (isPlayerIdle && hudState.remainingCommandPips < 1) {
         statusEl.textContent = 'NO PIPS LEFT';
+      } else if (isPlayerIdle && isGun && hudState.remainingCommandPips < hudState.firePipCost) {
+        statusEl.textContent = `NEEDS ${formatPipCost(hudState.firePipCost)}`;
       } else if (hudState.clipRisk?.hasRisk) {
         statusEl.textContent = 'CLIP RISK';
       } else {
@@ -176,7 +179,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
       reloadBtn.title = bringsScoot
         ? `Manual Reload (R). Before firing it includes ${selectedUnit.movementBudgetMeters} m of free Scoot.`
         : 'Manual Reload (R)';
-      fireBtn.textContent = `${hudState.ordnance === 'chaff' ? 'Chaff' : 'Fire'} · ${formatPipCost(1)}`;
+      fireBtn.textContent = `${hudState.ordnance === 'chaff' ? 'Chaff' : 'Fire'} · ${formatPipCost(hudState.firePipCost)}`;
       fireBtn.disabled = !isPlayerIdle || !hudState.canFire;
       fireBtn.dataset.clipRisk = hudState.clipRisk?.hasRisk ? 'true' : 'false';
       endTurnBtn.disabled = !isPlayerIdle;
