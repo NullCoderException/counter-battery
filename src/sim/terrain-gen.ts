@@ -37,8 +37,36 @@ function gaussian(dist: number, sigma: number): number {
   return Math.exp(-0.5 * r * r);
 }
 
+/** Reads a noise layer at grid vertex `(ix, iz)`. */
+type GridNoise = (ix: number, iz: number) => number;
+
+/** Lattice cell and blend weight of every grid line along one axis of a noise layer. */
+interface NoiseAxis {
+  readonly cell: Uint8Array;
+  readonly nextCell: Uint8Array;
+  readonly weight: Float64Array;
+}
+
+function createNoiseAxis(toLattice: (world: number) => number): NoiseAxis {
+  const cell = new Uint8Array(GRID_VERTICES);
+  const nextCell = new Uint8Array(GRID_VERTICES);
+  const weight = new Float64Array(GRID_VERTICES);
+  for (let i = 0; i < GRID_VERTICES; i += 1) {
+    const lattice = toLattice(-HALF_WORLD + i * CELL_SIZE);
+    const base = Math.floor(lattice);
+    cell[i] = base & 255;
+    nextCell[i] = (base + 1) & 255;
+    weight[i] = fade(lattice - base);
+  }
+  return { cell, nextCell, weight };
+}
+
 interface ValueNoise2D {
-  sample(x: number, z: number): number;
+  /**
+   * The noise over the vertex grid, with `toX` and `toZ` mapping world metres to lattice units.
+   * The work that depends on one axis only is done once per grid line, not once per vertex.
+   */
+  overGrid(toX: (x: number) => number, toZ: (z: number) => number): GridNoise;
 }
 
 /** Seeded 2D gradient-free lattice value noise with quintic C² interpolation. */
@@ -61,42 +89,43 @@ function createValueNoise2D(prng: Prng): ValueNoise2D {
   }
 
   return {
-    sample(x: number, z: number): number {
-      const xi = Math.floor(x);
-      const zi = Math.floor(z);
-      const fx = x - xi;
-      const fz = z - zi;
-      const u = fade(fx);
-      const v = fade(fz);
+    overGrid(toX, toZ) {
+      const xAxis = createNoiseAxis(toX);
+      const zAxis = createNoiseAxis(toZ);
+      return (ix, iz) => {
+        const px0 = perm[xAxis.cell[ix]!]!;
+        const px1 = perm[xAxis.nextCell[ix]!]!;
+        const z0 = zAxis.cell[iz]!;
+        const z1 = zAxis.nextCell[iz]!;
+        const u = xAxis.weight[ix]!;
 
-      const x0 = xi & 255;
-      const x1 = (xi + 1) & 255;
-      const z0 = zi & 255;
-      const z1 = (zi + 1) & 255;
+        const h00 = values[perm[(px0 + z0) & 255]!]!;
+        const h10 = values[perm[(px1 + z0) & 255]!]!;
+        const h01 = values[perm[(px0 + z1) & 255]!]!;
+        const h11 = values[perm[(px1 + z1) & 255]!]!;
 
-      const h00 = values[perm[(perm[x0]! + z0) & 255]!]!;
-      const h10 = values[perm[(perm[x1]! + z0) & 255]!]!;
-      const h01 = values[perm[(perm[x0]! + z1) & 255]!]!;
-      const h11 = values[perm[(perm[x1]! + z1) & 255]!]!;
-
-      return lerp(lerp(h00, h10, u), lerp(h01, h11, u), v);
+        return lerp(lerp(h00, h10, u), lerp(h01, h11, u), zAxis.weight[iz]!);
+      };
     },
   };
 }
 
-function sampleFbm(noise: ValueNoise2D, x: number, z: number, ox: number, oz: number): number {
-  const n0 = noise.sample(x * (1 / 78) + ox, z * (1 / 78) + oz) * 2 - 1;
-  const n1 = noise.sample(x * (1 / 40) + ox + 17.3, z * (1 / 40) + oz + 31.7) * 2 - 1;
-  const n2 = noise.sample(x * (1 / 20) + ox + 34.6, z * (1 / 20) + oz + 63.4) * 2 - 1;
-  return (n0 * 0.56 + n1 * 0.28 + n2 * 0.16);
+function createFbm(noise: ValueNoise2D, ox: number, oz: number): GridNoise {
+  const n0 = noise.overGrid((x) => x * (1 / 78) + ox, (z) => z * (1 / 78) + oz);
+  const n1 = noise.overGrid((x) => x * (1 / 40) + ox + 17.3, (z) => z * (1 / 40) + oz + 31.7);
+  const n2 = noise.overGrid((x) => x * (1 / 20) + ox + 34.6, (z) => z * (1 / 20) + oz + 63.4);
+  return (ix, iz) =>
+    (n0(ix, iz) * 2 - 1) * 0.56 + (n1(ix, iz) * 2 - 1) * 0.28 + (n2(ix, iz) * 2 - 1) * 0.16;
 }
 
-function sampleRidged(noise: ValueNoise2D, x: number, z: number, ox: number, oz: number): number {
-  const n0 = noise.sample(x * (1 / 52) + ox, z * (1 / 52) + oz) * 2 - 1;
-  const r0 = 1 - Math.abs(n0);
-  const n1 = noise.sample(x * (1 / 26) + ox + 23.1, z * (1 / 26) + oz + 11.9) * 2 - 1;
-  const r1 = 1 - Math.abs(n1);
-  return r0 * r0 * 0.68 + r1 * r1 * 0.32;
+function createRidged(noise: ValueNoise2D, ox: number, oz: number): GridNoise {
+  const n0 = noise.overGrid((x) => x * (1 / 52) + ox, (z) => z * (1 / 52) + oz);
+  const n1 = noise.overGrid((x) => x * (1 / 26) + ox + 23.1, (z) => z * (1 / 26) + oz + 11.9);
+  return (ix, iz) => {
+    const r0 = 1 - Math.abs(n0(ix, iz) * 2 - 1);
+    const r1 = 1 - Math.abs(n1(ix, iz) * 2 - 1);
+    return r0 * r0 * 0.68 + r1 * r1 * 0.32;
+  };
 }
 
 interface CentralRidgeParams {
@@ -137,7 +166,8 @@ interface RollingHighlandsParams {
   readonly hills: readonly {
     readonly cx: number;
     readonly cz: number;
-    readonly angle: number;
+    readonly cosAngle: number;
+    readonly sinAngle: number;
     readonly sx: number;
     readonly sz: number;
     readonly height: number;
@@ -286,7 +316,11 @@ function makeRollingHighlandsParams(prng: Prng): RollingHighlandsParams {
   });
 
   return {
-    hills,
+    hills: hills.map(({ angle, ...hill }) => ({
+      ...hill,
+      cosAngle: Math.cos(angle),
+      sinAngle: Math.sin(angle),
+    })),
     baseHeight: 7.0 + prng.next() * 3.0,
     gentleSlopeX: (prng.next() * 2 - 1) * 2.2,
   };
@@ -302,8 +336,8 @@ function evalRollingHighlands(
   for (const hill of p.hills) {
     const dx = x - hill.cx;
     const dz = z - hill.cz;
-    const ca = Math.cos(hill.angle);
-    const sa = Math.sin(hill.angle);
+    const ca = hill.cosAngle;
+    const sa = hill.sinAngle;
     const rx = (dx * ca + dz * sa) / hill.sx;
     const rz = (-dx * sa + dz * ca) / hill.sz;
     const contrib = hill.height * Math.exp(-0.5 * (rx * rx + rz * rz));
@@ -414,6 +448,11 @@ export function generateHeightmap(
   const targetPeak = 32 + prng.next() * 7; // [32, 39] m inside [0, 40] m
   const targetFloor = 0.5 + prng.next() * 2.0;
 
+  const warpX = warpNoiseX.overGrid((x) => x / 88 + ox, (z) => z / 88 + oz);
+  const warpZ = warpNoiseZ.overGrid((x) => x / 88 + rx, (z) => z / 88 + rz);
+  const fbmDetail = createFbm(fbmNoise, ox, oz);
+  const ridgedDetail = createRidged(ridgeNoise, rx, rz);
+
   const heights = new Float32Array(GRID_VERTICES * GRID_VERTICES);
   let rawMin = Number.POSITIVE_INFINITY;
   let rawMax = Number.NEGATIVE_INFINITY;
@@ -425,8 +464,8 @@ export function generateHeightmap(
       const wx = -HALF_WORLD + ix * CELL_SIZE;
 
       // Stage 1: Organic domain-warped analytical macro profile
-      const dx = (warpNoiseX.sample(wx / 88 + ox, wz / 88 + oz) * 2 - 1) * warpAmp;
-      const dz = (warpNoiseZ.sample(wx / 88 + rx, wz / 88 + rz) * 2 - 1) * warpAmp;
+      const dx = (warpX(ix, iz) * 2 - 1) * warpAmp;
+      const dz = (warpZ(ix, iz) * 2 - 1) * warpAmp;
       const sx = wx + dx;
       const sz = wz + dz;
 
@@ -440,8 +479,8 @@ export function generateHeightmap(
       }
 
       // Stage 2: Medium-wavelength 4-octave fBm + mild ridged detail on ridge zones
-      const fbm = sampleFbm(fbmNoise, wx, wz, ox, oz) * 4.2;
-      const ridgeDetail = (sampleRidged(ridgeNoise, wx, wz, rx, rz) - 0.35) * 5.2 * macro.ridgeMask;
+      const fbm = fbmDetail(ix, iz) * 4.2;
+      const ridgeDetail = (ridgedDetail(ix, iz) - 0.35) * 5.2 * macro.ridgeMask;
 
       const h = macro.h + fbm + ridgeDetail;
       heights[row + ix] = h;
