@@ -86,6 +86,7 @@ Every play note on #113 becomes one of these, so that it is tested from then on:
 
 ## Reports
 
+- [overclock-2026-12.md](./overclock-2026-12.md): what an Overclock is worth with three Command Pips, and why it does not include a truck Scoot (#137)
 - [stronger-chaff-2026-12.md](./stronger-chaff-2026-12.md): Chaff that leaves the Howitzer its shot and widens zones ×2, each alone and together (#136)
 - [gun-balance-2026-12.md](./gun-balance-2026-12.md): three Command Pips, the Salvo price and the two-shell Howitzer, before and after (#135)
 - [chaff-2026-12.md](./chaff-2026-12.md): Chaff, and the guns and the Overclock measured again (#107)
