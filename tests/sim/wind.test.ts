@@ -10,6 +10,9 @@ import {
   type VisibleProjectileLaunchedEvent,
 } from '../../src/contracts/sim';
 import { createMatch, previewAim, restoreMatch } from '../../src/sim';
+import { ONE_EXACT_SHELL, useRules } from '../support/rules';
+
+useRules(ONE_EXACT_SHELL);
 
 function shortestHeadingDeltaDeg(fromDeg: number, toDeg: number): number {
   let diff = ((toDeg - fromDeg + 540) % 360) - 180;

@@ -98,7 +98,7 @@ describe('Radar Truck in the app shell (issue #112)', () => {
     expect(button('overclock').textContent).toBe('Overclock · 1 ◆');
     button('overclock').click();
 
-    expect(pipsLeft()).toBe('1');
+    expect(pipsLeft()).toBe('2');
     expect(radarStatus()).toBe('overclocked');
     expect(button('overclock').disabled).toBe(true);
     expect(engine.getFactionView('north').friendlyUnits[2]!.overclocked).toBe(true);
@@ -112,11 +112,11 @@ describe('Radar Truck in the app shell (issue #112)', () => {
       const s = setup();
       expect(s.card('north-howitzer').dataset.unitSelected).toBe('true');
       trigger(s);
-      expect(s.pipsLeft()).toBe('1');
+      expect(s.pipsLeft()).toBe('2');
       expect(s.card('north-howitzer').dataset.unitSelected).toBe('true');
       expect(s.button('fire').disabled).toBe(false);
       press('o');
-      expect(s.pipsLeft()).toBe('1');
+      expect(s.pipsLeft()).toBe('2');
       app!.dispose();
       app = null;
     }
@@ -126,7 +126,7 @@ describe('Radar Truck in the app shell (issue #112)', () => {
     const { card, renderer, pipsLeft } = setup();
     card('north-radar').click();
     press(' ');
-    expect(pipsLeft()).toBe('2');
+    expect(pipsLeft()).toBe('3');
     expect(renderer.syncCalls.at(-1)!.interaction.aimPreview).toBeNull();
   });
 
@@ -136,7 +136,7 @@ describe('Radar Truck in the app shell (issue #112)', () => {
     expect(card('north-radar').textContent).toContain('DESTROYED');
     expect(hud.textContent).toContain('Acoustic Fallback');
     press('o');
-    expect(pipsLeft()).toBe('2');
+    expect(pipsLeft()).toBe('3');
     expect(button('overclock-card').hidden || button('overclock-card').disabled).toBe(true);
   });
 

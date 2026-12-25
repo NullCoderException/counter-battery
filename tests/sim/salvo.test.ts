@@ -380,7 +380,43 @@ describe('MLRS ripple Salvo, dispersion, and empty rack (public src/sim seam, #3
     expect(restored.getFactionView('north').remainingCommandPips).toBe(0);
   });
 
-  it('computes predicted MLRS salvoDispersionRadiusMeters matching actual zero-wind spread footprint across ranges and null for Howitzer', () => {
+  it('fires two Howitzer shells 0.6 s apart as one Fire Action, close together and with one Origin Zone (#135)', () => {
+    const engine = createZeroWindFixture([
+      { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: 0, z: -50, hp: 120 },
+      { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 60, z: -50, hp: 85 },
+      { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 80, z: 80, hp: 120 },
+      { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: -80, z: 80, hp: 85 },
+    ]);
+    const aim = { azimuthDeg: 180, elevationDeg: 45, powerPct: powerForFlatRangeAt45('howitzer', 100) };
+    const ring = previewAim(engine.getFactionView('north'), 'north-howitzer', aim)
+      .salvoDispersionRadiusMeters!;
+    const fired = engine.dispatch('north', { type: 'fire', unitId: 'north-howitzer', aim });
+    if (!fired.ok) throw new Error(fired.message);
+
+    const launches = fired.timeline.events.filter(
+      (e): e is VisibleProjectileLaunchedEvent => e.type === 'projectile_launched',
+    );
+    const impacts = fired.timeline.events.filter(
+      (e): e is ProjectileImpactedEvent => e.type === 'projectile_impacted',
+    );
+    expect(launches).toHaveLength(2);
+    expect(launches[1]!.timeSec - launches[0]!.timeSec).toBeCloseTo(0.6, 6);
+    expect(impacts).toHaveLength(2);
+    expect(impacts[0]!.position).not.toEqual(impacts[1]!.position);
+    for (const { position, craterPatch } of impacts) {
+      expect(Math.hypot(position.x, position.z - 50)).toBeLessThanOrEqual(ring);
+      expect(craterPatch).not.toBeNull();
+    }
+
+    // Two shells are still one Fire Action: one Pip, one Origin Zone, one step of Lock.
+    expect(fired.view.remainingCommandPips).toBe(2);
+    const { originZones } = engine.getFactionView('south').intel;
+    expect(originZones).toHaveLength(1);
+    expect(originZones[0]).toMatchObject({ sourceUnitId: 'north-howitzer', lockLevel: 1 });
+    expect(fired.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!.needsReload).toBe(false);
+  });
+
+  it("computes predicted MLRS salvoDispersionRadiusMeters matching actual zero-wind spread footprint across ranges, far wider than the Howitzer's", () => {
     const engine = createZeroWindFixture(
       [
         { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: -50, z: -70, hp: 100 },
@@ -392,13 +428,14 @@ describe('MLRS ripple Salvo, dispersion, and empty rack (public src/sim seam, #3
     );
     const view = engine.getFactionView('north');
 
-    // Howitzer returns null
+    // Two close shells: a ring far smaller than the MLRS's
     const howPreview = previewAim(view, 'north-howitzer', {
       azimuthDeg: 180,
       elevationDeg: 45,
       powerPct: 50,
     });
-    expect(howPreview.salvoDispersionRadiusMeters).toBeNull();
+    expect(howPreview.salvoDispersionRadiusMeters).toBeGreaterThan(1);
+    expect(howPreview.salvoDispersionRadiusMeters).toBeLessThan(5);
 
     // MLRS radius grows with range (short vs long) and off-45° elevation
     const shortAim = { azimuthDeg: 180, elevationDeg: 45, powerPct: powerForFlatRangeAt45('mlrs', 40) };

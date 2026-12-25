@@ -19,6 +19,7 @@ import type {
   RendererCallbacks,
 } from '../../src/contracts/client';
 import {
+  fireActionPipCost,
   hasRadar,
   isArmed,
   isChaff,
@@ -172,13 +173,13 @@ function shortLeg(view: FactionView, unit: FriendlyUnitView): Vec2 | null {
 }
 
 /**
- * Works through the ways to spend two Command Pips, one per turn: `Fire + Fire`, a Scoot split
+ * Works through ways to spend the Command Pips, one per turn: `Fire + Fire`, a Scoot split
  * around a Fire Action, `Reload + Fire` with the Reload's free Scoot, `Scoot + Scoot`, and `Overclock + Fire`
  * with the Radar Truck left where it is. A step that is not open is skipped.
  */
 const pipDrill: PlaytestBot = {
   name: 'pip-drill',
-  description: 'Cycles through every 2-Pip turn.',
+  description: 'Cycles through the main ways to spend a turn.',
   start: ({ rng, windCompensation }) => ({
     nextCommand(view, done) {
       const living = view.friendlyUnits.filter((u) => !u.destroyed);
@@ -219,6 +220,7 @@ const pipDrill: PlaytestBot = {
             return destination ? ({ type: 'move', unitId: last.unitId, destination } as const) : null;
           }
           case 3:
+            if (last?.type === 'move') return null;
             // The Movement Budget that came with the Reload gets the shooter clear afterwards.
             if (last?.type === 'fire' && done.length > 1) return scoot(living.find((u) => u.id === last.unitId));
             return done.length === 0 ? (reload() ?? fire()) : (fire() ?? scoot());
@@ -248,7 +250,7 @@ const SOAK: readonly {
   { difficulty: 'recruit', bot: pipDrill, seeds: [12, 14] },
   // Hunts the Radar Truck that pip-drill leaves standing after an Overclock.
   { difficulty: 'veteran', bot: pipDrill, seeds: [10, 11, 13] },
-  { difficulty: 'standard', bot: findBot('chaff-camper'), seeds: [21] },
+  { difficulty: 'standard', bot: findBot('chaff-camper'), seeds: [26] },
 ];
 
 describe('full-match playtest soak (#121)', () => {
@@ -325,6 +327,7 @@ describe('full-match playtest soak (#121)', () => {
       const selected = view.friendlyUnits.find((u) => u.id === hudState.selectedUnitId);
       expect(selected?.destroyed).toBe(false);
       const hasPip = view.remainingCommandPips > 0;
+      const canPayToFire = view.remainingCommandPips >= hudState.firePipCost;
       const empty = selected!.needsReload;
       const isTruck = hasRadar(selected!.unitClass);
       expect(button('fire').hidden).toBe(empty || isTruck);
@@ -336,7 +339,7 @@ describe('full-match playtest soak (#121)', () => {
       );
       expect(button('reload').hidden).toBe(!empty);
       expect(button('fire').disabled).toBe(
-        !hasPip || empty || isTruck || selected!.fireActionSpent,
+        !canPayToFire || empty || isTruck || selected!.fireActionSpent,
       );
       expect(button('reload').disabled).toBe(!hasPip || !empty);
       expect(find('[data-hud-command-pips]').dataset.pipsLeft).toBe(
@@ -430,7 +433,7 @@ describe('full-match playtest soak (#121)', () => {
           const spent = pipsBefore - renderer.view.remainingCommandPips;
           if (command.type === 'fire') {
             seen.shots += 1;
-            expect(spent).toBe(1);
+            expect(spent).toBe(fireActionPipCost(unit.unitClass, command.ordnanceType));
             // The dock goes back to HE, so a second Chaff round is never fired by habit.
             expect(hudState.ordnance).toBe('he');
             if (command.ordnanceType) {
@@ -552,7 +555,15 @@ describe('full-match playtest soak (#121)', () => {
     expect(seen.fallbackTurns).toBeGreaterThan(0);
     expect(seen.emZones).toBeGreaterThan(0);
     expect(seen.silencedWithTruck).toBeGreaterThan(0);
-    for (const shape of ['fire move', 'fire fire', 'move fire move', 'reload fire move', 'move move', 'overclock_radar fire']) {
+    for (const shape of [
+      'fire move',
+      'fire move reload',
+      'fire fire',
+      'move fire move',
+      'reload fire move',
+      'move move move',
+      'overclock_radar fire',
+    ]) {
       expect(turnShapes.get(shape) ?? 0, `turns played as ${shape}`).toBeGreaterThan(0);
     }
     expect(consoleError.mock.calls).toEqual([]);

@@ -162,9 +162,9 @@ describe('App orchestration end-to-end in jsdom (real sim + real HUD + stub rend
     stub.pendingTimelines.shift()!.resolve();
     await flushMicrotasks();
 
-    // One Command Pip is left, so the first End Turn click asks and the second ends the turn
+    // Two Command Pips are left, so the first End Turn click asks and the second ends the turn
     endTurnBtn.click();
-    expect(endTurnBtn.textContent).toBe('Leave 1 ◆ unspent?');
+    expect(endTurnBtn.textContent).toBe('Leave 2 ◆ unspent?');
     expect(stub.pendingTimelines).toHaveLength(0);
     endTurnBtn.click();
     await flushMicrotasks();

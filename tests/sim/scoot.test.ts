@@ -375,7 +375,7 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     if (!overBudget.ok) expect(overBudget.code).toBe('insufficient_budget');
 
     // 3. Rejected moves spent no Command Pip
-    expect(engine.getFactionView('north').remainingCommandPips).toBe(2);
+    expect(engine.getFactionView('north').remainingCommandPips).toBe(3);
 
     // 4. Pre-fire Move 1: 6 m East (-30 -> -24) -> 1 Command Pip buys the whole budget, the rest stays
     const firedX = -30 + move1Dist;
@@ -398,7 +398,7 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(moveEvt1!.waypoints[0]).toEqual({ x: -30, y: 0, z: -50 });
     expect(moveEvt1!.waypoints[moveEvt1!.waypoints.length - 1]).toEqual({ x: firedX, y: 0, z: -50 });
     expect(moveEvt1!.commandPipCost).toBe(1);
-    expect(move1.view.remainingCommandPips).toBe(1);
+    expect(move1.view.remainingCommandPips).toBe(2);
 
     // 5. Fire mid-turn from (-24, -50) -> preserves the remaining Movement Budget
     const fired = engine.dispatch('north', {
@@ -443,7 +443,11 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     expect(depletedHow.remainingBudgetMeters).toBeCloseTo(0, 2);
     expect(depletedHow.isPinned).toBe(false);
 
-    // Fire + Scoot spent both Command Pips, so no top-up is left (and the Unit is not unit_pinned)
+    // Fire + Scoot spent two Command Pips. The MLRS takes the third, so no top-up is left (and the
+    // Unit is not unit_pinned)
+    expect(
+      engine.dispatch('north', { type: 'move', unitId: 'north-mlrs', destination: { x: 30, z: -55 } }).ok,
+    ).toBe(true);
     const overAfterDeplete = engine.dispatch('north', {
       type: 'move',
       unitId: 'north-howitzer',
@@ -458,7 +462,7 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
     const nextTurnView = engine.getFactionView('north');
     const turn2How = nextTurnView.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
     expect(turn2How.remainingBudgetMeters).toBe(0);
-    expect(nextTurnView.remainingCommandPips).toBe(2);
+    expect(nextTurnView.remainingCommandPips).toBe(3);
     expect(turn2How.position.x).toBeCloseTo(finalX, 4);
   });
 

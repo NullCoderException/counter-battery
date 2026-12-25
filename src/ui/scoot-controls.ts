@@ -1,5 +1,6 @@
 import type { HudHandlers, HudState, InteractionMode } from '../contracts/client';
 import {
+  fireActionPipCost,
   isArmed,
   type CommandPipCost,
   type FriendlyUnitView,
@@ -10,7 +11,7 @@ import {
 
 export const PINNED_CARD_PILL_TEXT = 'Pinned · >32°';
 
-/** `0 ◆` / `1 ◆`: how the HUD writes what an action costs (issue #111). */
+/** `0 ◆`, `1 ◆`, `2 ◆`: how the HUD writes what an action costs (issue #111). */
 export const formatPipCost = (cost: CommandPipCost): string => `${cost} ◆`;
 
 /** The player-facing summary of Radar Masking (issue #106). */
@@ -70,7 +71,8 @@ export function resolveSmartInteractionMode(
   if (trigger === 'post_fire' || (trigger === 'post_move' && hasBudget)) return 'scoot';
   const canStillFire =
     isArmed(unit.unitClass) &&
-    !unit.fireActionSpent && remainingCommandPips >= (unit.needsReload ? 2 : 1);
+    !unit.fireActionSpent &&
+    remainingCommandPips >= fireActionPipCost(unit.unitClass) + (unit.needsReload ? 1 : 0);
   return canStillFire ? 'aim' : 'scoot';
 }
 

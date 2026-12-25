@@ -123,7 +123,7 @@ const frequencyPlans = (fake: FakeAudioContext) =>
 describe('Incoming whistle (issue #82)', () => {
   it('ACCEPTANCE: the whistle starts at the visible-window start of each masked incoming projectile, for both ordnance types', () => {
     const heardOrdnance = new Set<OrdnanceType>();
-    for (const seed of [4001, 4002]) {
+    for (const seed of [4004, 4010]) {
       const match = createMatch({ seed });
       const southAi = createAiCommander({ side: 'south', seed, difficulty: 'standard' });
       const pView = match.getFactionView('north');
@@ -135,7 +135,7 @@ describe('Incoming whistle (issue #82)', () => {
         unitId: howitzer.id,
         aim: { azimuthDeg: solved.azimuthDeg, elevationDeg: 45, powerPct: solved.powerPct },
       });
-      // Two AI turns: on these seeds the first answers with an MLRS Salvo, the second with a shell.
+      // Two AI turns: on these seeds the first answers with an MLRS Salvo, the second with the Howitzer.
       for (let turn = 0; turn < 2; turn += 1) {
         match.dispatch('north', { type: 'end_turn' });
         southAi.playTurn(match);

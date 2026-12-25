@@ -63,8 +63,9 @@ function makeHudState(overrides: Partial<HudState> = {}): HudState {
     ],
     intel: { deploymentZone: null, originZones: [], impactContacts: [] },
     selectedUnitId: 'north-howitzer',
-    commandPipsPerTurn: 2,
-    remainingCommandPips: 2,
+    commandPipsPerTurn: 3,
+    remainingCommandPips: 3,
+    firePipCost: 1,
     mode: 'aim',
     draftAim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 50 },
     arcPreset: 'standard',
@@ -180,12 +181,24 @@ describe('Command Pips and Manual Reload in the HUD (#111)', () => {
     const { show, find } = mount();
     const meter = () => find('[data-hud-command-pips]');
     const signs = () => [...meter().querySelectorAll('[data-pip]')].map((el) => el.textContent).join('');
-    for (const [left, expected] of [[2, '◆◆'], [1, '◆◇'], [0, '◇◇']] as const) {
+    for (const [left, expected] of [[3, '◆◆◆'], [2, '◆◆◇'], [1, '◆◇◇'], [0, '◇◇◇']] as const) {
       show({ remainingCommandPips: left });
       expect(signs()).toBe(expected);
-      expect(meter().getAttribute('aria-label')).toBe(`${left} of 2 Command Pips left`);
+      expect(meter().getAttribute('aria-label')).toBe(`${left} of 3 Command Pips left`);
     }
     expect(find('[data-hud-fire-status="true"]').textContent).toBe('NO PIPS LEFT');
+  });
+
+  it('prices the Fire button and says when a Salvo costs more than is left (issue #135)', () => {
+    const { show, find, button } = mount();
+    const status = () => find('[data-hud-fire-status="true"]').textContent;
+    show({ selectedUnitId: 'north-howitzer', firePipCost: 1, remainingCommandPips: 1 });
+    expect(button('fire').textContent).toContain('1 ◆');
+    expect(status()).toBe('READY');
+    show({ selectedUnitId: 'north-mlrs', firePipCost: 2, remainingCommandPips: 1, canFire: false });
+    expect(button('fire').textContent).toContain('2 ◆');
+    expect(button('fire').disabled).toBe(true);
+    expect(status()).toBe('NEEDS 2 ◆');
   });
 
   it('puts Reload where Fire was while the rack is empty', () => {

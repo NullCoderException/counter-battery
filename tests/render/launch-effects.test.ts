@@ -131,7 +131,8 @@ describe('Launch effects (issue #83)', () => {
     const rig = createRig((id) => (id === howitzer.id ? mesh : undefined));
     rig.play(res.timeline);
 
-    expect(rig.recoils).toEqual([howitzer.id]);
+    // One flash and one kick per shell of the Fire Action.
+    expect(rig.recoils).toEqual([howitzer.id, howitzer.id]);
     expect(rig.spawns.length).toBeGreaterThan(10);
 
     const muzzle = new THREE.Vector3();

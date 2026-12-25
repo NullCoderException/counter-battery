@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   CHAFF_CONFIG,
   COUNTER_BATTERY_CONFIG,
+  UNIT_PROFILES,
   type AimSolution,
   type DispatchResult,
   type FactionSide,
@@ -21,6 +22,7 @@ import {
   restoreMatch,
   solveAimForTarget,
 } from '../../src/sim';
+import { ONE_EXACT_SHELL, withRules } from '../support/rules';
 
 const CFG = COUNTER_BATTERY_CONFIG;
 const BASE = CFG.originZoneBaseRadiusMeters;
@@ -105,7 +107,7 @@ describe('Chaff (issue #107)', () => {
       const engine = matchWith();
       expect(howitzer(engine.getFactionView('north')).remainingChaffRounds).toBe(ROUNDS);
       const { view } = chaff(engine, 'north', { x: 0, z: -20 });
-      expect(view.remainingCommandPips).toBe(1);
+      expect(view.remainingCommandPips).toBe(2);
       expect(howitzer(view)).toMatchObject({
         remainingChaffRounds: ROUNDS - 1,
         fireActionSpent: true,
@@ -123,7 +125,7 @@ describe('Chaff (issue #107)', () => {
       expect(ask('north-mlrs', 'howitzer_shell_155mm')).toBe('ordnance_unavailable');
       expect(ask('north-howitzer', 'mlrs_rocket')).toBe('ordnance_unavailable');
       expect(ask('north-radar', 'howitzer_chaff_155mm')).toBe('unit_unarmed');
-      expect(engine.getFactionView('north').remainingCommandPips).toBe(2);
+      expect(engine.getFactionView('north').remainingCommandPips).toBe(3);
 
       for (let i = 0; i < ROUNDS; i += 1) {
         chaff(engine, 'north', { x: 0, z: -20 });
@@ -134,7 +136,7 @@ describe('Chaff (issue #107)', () => {
       expect(ask('north-howitzer', 'howitzer_shell_155mm')).toBeNull();
     });
 
-    it('flies exactly like an HE shell, wind included', () => {
+    it('is one round that flies exactly like an undispersed HE shell, wind included', () => {
       const land = (ordnanceType: OrdnanceType) => {
         const engine = createMatch({ seed: 12 });
         const aim = { azimuthDeg: 170, elevationDeg: 62, powerPct: 55 };
@@ -144,10 +146,12 @@ describe('Chaff (issue #107)', () => {
           aim,
           ordnanceType,
         });
-        const impact = timeline.events.find((e) => e.type === 'projectile_impacted')!;
-        return { at: impact.position, timeSec: impact.timeSec };
+        const impacts = timeline.events.filter((e) => e.type === 'projectile_impacted');
+        expect(impacts).toHaveLength(1);
+        return { at: impacts[0]!.position, timeSec: impacts[0]!.timeSec };
       };
-      expect(land('howitzer_chaff_155mm')).toEqual(land('howitzer_shell_155mm'));
+      const chaffRound = land('howitzer_chaff_155mm');
+      expect(chaffRound).toEqual(withRules(ONE_EXACT_SHELL, () => land('howitzer_shell_155mm')));
     });
 
     it('gives the Howitzer away like any other shot, also out of bounds, and locks on', () => {
@@ -170,7 +174,7 @@ describe('Chaff (issue #107)', () => {
         const result = chaff(engine, 'north', { x: 0, z: 40 });
         expect(Array.from(result.view.terrain.heights)).toEqual(before);
         expect(result.view.intel.impactContacts).toEqual([]);
-        expect(howitzer(engine.getFactionView('south')).hp).toBe(100);
+        expect(howitzer(engine.getFactionView('south')).hp).toBe(UNIT_PROFILES.howitzer.maxHp);
         endTurn(engine, 'north');
         return result;
       };

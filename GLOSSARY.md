@@ -25,7 +25,7 @@ The unarmed Unit that carries a Battery's Counter-Battery Radar. It drives furth
 _Avoid_: Radar unit, dish, sensor, scout, support vehicle
 
 **Command Pips**:
-The shared order allowance of a Battery—two per turn, shown as ◆ ◆—of which a Fire Action, a Manual Reload, a High-Gain Overclock and each Movement Budget top-up spend one, on any of its Units in any order. Unspent Command Pips are lost at the end of the turn.
+The shared order allowance of a Battery—three per turn, shown as ◆ ◆ ◆—of which an MLRS Salvo spends two and any other Fire Action, a Manual Reload, a High-Gain Overclock and each Movement Budget top-up spend one, on any of its Units in any order. Unspent Command Pips are lost at the end of the turn.
 _Avoid_: AP, Action Points, energy, orders, moves
 
 **Movement Budget**:
@@ -37,7 +37,7 @@ Moving a Unit—particularly after firing to vacate a compromised firing positio
 _Avoid_: Dash, retreat, evade, relocate
 
 **Fire Action**:
-A Unit's weapon discharge (one Howitzer shell or one MLRS Salvo) for one Command Pip, at most once per Unit per turn, so that a Battery with two loaded Units can fire both. It emits a Radar Signature even if shots land out of bounds.
+A Unit's weapon discharge, at most once per Unit per turn: two Howitzer shells in quick succession or one Chaff round for one Command Pip, or one MLRS Salvo for two. A Battery with two loaded Units can fire both in one turn. It emits a Radar Signature even if shots land out of bounds.
 _Avoid_: Attack, shoot action, firing charge
 
 **Battery Silenced**:

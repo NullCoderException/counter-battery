@@ -3,6 +3,7 @@ import {
   TIMELINE_CONFIG,
   UNIT_PROFILES,
   carriesChaff,
+  fireActionPipCost,
   hasRadar,
   isChaff,
   type DispatchResult,
@@ -79,7 +80,7 @@ function rejectNoPips(): DispatchResult {
   return {
     ok: false,
     code: 'insufficient_command_pips',
-    message: 'No Command Pips are left this turn.',
+    message: 'Not enough Command Pips are left this turn.',
   };
 }
 
@@ -231,7 +232,9 @@ function buildEngineFromState(state: InternalMatchState): MatchEngine {
             message: 'The rack is empty: reload this unit before it fires again.',
           };
         }
-        if (state.remainingCommandPips < 1) return rejectNoPips();
+        if (state.remainingCommandPips < fireActionPipCost(unit.unitClass, ordnanceType)) {
+          return rejectNoPips();
+        }
         if (!isValidAim(command.aim)) {
           return {
             ok: false,

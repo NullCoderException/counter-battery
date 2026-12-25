@@ -20,6 +20,7 @@ import {
   type TerrainView,
   type Vec3,
 } from '../contracts/sim';
+import { revealedPipCost } from './reveal-model';
 
 /**
  * Reveal Steps: a finished match turn by turn (issue #85), on top of the static Reveal (issue #79).
@@ -103,7 +104,7 @@ export function buildRevealStepModel(
         type: action.type === 'fire' && isChaff(action.ordnanceType) ? 'chaff' : action.type,
         unitId: action.unitId,
         unitClass,
-        commandPipCost: action.type === 'scoot' ? action.commandPipCost : 1,
+        commandPipCost: revealedPipCost(action),
       });
     }
     if (action.type === 'reload' || action.type === 'overclock') continue;

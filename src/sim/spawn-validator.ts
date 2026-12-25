@@ -117,11 +117,6 @@ const CLASS_SPAWN_RULES: Readonly<Record<UnitClass, ClassSpawnRule>> = {
   },
 };
 
-interface ScootRoomResult {
-  readonly areaSqMeters: number;
-  readonly hasSeparatedEscapePair: boolean;
-}
-
 function computeSteepPlayableFraction(slopeTanSq: Float32Array): number {
   let steep = 0;
   let total = 0;
@@ -267,12 +262,17 @@ const scootDistBuf = new Float32Array(GRID_CELLS * GRID_CELLS);
 const heapIdxBuf = new Int32Array(GRID_CELLS * GRID_CELLS);
 const heapDistBuf = new Float32Array(GRID_CELLS * GRID_CELLS);
 
-function evaluateScootRoom(
+/**
+ * Whether a Unit has room to Scoot from its pad: enough reachable ground, and lock-reset escape
+ * points in at least two well separated directions. Both can only become true as the search goes
+ * on, so it stops as soon as they are.
+ */
+function hasScootRoomFrom(
   heights: Float32Array,
   slopeTanSq: Float32Array,
   spawn: Vec2,
   unitClass: UnitClass,
-): ScootRoomResult {
+): boolean {
   const profile = UNIT_PROFILES[unitClass];
   const budget = profile.movementBudgetMeters;
   const lockResetRadius = profile.scootClearanceDistanceMeters;
@@ -288,7 +288,7 @@ function evaluateScootRoom(
   );
   const startIdx = startIz * GRID_CELLS + startIx;
   if (slopeTanSq[startIdx]! > MAX_TRAVERSABLE_TAN_SQ) {
-    return { areaSqMeters: 0, hasSeparatedEscapePair: false };
+    return false;
   }
 
   // Only reset the bounding window around the spawn that could possibly be reached
@@ -365,7 +365,11 @@ function evaluateScootRoom(
     [1, 1, horizDiagSq],
   ] as const;
 
+  const minAreaSqMeters = SPAWN_FAIRNESS_CONFIG.minScootAreaSqMeters[unitClass];
+  const minEscapePoints = SPAWN_FAIRNESS_CONFIG.minLockResetEscapePoints;
+  const minSeparationDeg = SPAWN_FAIRNESS_CONFIG.minLockResetEscapeAzimuthSeparationDeg;
   let reachableCells = 0;
+  let hasSeparatedEscapePair = false;
   const escapeAngles: number[] = [];
 
   while (heapSize > 0) {
@@ -384,20 +388,32 @@ function evaluateScootRoom(
     const dxSpawn = cx - spawn.x;
     const dzSpawn = cz - spawn.z;
     if (dxSpawn * dxSpawn + dzSpawn * dzSpawn >= lockResetRadiusSq) {
-      escapeAngles.push(Math.atan2(dxSpawn, -dzSpawn) * RAD_TO_DEG);
+      const angle = Math.atan2(dxSpawn, -dzSpawn) * RAD_TO_DEG;
+      hasSeparatedEscapePair ||= escapeAngles.some((other) => {
+        const diff = Math.abs(other - angle);
+        return Math.min(diff, 360 - diff) >= minSeparationDeg;
+      });
+      escapeAngles.push(angle);
+    }
+    if (
+      hasSeparatedEscapePair &&
+      escapeAngles.length >= minEscapePoints &&
+      reachableCells * CELL_SIZE * CELL_SIZE >= minAreaSqMeters
+    ) {
+      return true;
     }
 
     for (let k = 0; k < dirs.length; k += 1) {
-      const [dx, dz, horizSq] = dirs[k]!;
-      const nx = cxIdx + dx;
-      const nz = czIdx + dz;
+      const dir = dirs[k]!;
+      const nx = cxIdx + dir[0];
+      const nz = czIdx + dir[1];
       if (nx < winMinIx || nx > winMaxIx || nz < winMinIz || nz > winMaxIz) continue;
       const nIdx = nz * GRID_CELLS + nx;
       if (slopeTanSq[nIdx]! > MAX_TRAVERSABLE_TAN_SQ) continue;
       const wy =
         0.5 * (heights[nz * GRID_VERTICES + nx + 1]! + heights[(nz + 1) * GRID_VERTICES + nx]!);
       const dy = wy - cy;
-      const nd = curD + Math.sqrt(horizSq + dy * dy);
+      const nd = curD + Math.sqrt(dir[2] + dy * dy);
       if (nd <= budget && nd < scootDistBuf[nIdx]!) {
         scootDistBuf[nIdx] = nd;
         push(nIdx, nd);
@@ -405,25 +421,7 @@ function evaluateScootRoom(
     }
   }
 
-  let hasSeparatedEscapePair = false;
-  if (escapeAngles.length >= SPAWN_FAIRNESS_CONFIG.minLockResetEscapePoints) {
-    const minSep = SPAWN_FAIRNESS_CONFIG.minLockResetEscapeAzimuthSeparationDeg;
-    outer: for (let i = 0; i < escapeAngles.length; i += 1) {
-      const ai = escapeAngles[i]!;
-      for (let j = i + 1; j < escapeAngles.length; j += 1) {
-        const diff = Math.abs(escapeAngles[j]! - ai);
-        if (Math.min(diff, 360 - diff) >= minSep) {
-          hasSeparatedEscapePair = true;
-          break outer;
-        }
-      }
-    }
-  }
-
-  return {
-    areaSqMeters: reachableCells * CELL_SIZE * CELL_SIZE,
-    hasSeparatedEscapePair,
-  };
+  return false;
 }
 
 function hasUnobstructedZeroWindShot(
@@ -657,12 +655,12 @@ function tryPlaceOnHeightmap(
   // -Z (North) candidates in [-108, -42], +Z (South) candidates in [42, +108]
   const padCache = new Map<number, boolean>();
 
-  const scootCache = new Map<string, ScootRoomResult>();
-  const getScoot = (p: CandidatePoint, unitClass: UnitClass): ScootRoomResult => {
+  const scootCache = new Map<string, boolean>();
+  const getScoot = (p: CandidatePoint, unitClass: UnitClass): boolean => {
     const key = `${unitClass}:${p.ix},${p.iz}`;
     let cached = scootCache.get(key);
-    if (!cached) {
-      cached = evaluateScootRoom(heights, slopes, p, unitClass);
+    if (cached === undefined) {
+      cached = hasScootRoomFrom(heights, slopes, p, unitClass);
       scootCache.set(key, cached);
     }
     return cached;
@@ -699,13 +697,7 @@ function tryPlaceOnHeightmap(
     if (!south) continue;
 
     // BFS Scoot room + >= 2 lock-reset escape points separated by >= 60°
-    const hasScootRoom = ({ point, unitClass }: PlacedUnit): boolean => {
-      const res = getScoot(point, unitClass);
-      return (
-        res.areaSqMeters >= SPAWN_FAIRNESS_CONFIG.minScootAreaSqMeters[unitClass] &&
-        res.hasSeparatedEscapePair
-      );
-    };
+    const hasScootRoom = ({ point, unitClass }: PlacedUnit): boolean => getScoot(point, unitClass);
     if (!north.every(hasScootRoom) || !south.every(hasScootRoom)) continue;
 
     // Sample Turn 1 60 m Deployment Zones (North sees South zone; South sees North zone)

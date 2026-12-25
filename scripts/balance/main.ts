@@ -36,7 +36,7 @@ import {
   type MatchRecord,
   type ShapeSummary,
 } from './harness';
-import { ACTION_MIX, ARMED_CLASSES, PIP_SPENDS, type MatchLog } from './match-log';
+import { ACTION_MIX, ARMED_CLASSES, type MatchLog } from './match-log';
 import { SCOOT_POLICIES } from './player-bot';
 import {
   applyRulesetOverrides,
@@ -277,14 +277,20 @@ export function formatShapeTable(cells: readonly ShapeSummary[], maxRounds: numb
   return [header, sep, ...rows].join('\n');
 }
 
+/** Three Pips can be spent in some eighty ways, most of them rare. */
+const LISTED_PIP_SPENDS = 8;
+
 /** How each side spent its Command Pips per turn, and how varied that was (issue #111). */
 export function formatPipTable(cells: readonly ShapeSummary[]): string {
-  const header = `| Pip spends per turn | Who | Action entropy, bits | ${PIP_SPENDS.join(' | ')} |`;
-  const sep = `|---|---|--:|${PIP_SPENDS.map(() => '--:').join('|')}|`;
+  const header = `| Pip spends per turn | Who | Action entropy, bits | Most common turns |`;
+  const sep = '|---|---|--:|---|';
   const rows = cells.flatMap((c) =>
-    c.pipSpends.map(
-      (m) => `| ${c.label} | ${m.who} | ${fix(m.entropyBits)} | ${m.shares.map(pct).join(' | ')} |`,
-    ),
+    c.pipSpends.map((m) => {
+      const common = [...m.shares]
+        .slice(0, LISTED_PIP_SPENDS)
+        .map(([spend, share]) => `${spend} ${pct(share)}`);
+      return `| ${c.label} | ${m.who} | ${fix(m.entropyBits)} | ${common.join(', ')} |`;
+    }),
   );
   return [header, sep, ...rows].join('\n');
 }

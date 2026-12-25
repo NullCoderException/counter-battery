@@ -1,5 +1,5 @@
 /**
- * The 2-Pip bots of issue #111: one balanced way to play Battery Command Pips, and four ways to
+ * The Command Pip bots of issue #111: one balanced way to play Battery Command Pips, and four ways to
  * lean on them. Registered in `bots.ts`, which documents the interface and the rules for bots.
  *
  * They aim, pick targets and pick Scoot destinations exactly like the reference bots
@@ -60,10 +60,11 @@ export const isExposed = (unit: FriendlyUnitView) =>
 const HOWITZER_TARGET_RADIUS_METERS = 12;
 
 /**
- * Balanced 2-Pip play: one gun shoots and gets clear every turn.
+ * Balanced play: one gun shoots and gets clear every turn.
  * - The best intel picks the gun: the Howitzer for a tight fix, the MLRS for a wide zone.
- * - A loaded gun fires, then Scoots on the second Pip. An empty MLRS reloads, fires, and gets clear
- *   on the Movement Budget that the Manual Reload brought. Either way that is both Pips.
+ * - A loaded gun fires, then Scoots on the next Pip. An empty MLRS reloads, fires, and gets clear
+ *   on the Movement Budget that the Manual Reload brought.
+ * - A Howitzer turn leaves a Pip over, which reloads an empty rack.
  *
  * The bots of `radar-bots.ts` play the same turn around their Radar Truck.
  */
@@ -104,7 +105,9 @@ export function createShootAndScoot({
           const shooter = view.friendlyUnits.find((u) => u.id === last.unitId);
           return scoot(view, shooter, setup, destinationBonus) ?? reloadWithSparePip(view) ?? END_TURN;
         }
-        if (last && last.type !== 'reload' && last.type !== 'overclock_radar') return END_TURN;
+        if (last && last.type !== 'reload' && last.type !== 'overclock_radar') {
+          return reloadWithSparePip(view) ?? END_TURN;
+        }
         if (view.remainingCommandPips < 1) return END_TURN;
 
         const targets = rankTargets(view);
@@ -205,7 +208,7 @@ function reloadIfNothingLoaded(view: FactionView): TurnCommand | null {
 export const SHOOT_AND_SCOOT = createShootAndScoot({
   name: 'shoot-and-scoot',
   description:
-    'Balanced 2-Pip play: picks the Howitzer for a tight fix and the MLRS for a wide zone, reloads it first when it is empty, fires, and gets clear every turn.',
+    'Balanced play: picks the Howitzer for a tight fix and the MLRS for a wide zone, reloads it first when it is empty, fires, and gets clear every turn.',
 });
 
 export const PIP_EXPLOIT_BOTS: readonly PlaytestBot[] = [

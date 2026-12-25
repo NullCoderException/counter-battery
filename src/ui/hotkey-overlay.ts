@@ -50,7 +50,7 @@ const HOTKEY_GROUPS: readonly HotkeyGroup[] = [
       { keys: 'R', description: 'Reload an empty MLRS rack (1 ◆), with a free Scoot if it has not fired this turn' },
       { keys: 'C', description: 'Howitzer: switch between HE and Chaff. A Chaff Cloud over your guns widens the Origin Zones of shots fired inside it' },
       { keys: 'O', description: 'Overclock the Radar Truck (1 ◆): tighter Origin Zones from the enemy’s next shots, but it reveals the truck’s area' },
-      { keys: '◆ ◆', description: 'Command Pips per turn: Fire, Scoot, Reload and Overclock cost 1 each, one Fire Action per Unit' },
+      { keys: '◆ ◆ ◆', description: 'Command Pips per turn: an MLRS Salvo costs 2, Howitzer fire, Scoot, Reload and Overclock 1 each. One Fire Action per Unit' },
     ],
   },
   {
@@ -60,7 +60,7 @@ const HOTKEY_GROUPS: readonly HotkeyGroup[] = [
       { keys: 'Shift + LMB Drag', description: 'Bend trajectory Elevation vertically' },
       { keys: 'A / D · W / S · Q / E', description: 'Nudge Azimuth / Elevation / Power (hold Shift for fine 0.2 steps)' },
       { keys: 'L / G', description: 'Load previous firing solution / Toggle Ghost Arc' },
-      { keys: 'Space / Fire', description: 'Fire Howitzer shell or 6-rocket MLRS Salvo' },
+      { keys: 'Space / Fire', description: 'Fire two Howitzer shells (1 ◆) or a 6-rocket MLRS Salvo (2 ◆)' },
       { keys: 'End Turn', description: 'End the turn (asks first while a Command Pip is unspent)' },
     ],
   },

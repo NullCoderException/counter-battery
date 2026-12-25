@@ -10,7 +10,7 @@
  * Origin Zone, else the Deployment Zone), preferring a loaded MLRS over the Howitzer. After
  * firing it may Scoot the firing Unit past its lock-reset ring, depending on the profile.
  *
- * Under Battery Command Pips (issue #111) that is `Fire + Scoot`, which spends both Pips. The
+ * Under Battery Command Pips (issue #111) that is `Fire + Scoot`, which spends two Pips. The
  * bots know one more thing, because the rules now demand it: a Command Pip they would otherwise
  * leave unspent goes on the Manual Reload of an empty rack. They still fire only as the first
  * action of a turn. So `always-scoot` reloads its MLRS only on a turn with nothing to fire, and
@@ -20,6 +20,7 @@
 import {
   BALLISTICS_CONFIG,
   UNIT_PROFILES,
+  fireActionPipCost,
   hasRadar,
   isArmed,
   type AimSolution,
@@ -164,10 +165,15 @@ export function isSafeAim(view: FactionView, unit: FriendlyUnitView, aim: AimSol
   );
 }
 
-/** Units that can fire right now, a loaded MLRS first. */
+/** Units that can fire right now with the Command Pips left, a loaded MLRS first. */
 export function orderedShooters(view: FactionView): FriendlyUnitView[] {
   const ready = view.friendlyUnits.filter(
-    (u) => isArmed(u.unitClass) && !u.destroyed && !u.needsReload && !u.fireActionSpent,
+    (u) =>
+      isArmed(u.unitClass) &&
+      !u.destroyed &&
+      !u.needsReload &&
+      !u.fireActionSpent &&
+      view.remainingCommandPips >= fireActionPipCost(u.unitClass),
   );
   return ready.sort((a, b) => (a.unitClass === 'mlrs' ? -1 : 0) - (b.unitClass === 'mlrs' ? -1 : 0));
 }

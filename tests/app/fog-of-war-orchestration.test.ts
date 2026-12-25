@@ -288,7 +288,7 @@ describe('Fog of War, Impact Contacts, Enemy Intel strip & incoming-fire HUD orc
     expect(dmg).toBeGreaterThan(0);
     // Exact numeric HP delta appears both in toast AND friendly battery card
     expect(root.querySelector('[data-hud-toasts="true"]')?.textContent).toContain(`-${dmg} HP`);
-    expect(root.querySelector('[data-unit-hp="north-howitzer"]')?.textContent).toBe(`${postHp} / 100 HP`);
+    expect(root.querySelector('[data-unit-hp="north-howitzer"]')?.textContent).toBe(`${postHp} / 120 HP`);
   });
 
   it('loads the ?fixture=fog-of-war-contacts real-browser verification route with coalesced MLRS Impact Contacts and Hidden enemy slots', () => {

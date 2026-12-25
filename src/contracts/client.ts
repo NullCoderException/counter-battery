@@ -484,6 +484,8 @@ export interface HudState {
   /** The player's Command Pips: how many a turn starts with and how many are left (issue #111). */
   readonly commandPipsPerTurn: number;
   readonly remainingCommandPips: number;
+  /** What the Fire button costs with the selected Unit and ordnance (issue #135). */
+  readonly firePipCost: CommandPipCost;
   readonly mode: InteractionMode;
   readonly draftAim: AimSolution;
   readonly arcPreset: ArcPreset | null;

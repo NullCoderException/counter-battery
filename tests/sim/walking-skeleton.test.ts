@@ -7,6 +7,9 @@ import {
   type VisibleProjectileLaunchedEvent,
 } from '../../src/contracts/sim';
 import { createAiCommander, createMatch, previewAim, restoreMatch } from '../../src/sim';
+import { ONE_EXACT_SHELL, useRules } from '../support/rules';
+
+useRules(ONE_EXACT_SHELL);
 
 describe('Phase 0.5 walking skeleton simulation (public src/sim seam)', () => {
   it('initializes a flat 256m x 256m (129x129) battlefield with the friendly Battery on Turn 1', () => {

@@ -13,6 +13,9 @@ import {
   type UnitDestroyedEvent,
 } from '../../src/contracts/sim';
 import { createAiCommander, createMatch, restoreMatch } from '../../src/sim';
+import { ONE_EXACT_SHELL, useRules } from '../support/rules';
+
+useRules(ONE_EXACT_SHELL);
 
 function collectAllObjectKeys(value: unknown, out = new Set<string>()): Set<string> {
   if (Array.isArray(value)) {
@@ -648,7 +651,7 @@ describe('ADR-0001 Fog of War & Qualitative Impact Contacts (public src/sim seam
     // Recruit, because Standard would rather reload and hide these two exposed Units than fire.
     // This check compares bare numbers, so the seed must keep whole secret coordinates and HP apart from
     // public values such as crater grid indices (`dirtyRect`) and friendly HP.
-    const southAi = createAiCommander({ side: 'south', difficulty: 'recruit', seed: 1017 });
+    const southAi = createAiCommander({ side: 'south', difficulty: 'recruit', seed: 1022 });
 
     const assertNoHiddenEnemyLeaks = (
       label: string,

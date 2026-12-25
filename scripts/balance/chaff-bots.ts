@@ -110,7 +110,10 @@ const CHAFF_SCREENER = createShootAndScoot({
       return livingGuns(view).some((u) => isExposed(u)) ? chooseChaff(view, setup) : null;
     }
     if (!firedChaff(done)) return null;
-    if (done.length > 1) return END_TURN;
+    if (done.length > 1) {
+      const exposed = view.remainingCommandPips >= 1 ? livingGuns(view).find(isExposed) : undefined;
+      return scoot(view, exposed, setup) ?? END_TURN;
+    }
     const shot = chooseShot(view, setup.rng, setup.windCompensation);
     if (shot) return { type: 'fire', unitId: shot.unit.id, aim: shot.aim };
     return reloadWithSparePip(view) ?? scoot(view, livingGuns(view).find(isExposed), setup) ?? END_TURN;

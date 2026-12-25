@@ -2,6 +2,7 @@ import {
   BALLISTICS_CONFIG,
   TIMELINE_CONFIG,
   UNIT_PROFILES,
+  fireActionPipCost,
   hasRadar,
   isChaff,
   type AimSolution,
@@ -142,8 +143,8 @@ function sampleDispersedVelocity(
 }
 
 /**
- * Resolves a Unit's Fire Action (single Howitzer shell or 6-rocket MLRS ripple Salvo), spending
- * one Command Pip and emptying a rack that needs Manual Reload. The caller has checked both, that
+ * Resolves a Unit's Fire Action (two Howitzer shells or a 6-rocket MLRS ripple Salvo), spending
+ * its Command Pips and emptying a rack that needs Manual Reload. The caller has checked both, that
  * the Unit is armed, and that it carries `ordnanceType`.
  *
  * A Chaff round flies like any other shell and plots an Origin Zone like any other shot, but bursts
@@ -171,8 +172,12 @@ export function resolveFireSalvo(
     z: unit.z,
   };
 
+  // Chaff is one round, laid exactly where it is aimed.
+  const firesChaff = isChaff(ordnanceType);
+  const projectileCount = firesChaff ? 1 : profile.salvoCount;
+
   const pending: PlannedProjectile[] = [];
-  for (let i = 0; i < profile.salvoCount; i += 1) {
+  for (let i = 0; i < projectileCount; i += 1) {
     const projectileId = `proj-${state.turnNumber}-${state.nextProjectileSeq}`;
     state.nextProjectileSeq += 1;
     pending.push({
@@ -180,7 +185,9 @@ export function resolveFireSalvo(
       projectileId,
       launchTimeSec: i * profile.salvoIntervalSec,
       origin,
-      initialVelocity: sampleDispersedVelocity(aim, profile, state.prng),
+      initialVelocity: firesChaff
+        ? computeInitialVelocity(aim, computeMuzzleSpeed(profile, aim.powerPct))
+        : sampleDispersedVelocity(aim, profile, state.prng),
     });
   }
 
@@ -188,8 +195,7 @@ export function resolveFireSalvo(
   if (profile.requiresManualReload) {
     unit.needsReload = true;
   }
-  state.remainingCommandPips -= 1;
-  const firesChaff = isChaff(ordnanceType);
+  state.remainingCommandPips -= fireActionPipCost(unit.unitClass, ordnanceType);
   if (firesChaff) {
     unit.remainingChaffRounds -= 1;
   } else {
@@ -462,8 +468,8 @@ export function resolveFireSalvo(
 
 /**
  * Computes the predicted horizontal ground spread footprint radius (meters) for a
- * multi-rocket Salvo around `landingPoint` under zero-wind preview conditions.
- * Returns `null` for single-shell weapons (`salvoCount <= 1`) or zero-dispersion profiles.
+ * multi-projectile Fire Action around `landingPoint` under zero-wind preview conditions.
+ * Returns `null` for single-projectile weapons (`salvoCount <= 1`) or zero-dispersion profiles.
  */
 export function computeSalvoDispersionRadius(
   origin: Vec3,

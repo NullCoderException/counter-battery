@@ -144,16 +144,16 @@ export const BATTLEFIELD_CONFIG = {
 } as const;
 
 /**
- * Battery Command Pool (ADR-0006, issue #111). Each side gets `pipsPerTurn` Command Pips at the
- * start of its turn; a Fire Action, a Scoot top-up, a Manual Reload and a High-Gain Overclock
- * spend one each.
+ * Battery Command Pool (ADR-0006, issues #111 and #135). Each side gets `pipsPerTurn` Command Pips
+ * at the start of its turn. A Fire Action costs `fireActionPipCost`; a Scoot top-up, a Manual
+ * Reload and a High-Gain Overclock spend one each.
  */
 export const BATTERY_COMMAND_CONFIG = {
-  pipsPerTurn: 2,
+  pipsPerTurn: 3,
 } as const;
 
-/** What one `move` command can cost: 0 inside Movement Budget already bought, else 1. */
-export type CommandPipCost = 0 | 1;
+/** What one command can cost. Only a Scoot inside Movement Budget already bought costs 0. */
+export type CommandPipCost = 0 | 1 | 2;
 
 export const BALLISTICS_CONFIG = {
   gravityMetersPerSecSq: 20,
@@ -254,8 +254,10 @@ export interface UnitProfile {
   readonly scootClearanceDistanceMeters: number;
   /** Whether a Fire Action empties the rack, so the Unit needs a Manual Reload before it fires again. */
   readonly requiresManualReload: boolean;
+  /** Command Pips a Fire Action with the primary ordnance costs (issue #135). 0 marks an unarmed class. */
+  readonly firePipCost: CommandPipCost;
   readonly windSensitivity: number;
-  /** Projectiles per Fire Action. 0 marks an unarmed class: the weapon numbers below are then unused. */
+  /** Projectiles per Fire Action; a Chaff round is always a single one. 0 marks an unarmed class: the weapon numbers below are then unused. */
   readonly salvoCount: number;
   /** Linear powerPct [0, 100] maps to [minMuzzleSpeedMetersPerSec, maxMuzzleSpeedMetersPerSec]. */
   readonly minMuzzleSpeedMetersPerSec: number;
@@ -275,19 +277,20 @@ export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
     unitClass: 'howitzer',
     displayName: 'Howitzer',
     ordnanceType: 'howitzer_shell_155mm',
-    maxHp: 100,
+    maxHp: 120,
     movementBudgetMeters: 18,
     scootClearanceDistanceMeters: 9,
     requiresManualReload: false,
+    firePipCost: 1,
     windSensitivity: 1.0,
     minMuzzleSpeedMetersPerSec: 20,
     maxMuzzleSpeedMetersPerSec: 82,
-    salvoCount: 1,
-    salvoIntervalSec: 0,
+    salvoCount: 2,
+    salvoIntervalSec: 0.6,
     dispersion: {
-      azimuthDeg: 0,
-      elevationDeg: 0,
-      speedPct: 0,
+      azimuthDeg: 0.8,
+      elevationDeg: 0.5,
+      speedPct: 1,
     },
     directHitDamage: 60,
     directHitRadiusMeters: 2.5,
@@ -305,10 +308,11 @@ export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
     unitClass: 'mlrs',
     displayName: 'MLRS',
     ordnanceType: 'mlrs_rocket',
-    maxHp: 70,
+    maxHp: 85,
     movementBudgetMeters: 28,
     scootClearanceDistanceMeters: 14,
     requiresManualReload: true,
+    firePipCost: 2,
     windSensitivity: 1.5,
     minMuzzleSpeedMetersPerSec: 20,
     maxMuzzleSpeedMetersPerSec: 72,
@@ -335,10 +339,11 @@ export const UNIT_PROFILES: Readonly<Record<UnitClass, UnitProfile>> = {
     unitClass: 'radar',
     displayName: 'Radar Truck',
     ordnanceType: null,
-    maxHp: 45,
+    maxHp: 55,
     movementBudgetMeters: 36,
     scootClearanceDistanceMeters: 18,
     requiresManualReload: false,
+    firePipCost: 0,
     windSensitivity: 0,
     salvoCount: 0,
     minMuzzleSpeedMetersPerSec: 0,
@@ -379,6 +384,11 @@ export function hasRadar(unitClass: UnitClass): boolean {
 /** Whether the class can load Chaff beside its primary ordnance. */
 export function carriesChaff(unitClass: UnitClass): boolean {
   return unitClass === 'howitzer';
+}
+
+/** Command Pips one Fire Action of this class costs. A Chaff round costs one whatever the gun's HE does. */
+export function fireActionPipCost(unitClass: UnitClass, ordnanceType?: OrdnanceType): CommandPipCost {
+  return ordnanceType !== undefined && isChaff(ordnanceType) ? 1 : UNIT_PROFILES[unitClass].firePipCost;
 }
 
 /** The Units one side fields, in display order. A class may appear more than once. */
@@ -525,12 +535,17 @@ export interface AiDifficultyConfig {
   readonly aimGroundSpreadMeters: number;
   /**
    * How much the AI minds ending its turn where the opponent's radar has it (issue #111). It
-   * weighs every 2-Pip plan as the worth of its Fire Actions and Manual Reload, less this factor
+   * weighs every plan for its Command Pips as the worth of its Fire Actions and Manual Reload, less this factor
    * times the exposure of each Unit left inside the Origin Zone it gave away. Low values spend
-   * both Pips on firing and reloading (`Fire + Fire`, `Reload + Fire`); high values keep one for
+   * the Pool on firing and reloading (`Fire + Fire`); high values keep a Pip for
    * the Scoot (`Fire + Scoot`, `Reload + Scoot`).
    */
   readonly exposureAversion: number;
+  /**
+   * Worth of an MLRS Salvo in a turn plan against a Howitzer shot at the same target (issue #135). It
+   * costs twice the Command Pips, so at 1 the AI leaves its MLRS standing.
+   */
+  readonly salvoWorth: number;
   /** Random spread added to each plan's worth, in the same units: how often the AI misjudges a turn. */
   readonly planNoise: number;
   /** Whether the AI actively avoids straight-line scoot tracks. */
@@ -544,8 +559,8 @@ export interface AiDifficultyConfig {
   /** Match the MLRS or the Howitzer to target width, range, and certainty. */
   readonly roleMatchedWeaponSelection: boolean;
   /**
-   * Command Pip deduction (issue #111): when the opponent's last turn plotted as many Fresh Origin
-   * Zones as a side has Command Pips, every Pip went on a Fire Action, so no opposing Unit moved.
+   * Command Pip deduction (issue #111): when what plotted the opponent's Fresh Origin Zones cost as
+   * much as a side has Command Pips, every Pip went on that, so no opposing Unit moved.
    * The AI then treats its recent Impact Contacts and those zones as still holding their Units.
    * Replaces the cross-turn Activation deduction, whose premise (one Unit acts per turn) is gone.
    */
@@ -658,6 +673,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     windCompensationFactor: 0.55,
     aimGroundSpreadMeters: 20,
     exposureAversion: 0.2,
+    salvoWorth: 1,
     planNoise: 0.35,
     avoidPredictableTracks: false,
     maximizeInterUnitSeparation: false,
@@ -681,6 +697,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     windCompensationFactor: 0.85,
     aimGroundSpreadMeters: 10,
     exposureAversion: 0.63,
+    salvoWorth: 1.3,
     planNoise: 0.1,
     avoidPredictableTracks: false,
     maximizeInterUnitSeparation: true,
@@ -704,6 +721,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     windCompensationFactor: 0.98,
     aimGroundSpreadMeters: 2.5,
     exposureAversion: 1.15,
+    salvoWorth: 1.6,
     planNoise: 0.04,
     avoidPredictableTracks: true,
     maximizeInterUnitSeparation: true,
@@ -715,7 +733,7 @@ export const AI_DIFFICULTY_PRESETS: Readonly<Record<DifficultyPreset, AiDifficul
     scootPredictionFarBias: 0.5,
     scootDistanceWeight: 6,
     mlrsFocus: true,
-    overclockWorth: 0.42,
+    overclockWorth: 0.3,
     emZoneFocus: 40,
     ridgeCoverWeight: 20,
     readsRidgeMasking: true,
@@ -1330,7 +1348,7 @@ export interface RevealedTurnRecord {
   readonly wind: WindVector;
   /** Scoots, Fire Actions, Manual Reloads and Overclocks in the order they resolved. */
   readonly actions: readonly RevealedAction[];
-  /** Command Pips the side spent this turn: one per Fire Action, Manual Reload, Overclock and Scoot top-up. */
+  /** Command Pips the side spent this turn, on Fire Actions, Manual Reloads, Overclocks and Scoot top-ups. */
   readonly commandPipsSpent: number;
   readonly intelIssued: Readonly<Record<FactionSide, RevealedIntelIssued>>;
   /** Sides whose last Radar Truck was lost this turn, which put them on Acoustic Fallback. */

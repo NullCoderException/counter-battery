@@ -492,14 +492,8 @@ export function computeAimPreview(
     points.push(i === sampleCount ? impact.position : evaluateParabola(origin, v0, accel, t));
   }
 
-  const clipRisk = evaluatePreviewClipRisk(
-    view,
-    unit,
-    origin,
-    v0,
-    impact,
-    ordnanceType === undefined || !isChaff(ordnanceType),
-  );
+  const firesChaff = ordnanceType !== undefined && isChaff(ordnanceType);
+  const clipRisk = evaluatePreviewClipRisk(view, unit, origin, v0, impact, !firesChaff);
 
   const landingPoint = impact.outOfBounds ? null : impact.position;
   return {
@@ -507,6 +501,8 @@ export function computeAimPreview(
     landingPoint,
     outOfBounds: impact.outOfBounds,
     clipRisk,
-    salvoDispersionRadiusMeters: computeSalvoDispersionRadius(origin, aim, profile, landingPoint),
+    salvoDispersionRadiusMeters: firesChaff
+      ? null
+      : computeSalvoDispersionRadius(origin, aim, profile, landingPoint),
   };
 }
