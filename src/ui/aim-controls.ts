@@ -8,6 +8,7 @@ import {
 import {
   CHAFF_CONFIG,
   carriesChaff,
+  unitDisplayName,
   type AimSolution,
   type ClipRiskInfo,
 } from '../contracts/sim';
@@ -16,6 +17,7 @@ export interface AimControlsView {
   readonly presetsRow: HTMLElement;
   readonly fieldsRow: HTMLElement;
   readonly prevRow: HTMLElement;
+  readonly chaffPreviewBanner: HTMLElement;
   readonly clipRiskBanner: HTMLElement;
   update(hudState: HudState, isPlayerIdle: boolean): void;
   dispose(): void;
@@ -226,6 +228,7 @@ export function createAimControls(handlers: HudHandlers): AimControlsView {
   const prevRow = document.createElement('div');
   prevRow.className = 'cb-aim-prev';
   prevRow.dataset.hudPrevBar = 'true';
+  prevRow.dataset.hasPrev = 'false';
 
   const prevReadout = document.createElement('span');
   prevReadout.className = 'cb-aim-prev__readout';
@@ -256,7 +259,14 @@ export function createAimControls(handlers: HudHandlers): AimControlsView {
   prevActions.append(loadBtn, ghostBtn);
   prevRow.append(prevReadout, prevActions);
 
-  // 4. Clip Risk indicator banner
+  // 4. Chaff Cloud coverage readout banner (visible while aiming a Chaff round)
+  const chaffPreviewBanner = document.createElement('div');
+  chaffPreviewBanner.className = 'cb-chaff-preview';
+  chaffPreviewBanner.dataset.hudChaffPreview = 'true';
+  chaffPreviewBanner.dataset.coveredCount = '0';
+  chaffPreviewBanner.hidden = true;
+
+  // 5. Clip Risk indicator banner
   const clipRiskBanner = document.createElement('div');
   clipRiskBanner.className = 'cb-clip-risk';
   clipRiskBanner.dataset.hudClipRisk = 'true';
@@ -273,6 +283,7 @@ export function createAimControls(handlers: HudHandlers): AimControlsView {
     presetsRow,
     fieldsRow,
     prevRow,
+    chaffPreviewBanner,
     clipRiskBanner,
 
     update(hudState: HudState, isPlayerIdle: boolean): void {
@@ -317,12 +328,32 @@ export function createAimControls(handlers: HudHandlers): AimControlsView {
       setFieldDisabled(powerField.refs, !aimEnabled);
 
       const hasPrev = hudState.lastShotAim !== null;
+      prevRow.dataset.hasPrev = hasPrev ? 'true' : 'false';
       prevReadout.textContent = formatPrevSolution(hudState.lastShotAim);
       loadBtn.disabled = !aimEnabled || !hasPrev;
       ghostBtn.disabled = !hasPrev;
       const ghostActive = hasPrev && hudState.showGhostArc;
       ghostBtn.dataset.active = ghostActive ? 'true' : 'false';
       ghostBtn.setAttribute('aria-pressed', ghostActive ? 'true' : 'false');
+
+      const coveredIds = hudState.chaffPreviewCoveredUnitIds ?? null;
+      const showChaffPreview =
+        hudState.mode === 'aim' && hudState.ordnance === 'chaff' && coveredIds !== null;
+      chaffPreviewBanner.hidden = !showChaffPreview;
+      if (showChaffPreview && coveredIds !== null) {
+        chaffPreviewBanner.dataset.coveredCount = String(coveredIds.length);
+        const names = coveredIds.map((id) => {
+          const unit = hudState.friendlyUnits.find((u) => u.id === id);
+          return unit ? unitDisplayName(unit.id, unit.unitClass) : id;
+        });
+        chaffPreviewBanner.textContent =
+          names.length > 0
+            ? `Chaff ${CHAFF_CONFIG.cloudRadiusMeters} m · Covers: ${names.join(', ')}`
+            : `Chaff ${CHAFF_CONFIG.cloudRadiusMeters} m · Covers: None`;
+      } else {
+        chaffPreviewBanner.dataset.coveredCount = '0';
+        chaffPreviewBanner.textContent = '';
+      }
 
       const hasClipRisk = Boolean(hudState.clipRisk?.hasRisk);
       clipRiskBanner.hidden = !hasClipRisk;

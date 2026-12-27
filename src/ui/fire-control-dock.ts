@@ -109,6 +109,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
     aimControls.presetsRow,
     aimControls.fieldsRow,
     aimControls.prevRow,
+    aimControls.chaffPreviewBanner,
     aimControls.clipRiskBanner,
     actionsRow,
   );
@@ -157,12 +158,14 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
       }
 
       const isAimMode = hudState.mode === 'aim';
+      const showAimControls = isAimMode && !isRadar;
       dock.dataset.interactionMode = hudState.mode;
-      aimControls.presetsRow.hidden = !isAimMode;
-      aimControls.fieldsRow.hidden = !isAimMode;
-      aimControls.prevRow.hidden = !isAimMode;
+      aimControls.presetsRow.hidden = !showAimControls;
+      aimControls.fieldsRow.hidden = !showAimControls;
+      aimControls.prevRow.hidden = !showAimControls;
       aimControls.update(hudState, canAdjustAim);
-      if (!isAimMode) {
+      if (!showAimControls) {
+        aimControls.chaffPreviewBanner.hidden = true;
         aimControls.clipRiskBanner.hidden = true;
       }
       scootControls.update(hudState, isPlayerIdle);
@@ -172,6 +175,8 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
       fireBtn.hidden = needsReload || isRadar;
       overclockBtn.hidden = !isRadar;
       overclockBtn.disabled = !isPlayerIdle || !hudState.canOverclock;
+      overclockBtn.dataset.overclocked = selectedUnit?.overclocked ? 'true' : 'false';
+      overclockBtn.textContent = selectedUnit?.overclocked ? 'Overclocked' : OVERCLOCK_LABEL;
       reloadBtn.hidden = !needsReload;
       reloadBtn.disabled = !isPlayerIdle || !hudState.canReload;
       const bringsScoot = needsReload && !selectedUnit.fireActionSpent && !selectedUnit.isPinned;
@@ -181,6 +186,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
         : 'Manual Reload (R)';
       fireBtn.textContent = `${hudState.ordnance === 'chaff' ? 'Chaff' : 'Fire'} · ${formatPipCost(hudState.firePipCost)}`;
       fireBtn.disabled = !isPlayerIdle || !hudState.canFire;
+      fireBtn.dataset.ordnance = hudState.ordnance ?? 'he';
       fireBtn.dataset.clipRisk = hudState.clipRisk?.hasRisk ? 'true' : 'false';
       endTurnBtn.disabled = !isPlayerIdle;
       const endTurnReady =

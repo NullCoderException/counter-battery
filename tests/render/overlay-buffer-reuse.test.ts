@@ -59,15 +59,31 @@ describe('Overlay geometry reuse (no leaked GL buffers) and terrain resync gatin
     const unitId = view.friendlyUnits[0]!.id;
     const seenArc = new Set<THREE.BufferAttribute | THREE.InterleavedBufferAttribute>();
     const seenGhost = new Set<THREE.BufferAttribute | THREE.InterleavedBufferAttribute>();
+    const chaffAttrsBefore = overlay.chaffRingGroup.children.map(
+      (child) => (child as THREE.Mesh).geometry.getAttribute('position'),
+    );
     const ghost = previewAim(view, unitId, { azimuthDeg: 170, elevationDeg: 40, powerPct: 50 });
 
     for (let i = 0; i < 30; i += 1) {
-      const preview = previewAim(view, unitId, {
-        azimuthDeg: 180 + i,
-        elevationDeg: 30 + i,
-        powerPct: 40 + i,
+      const ordnance = i % 2 === 0 ? 'he' : 'chaff';
+      const preview = previewAim(
+        view,
+        unitId,
+        {
+          azimuthDeg: 180 + i,
+          elevationDeg: 30 + i,
+          powerPct: 40 + i,
+        },
+        ordnance === 'chaff' ? 'howitzer_chaff_155mm' : undefined,
+      );
+      overlay.update({
+        preview,
+        showPreview: true,
+        showGhostArc: true,
+        ghostArcPoints: ghost.points,
+        terrain: view.terrain,
+        ordnance,
       });
-      overlay.update({ preview, showPreview: true, showGhostArc: true, ghostArcPoints: ghost.points });
       seenArc.add(overlay.arcLine.geometry.getAttribute('instanceStart'));
       seenGhost.add(overlay.ghostLine.geometry.getAttribute('lineDistance'));
       // Line2 draws one instanced quad per segment (#61).
@@ -76,6 +92,11 @@ describe('Overlay geometry reuse (no leaked GL buffers) and terrain resync gatin
     // At most a couple of geometric growth steps, never one attribute per update.
     expect(seenArc.size).toBeLessThanOrEqual(4);
     expect(seenGhost.size).toBe(1);
+    // Draped Chaff preview ring reuses its exact preallocated position attributes.
+    const chaffAttrsAfter = overlay.chaffRingGroup.children.map(
+      (child) => (child as THREE.Mesh).geometry.getAttribute('position'),
+    );
+    expect(chaffAttrsAfter).toEqual(chaffAttrsBefore);
     overlay.dispose();
   });
 

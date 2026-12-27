@@ -87,6 +87,7 @@ interface InternalScootFieldData {
   readonly origin3D: Vec3;
   readonly heights: Float32Array;
   readonly obstacles: readonly Vec2[];
+  readonly traversalObstacles: readonly Vec2[];
   readonly winMinIx: number;
   readonly winMaxIx: number;
   readonly winMinIz: number;
@@ -164,6 +165,31 @@ function collidesWithObstacles(x: number, z: number, obstacles: readonly Vec2[])
     }
   }
   return false;
+}
+
+/**
+ * Drops obstacles the moving Unit already overlaps at `origin` (which can happen when a hidden
+ * opposing Unit sharing its footprint becomes a visible Destroyed wreck) so the Unit can Scoot
+ * clear instead of becoming permanently Pinned. Destinations are still checked against every
+ * obstacle so a Scoot cannot end overlapping a wreck.
+ */
+function filterTraversalObstacles(origin: Vec2, obstacles: readonly Vec2[]): readonly Vec2[] {
+  let hasOverlap = false;
+  for (let i = 0; i < obstacles.length; i += 1) {
+    const obs = obstacles[i]!;
+    const dx = origin.x - obs.x;
+    const dz = origin.z - obs.z;
+    if (dx * dx + dz * dz < MIN_CLEARANCE_SQ - 1e-5) {
+      hasOverlap = true;
+      break;
+    }
+  }
+  if (!hasOverlap) return obstacles;
+  return obstacles.filter((obs) => {
+    const dx = origin.x - obs.x;
+    const dz = origin.z - obs.z;
+    return dx * dx + dz * dz >= MIN_CLEARANCE_SQ - 1e-5;
+  });
 }
 
 function segmentCost(
@@ -476,9 +502,10 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
   }
 
   // Stamp obstacle collision footprints in O(obstacles * 7x7) instead of scanning every cell
+  const traversalObstacles = filterTraversalObstacles(origin, obstacles);
   const obsCellRad = Math.ceil(MIN_CLEARANCE / CELL_SIZE);
-  for (let oi = 0; oi < obstacles.length; oi += 1) {
-    const obs = obstacles[oi]!;
+  for (let oi = 0; oi < traversalObstacles.length; oi += 1) {
+    const obs = traversalObstacles[oi]!;
     const oix = worldToCellCoord(obs.x);
     const oiz = worldToCellCoord(obs.z);
     const oMinIx = Math.max(steepMinIx, oix - obsCellRad);
@@ -698,6 +725,7 @@ function buildScootFieldCore(params: CoreScootParams): ScootField {
     origin3D,
     heights,
     obstacles,
+    traversalObstacles,
     winMinIx,
     winMaxIx,
     winMinIz,
@@ -723,11 +751,16 @@ function collectViewObstacles(view: FactionView, excludeUnitId: UnitId): Vec2[] 
   return obstacles;
 }
 
-function collectAuthoritativeObstacles(state: InternalMatchState, excludeUnitId: UnitId): Vec2[] {
+function collectAuthoritativeObstacles(
+  state: InternalMatchState,
+  mover: InternalUnit,
+): Vec2[] {
   const obstacles: Vec2[] = [];
   for (const u of state.units) {
-    if (u.id === excludeUnitId) continue;
-    // Both living Units and Destroyed wrecks block movement overlap (2.5 m radius)
+    if (u.id === mover.id) continue;
+    // ADR-0001: hidden living opposing Units never block Scoots or Pinned checks;
+    // only living friendly Units and visible Destroyed wrecks (either side) are obstacles.
+    if (u.side !== mover.side && u.hp > 0) continue;
     obstacles.push({ x: u.x, z: u.z });
   }
   return obstacles;
@@ -832,7 +865,7 @@ function evaluateTraversableChord(
     const midX = 0.5 * (prevX + curX);
     const midZ = 0.5 * (prevZ + curZ);
     if (!isInsidePlayableCoords(midX, midZ)) return Number.POSITIVE_INFINITY;
-    if (collidesWithObstacles(midX, midZ, internal.obstacles)) return Number.POSITIVE_INFINITY;
+    if (collidesWithObstacles(midX, midZ, internal.traversalObstacles)) return Number.POSITIVE_INFINITY;
 
     const mix = Math.min(PLAYABLE_MAX_CELL, Math.max(PLAYABLE_MIN_CELL, worldToCellCoord(midX)));
     const miz = Math.min(PLAYABLE_MAX_CELL, Math.max(PLAYABLE_MIN_CELL, worldToCellCoord(midZ)));
@@ -1117,7 +1150,10 @@ export function sampleScootPathImpl(field: ScootField, destination: Vec2): Scoot
  */
 export function isUnitPinnedInState(state: InternalMatchState, unit: InternalUnit): boolean {
   if (unit.hp <= 0) return false;
-  const obstacles = collectAuthoritativeObstacles(state, unit.id);
+  const obstacles = filterTraversalObstacles(
+    { x: unit.x, z: unit.z },
+    collectAuthoritativeObstacles(state, unit),
+  );
   const startIx = Math.min(PLAYABLE_MAX_CELL, Math.max(PLAYABLE_MIN_CELL, worldToCellCoord(unit.x)));
   const startIz = Math.min(PLAYABLE_MAX_CELL, Math.max(PLAYABLE_MIN_CELL, worldToCellCoord(unit.z)));
   const originY = sampleHeight(state.heights, unit.x, unit.z);
@@ -1198,6 +1234,7 @@ function hasUnboundedTraversablePath(
     return !isStepSlopeSteep(origin.x, originY, origin.z, destination.x, destY, destination.z);
   }
 
+  const traversalObstacles = filterTraversalObstacles(origin, obstacles);
   for (let iz = PLAYABLE_MIN_CELL; iz <= PLAYABLE_MAX_CELL; iz += 1) {
     const row = iz * GRID_CELLS;
     const cz = cellCenterCoord(iz);
@@ -1206,7 +1243,8 @@ function hasUnboundedTraversablePath(
       scratchVisited[idx] = 0;
       scratchSteep[idx] = isCellSteep(heights, ix, iz) ? 1 : 0;
       const cx = cellCenterCoord(ix);
-      scratchBlocked[idx] = idx !== startIdx && collidesWithObstacles(cx, cz, obstacles) ? 1 : 0;
+      scratchBlocked[idx] =
+        idx !== startIdx && collidesWithObstacles(cx, cz, traversalObstacles) ? 1 : 0;
     }
   }
 
@@ -1293,7 +1331,7 @@ export function resolveScootMove(
     };
   }
 
-  const obstacles = collectAuthoritativeObstacles(state, unit.id);
+  const obstacles = collectAuthoritativeObstacles(state, unit);
   const profile = UNIT_PROFILES[unit.unitClass];
   const hasPip = state.remainingCommandPips >= 1;
   const buildField = (topUpBudgetMeters: number): ScootField =>

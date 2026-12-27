@@ -198,10 +198,38 @@
   .cb-hud-root[data-match-over='true'] .cb-fire-dock {
     display: none;
   }
+
+  /* No previous shot yet for the selected Unit: reclaim the row's height on phones. */
+  .cb-aim-prev[data-has-prev='false'] {
+    display: none;
+  }
 }
 
-/* ---- Phone portrait: top bar on three short lines, battery cards above a full-width dock ---- */
+/* ---- Phone portrait: compact top chrome, slim unit-selector pills above a tight full-width dock ---- */
 @media (max-width: 760px) and (orientation: portrait) {
+  /* The top bar's height depends on intel/radar state, so toasts and post-match controls flow under it. */
+  .cb-hud-root {
+    padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+    justify-content: flex-start;
+    gap: 4px;
+  }
+
+  .cb-hud-top {
+    gap: 4px 6px;
+  }
+
+  .cb-hud-status {
+    padding: 6px 9px;
+    font-size: 11.5px;
+  }
+
+  .cb-hud-difficulty-pill {
+    min-height: 34px;
+    padding: 4px 9px;
+    font-size: 10.5px;
+  }
+
   .cb-settings {
     order: 3;
     margin-left: auto;
@@ -209,55 +237,316 @@
 
   .cb-hotkey-btn {
     order: 4;
+    width: 34px;
+    height: 34px;
   }
 
+  .cb-settings__panel {
+    top: 40px;
+  }
+
+  /* Bookmarks + compact Wind Compass share one line without wrapping on narrow phones. */
   .cb-bookmark-strip {
     order: 5;
+    padding: 2px;
+    gap: 2px;
+  }
+
+  .cb-bookmark-btn {
+    padding: 5px 8px;
+    min-height: 28px;
+    font-size: 11px;
   }
 
   .cb-wind-compass {
     order: 6;
     margin-left: auto;
+    padding: 3px 7px 3px 5px;
+    gap: 5px;
   }
 
+  .cb-wind-compass__dial {
+    width: 26px;
+    height: 26px;
+  }
+
+  .cb-wind-compass__north-label {
+    font-size: 6.5px;
+  }
+
+  .cb-wind-compass__arrow-head {
+    top: 4px;
+    border-left-width: 3px;
+    border-right-width: 3px;
+    border-bottom-width: 6px;
+  }
+
+  .cb-wind-compass__arrow-shaft {
+    height: 11px;
+    margin-top: 3px;
+  }
+
+  .cb-wind-compass__top-line {
+    gap: 5px;
+  }
+
+  .cb-wind-compass__speed {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .cb-wind-compass__badge {
+    padding: 1px 4px;
+    font-size: 9px;
+  }
+
+  .cb-wind-compass__delta {
+    display: none;
+  }
+
+  /* Enemy battery row + single horizontal scroll row for Radar status and Intel chips. */
   .cb-intel-feed {
     order: 7;
     flex-basis: 100%;
+    min-width: 0;
+    max-width: 100%;
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
+    gap: 4px;
+  }
+
+  .cb-intel-feed__battery {
+    flex: 1 0 100%;
+    flex-wrap: nowrap;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .cb-intel-feed__indicators {
+    flex: 1 1 0;
+    min-width: 0;
+    flex-wrap: nowrap;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .cb-radar-status {
+    flex: none;
+    padding: 3px 7px;
+    font-size: 9.5px;
+    white-space: nowrap;
+  }
+
+  .cb-intel-chip {
+    flex: none;
+    min-height: 26px;
+    padding: 2px 8px;
+    font-size: 9.5px;
+    white-space: nowrap;
   }
 
   .cb-hud-bottom {
     flex-direction: column;
     align-items: stretch;
-    gap: 6px;
+    gap: 4px;
+    margin-top: auto;
   }
 
+  /* Slim horizontal unit-selector pills: name + state, inline HP bar, single concise pill row. */
   .cb-battery-cards {
-    gap: 6px;
+    gap: 5px;
   }
 
   .cb-unit-card {
     flex: 1 1 0;
     width: auto;
     min-width: 0;
+    gap: 3px;
+    padding: 5px 6px;
+    border-radius: 8px;
   }
 
+  .cb-unit-card[data-unit-class='mlrs'] {
+    flex: 0.86 1 0;
+  }
+
+  .cb-unit-card__header {
+    gap: 3px;
+    flex-wrap: nowrap;
+  }
+
+  .cb-unit-card__title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 9.5px;
+    letter-spacing: 0;
+  }
+
+  .cb-unit-card__badge {
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding: 1px 3.5px;
+    font-size: 7.5px;
+    letter-spacing: 0;
+  }
+
+  /* Scoot mode's own panel carries the Movement Budget readout when needed. */
+  .cb-unit-card__metric--budget {
+    display: none;
+  }
+
+  .cb-unit-card__metric--hp {
+    flex-direction: row;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .cb-unit-card__metric--hp .cb-unit-card__bar {
+    order: 1;
+    flex: 1 1 auto;
+    height: 4px;
+    min-width: 24px;
+  }
+
+  .cb-unit-card__metric--hp .cb-unit-card__metric-text {
+    order: 2;
+    flex-shrink: 0;
+    font-size: 9px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .cb-unit-card__pills {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 3px;
+    min-height: 0;
+  }
+
+  .cb-unit-pill {
+    flex: none;
+    white-space: nowrap;
+    font-size: 8px;
+    padding: 1px 3.5px;
+    line-height: 1.25;
+    letter-spacing: 0.01em;
+  }
+
+  /* Compact full-width Fire Control dock. */
   .cb-fire-dock {
     width: 100%;
     max-width: none;
+    gap: 4px;
+    padding: 6px 8px;
   }
 
-  /* The top bar's height depends on how many intel chips wrap, so toasts and the post-match
-     controls flow under it instead of sitting at a fixed offset. */
-  .cb-hud-root {
-    justify-content: flex-start;
+  /* The selected battery card and dock buttons already show Unit name and READY / EMPTY / OVERCLOCKED. */
+  .cb-fire-dock__header {
+    display: none;
+  }
+
+  .cb-mode-toggle {
+    padding: 2px;
+    gap: 4px;
+  }
+
+  .cb-mode-btn {
+    min-height: 30px;
+    height: 30px;
+    font-size: 10.5px;
+  }
+
+  .cb-aim-presets {
+    gap: 4px;
+  }
+
+  .cb-aim-preset-pill {
+    height: 30px;
+    font-size: 10.5px;
+  }
+
+  .cb-ordnance {
+    padding-left: 5px;
+    gap: 3px;
+  }
+
+  .cb-ordnance .cb-aim-preset-pill {
+    padding: 0 6px;
+  }
+
+  .cb-fire-dock__fields {
     gap: 6px;
   }
 
-  .cb-hud-bottom {
-    margin-top: auto;
+  .cb-aim-field {
+    gap: 2px;
+  }
+
+  .cb-aim-field__label {
+    font-size: 9px;
+    line-height: 1.1;
+  }
+
+  .cb-aim-field__control {
+    padding: 1px;
+    gap: 1px;
+  }
+
+  .cb-aim-field__step {
+    width: 28px;
+    height: 30px;
+    font-size: 15px;
+  }
+
+  .cb-aim-field__input {
+    font-size: 12.5px;
+  }
+
+  .cb-aim-prev {
+    padding: 3px 6px;
+    gap: 6px;
+  }
+
+  .cb-aim-prev__readout {
+    font-size: 10.5px;
+  }
+
+  .cb-aim-mini-btn {
+    height: 28px;
+    padding: 0 9px;
+  }
+
+  .cb-scoot-panel,
+  .cb-pin-panel {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  .cb-scoot-panel__row,
+  .cb-scoot-panel__hover,
+  .cb-scoot-panel__cover,
+  .cb-pin-panel__hint {
+    font-size: 10.5px;
+  }
+
+  .cb-fire-dock__actions {
+    gap: 6px;
+  }
+
+  .cb-pip {
+    font-size: 19px;
+  }
+
+  .cb-btn {
+    height: 38px;
+    padding: 0 6px;
+    font-size: 11.5px;
   }
 
   .cb-hud-toasts {
@@ -378,26 +667,15 @@
   }
 }
 
-/* ---- Short portrait phones: every pixel of height goes back to the Battlefield ---- */
+/* ---- Short portrait phones: trim a few extra pixels for the Battlefield ---- */
 @media (max-width: 760px) and (max-height: 720px) and (orientation: portrait) {
-  /* The battery card badge already says READY / EMPTY / FIRED. */
-  .cb-fire-dock__header {
-    display: none;
-  }
-
-  .cb-unit-card__bar {
-    height: 3px;
-  }
-
   .cb-unit-card {
-    gap: 3px;
-    padding: 6px 10px;
+    gap: 2px;
+    padding: 4px 6px;
   }
 
-  .cb-enemy-slot,
-  .cb-intel-chip {
-    padding-left: 7px;
-    padding-right: 7px;
+  .cb-unit-card__metric--hp .cb-unit-card__bar {
+    height: 3px;
   }
 }
 
@@ -413,7 +691,47 @@
     align-self: auto;
   }
 
-  /* Three cards leave each header about 110 px for a name and a badge. */
+  /* Subtle magenta accent on the passive Radar Truck card so Overclock stays discoverable on phones. */
+  .cb-unit-card[data-unit-class='radar'][data-unit-state='passive']:not([data-unit-selected='true']) {
+    border-color: rgba(240, 86, 232, 0.45);
+  }
+
+  .cb-unit-card[data-unit-class='radar'][data-unit-state='passive'] .cb-unit-card__badge {
+    background: rgba(240, 86, 232, 0.16);
+    color: #f5d0fe;
+  }
+}
+
+@media (max-width: 760px) and (orientation: portrait) {
+  /* Radar Truck has the longest name + badge ("RADAR TRUCK" + "HIGH-GAIN"); borrow a few px from MLRS. */
+  .cb-unit-slot {
+    flex: 1.14 1 0;
+    min-width: 0;
+  }
+
+  .cb-unit-slot > .cb-unit-card {
+    width: 100%;
+  }
+
+  /* Three enemy Units share one line. The chips below repeat each zone's Lock Level and age. */
+  .cb-enemy-slot {
+    flex: 0 1 auto;
+    min-height: 26px;
+    gap: 4px;
+    padding: 3px 6px;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+
+  .cb-enemy-slot__state {
+    padding: 1px 4px;
+    font-size: 8.5px;
+    letter-spacing: 0;
+  }
+}
+
+/* Landscape has no height to spare for a third line of intel or a tall dock. */
+@media (max-height: 520px) and (orientation: landscape) {
   .cb-unit-card__header {
     gap: 4px;
   }
@@ -428,37 +746,6 @@
     font-size: 9px;
     letter-spacing: 0;
   }
-}
-
-@media (max-width: 760px) and (orientation: portrait) {
-  /* 22 px is the padding and border that a plain card keeps at a basis of 0. */
-  .cb-unit-slot {
-    flex: 1 1 22px;
-    min-width: 0;
-  }
-
-  .cb-unit-slot > .cb-unit-card {
-    width: 100%;
-  }
-
-  /* Three enemy Units share one line. The chips below repeat each zone's Lock Level and age. */
-  .cb-enemy-slot {
-    gap: 4px;
-    padding-left: 7px;
-    padding-right: 7px;
-    font-size: 10px;
-    white-space: nowrap;
-  }
-
-  .cb-enemy-slot__state {
-    padding: 1px 4px;
-    font-size: 8.5px;
-    letter-spacing: 0;
-  }
-}
-
-/* Landscape has no height to spare for a third line of intel or a tall dock. */
-@media (max-height: 520px) and (orientation: landscape) {
   .cb-intel-feed {
     min-width: 0;
     max-width: 100%;

@@ -276,6 +276,8 @@ export interface InteractionState {
   readonly mode: InteractionMode;
   readonly draftAim: AimSolution;
   readonly arcPreset: ArcPreset | null;
+  /** Active ordnance for the selected Howitzer (`'he'` when omitted). */
+  readonly ordnance?: OrdnanceChoice;
   readonly aimPreview: AimPreviewResult | null;
   readonly showGhostArc: boolean;
   readonly ghostArcPoints: readonly Vec3[] | null;
@@ -492,6 +494,11 @@ export interface HudState {
   readonly clipRisk: ClipRiskInfo | null;
   /** What the Fire button fires (issue #107). Always `he` when the Unit has no Chaff left. */
   readonly ordnance?: OrdnanceChoice;
+  /**
+   * Living friendly Units inside the previewed 38 m Chaff Cloud while aiming Chaff,
+   * or `null` when not previewing a Chaff landing point.
+   */
+  readonly chaffPreviewCoveredUnitIds?: readonly UnitId[] | null;
   readonly canFire: boolean;
   readonly canScoot: boolean;
   /** The selected Unit's rack is empty and a Command Pip is left for its Manual Reload. */
@@ -576,6 +583,10 @@ export interface ClientSessionState {
   readonly selectedUnitId: UnitId | null;
   readonly mode: InteractionMode;
   readonly draftAim: AimSolution;
+  /** Saved HE draft aim kept intact while aiming a Chaff round. */
+  readonly heDraftAim: AimSolution;
+  /** Saved Chaff draft aim for this turn (`null` until toggled, defaulting over the friendly Battery). */
+  readonly chaffDraftAim: AimSolution | null;
   readonly arcPreset: ArcPreset | null;
   /** The player's pick; read it through `resolveOrdnance`, which knows whether the Unit has any. */
   readonly ordnance: OrdnanceChoice;

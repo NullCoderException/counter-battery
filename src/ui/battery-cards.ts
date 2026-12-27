@@ -118,7 +118,7 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
     header.append(title, badge);
 
     const hpRow = document.createElement('div');
-    hpRow.className = 'cb-unit-card__metric';
+    hpRow.className = 'cb-unit-card__metric cb-unit-card__metric--hp';
     const hpText = document.createElement('span');
     hpText.className = 'cb-unit-card__metric-text';
     hpText.dataset.unitHp = unit.id;
@@ -130,7 +130,7 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
     hpRow.append(hpText, hpTrack);
 
     const budgetRow = document.createElement('div');
-    budgetRow.className = 'cb-unit-card__metric';
+    budgetRow.className = 'cb-unit-card__metric cb-unit-card__metric--budget';
     const budgetText = document.createElement('span');
     budgetText.className = 'cb-unit-card__metric-text';
     budgetText.dataset.unitBudget = unit.id;
@@ -174,6 +174,7 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
     update(hudState: HudState): void {
       const isPlayback = hudState.playbackPhase !== 'idle';
       container.dataset.playbackActive = isPlayback ? 'true' : 'false';
+      const chaffCoveredIds = new Set(hudState.chaffPreviewCoveredUnitIds ?? []);
 
       const seen = new Set<string>();
       for (const unit of hudState.friendlyUnits) {
@@ -181,9 +182,11 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
         const refs = getOrCreateCard(unit);
         const state = resolveCardState(unit);
         const isSelected = hudState.selectedUnitId === unit.id;
+        const isChaffCovered = !unit.destroyed && chaffCoveredIds.has(unit.id);
 
         refs.button.dataset.unitState = state;
         refs.button.dataset.unitSelected = isSelected ? 'true' : 'false';
+        refs.button.dataset.chaffPreviewCovered = isChaffCovered ? 'true' : 'false';
         refs.button.setAttribute('aria-pressed', isSelected ? 'true' : 'false');
         refs.badge.textContent = stateBadgeLabel(state);
 
