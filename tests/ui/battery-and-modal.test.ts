@@ -244,4 +244,49 @@ describe('Command Pips and Manual Reload in the HUD (#111)', () => {
     });
     expect(button('end-turn').textContent).toBe('Leave 1 ◆ unspent?');
   });
+
+  it('marks the previous-shot bar with data-has-prev so narrow viewports can reclaim empty space', () => {
+    const { show, find } = mount();
+    show({ lastShotAim: null });
+    expect(find('[data-hud-prev-bar="true"]').dataset.hasPrev).toBe('false');
+
+    show({ lastShotAim: { azimuthDeg: 185, elevationDeg: 45, powerPct: 62 } });
+    expect(find('[data-hud-prev-bar="true"]').dataset.hasPrev).toBe('true');
+  });
+
+  it('hides aim controls and reflects Overclocked state on the dock button for a Radar Truck', () => {
+    const { show, find, button } = mount();
+    const radar = {
+      ...alive[0]!,
+      id: 'north-radar',
+      unitClass: 'radar' as const,
+      hp: 60,
+      maxHp: 60,
+      overclocked: false,
+    };
+    show({
+      friendlyUnits: [...alive, radar],
+      selectedUnitId: 'north-radar',
+      mode: 'aim',
+      canFire: false,
+      canOverclock: true,
+      radarStatus: 'passive',
+    });
+    expect(find('[data-hud-arc-presets="true"]').hidden).toBe(true);
+    expect(find('[data-hud-prev-bar="true"]').hidden).toBe(true);
+    expect(button('overclock').hidden).toBe(false);
+    expect(button('overclock').textContent).toBe('Overclock · 1 ◆');
+    expect(button('overclock').dataset.overclocked).toBe('false');
+
+    show({
+      friendlyUnits: [...alive, { ...radar, overclocked: true }],
+      selectedUnitId: 'north-radar',
+      mode: 'scoot',
+      canFire: false,
+      canOverclock: false,
+      radarStatus: 'overclocked',
+    });
+    expect(button('overclock').textContent).toBe('Overclocked');
+    expect(button('overclock').dataset.overclocked).toBe('true');
+  });
 });

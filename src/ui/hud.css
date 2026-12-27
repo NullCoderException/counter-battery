@@ -2055,6 +2055,13 @@
   background: #a21caf;
 }
 
+.cb-btn--overclock[data-overclocked='true'] {
+  opacity: 0.9;
+  background: rgba(14, 19, 27, 0.86);
+  border-color: rgba(240, 86, 232, 0.85);
+  color: #fbcffa;
+}
+
 .cb-unit-slot {
   display: flex;
   flex-direction: column;
