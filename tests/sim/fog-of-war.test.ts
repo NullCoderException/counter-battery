@@ -12,7 +12,7 @@ import {
   type TurnBeatEvent,
   type UnitDestroyedEvent,
 } from '../../src/contracts/sim';
-import { createAiCommander, createMatch, restoreMatch } from '../../src/sim';
+import { computeScootField, createAiCommander, createMatch, restoreMatch, sampleScootPath } from '../../src/sim';
 import { ONE_EXACT_SHELL, useRules } from '../support/rules';
 
 useRules(ONE_EXACT_SHELL);
@@ -841,5 +841,121 @@ describe('ADR-0001 Fog of War & Qualitative Impact Contacts (public src/sim seam
       );
     expect(launchesA.length).toBeGreaterThan(0);
     expect(launchesA).toEqual(launchesB);
+  });
+
+  it('enforces ADR-0001 non-interference for Scoots and Pinned state: hidden living opposing Units never leak via move rejections, path costs, or isPinned (#128)', () => {
+    const howBudget = UNIT_PROFILES.howitzer.movementBudgetMeters;
+    const baseA = createZeroWindFlatMatch([
+      { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: -30, z: -50, hp: 100 },
+      { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 30, z: -50, hp: 70 },
+      { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 40, z: 70, hp: 100 },
+      { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: -40, z: 70, hp: 70 },
+    ]);
+
+    // Match B places living hidden South Units directly on top of North's path/destination and
+    // adjacent to north-mlrs, while keeping North's FactionView identical.
+    const baseB = createZeroWindFlatMatch([
+      { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: -30, z: -50, hp: 100 },
+      { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 30, z: -50, hp: 70 },
+      // Right on the destination (-30 + howBudget, -50) of north-howitzer's full-budget Scoot
+      { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: -30 + howBudget, z: -50, hp: 100 },
+      // Directly on the midpoint of north-howitzer's path (and another test checks north-mlrs too)
+      { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: -30 + howBudget * 0.5, z: -50, hp: 70 },
+    ]);
+
+    expect(baseA.getFactionView('north')).toEqual(baseB.getFactionView('north'));
+
+    const fieldA = computeScootField(baseA.getFactionView('north'), 'north-howitzer');
+    const fieldB = computeScootField(baseB.getFactionView('north'), 'north-howitzer');
+    expect(fieldA.isPinned).toBe(false);
+    expect(fieldB.isPinned).toBe(false);
+
+    // 1. Over-budget move past the hidden enemy must return the exact same rejection code (`insufficient_budget`)
+    const overDest = { x: -30 + howBudget + 10, z: -50 };
+    const overA = baseA.dispatch('north', { type: 'move', unitId: 'north-howitzer', destination: overDest });
+    const overB = baseB.dispatch('north', { type: 'move', unitId: 'north-howitzer', destination: overDest });
+    expect(overA).toEqual(overB);
+    expect(overA.ok).toBe(false);
+    if (!overA.ok) expect(overA.code).toBe('insufficient_budget');
+
+    // 2. Full-budget Scoot passing through hidden south-mlrs and landing on hidden south-howitzer
+    const dest = { x: -30 + howBudget, z: -50 };
+    expect(sampleScootPath(fieldA, dest)).toEqual(sampleScootPath(fieldB, dest));
+    const moveA = baseA.dispatch('north', { type: 'move', unitId: 'north-howitzer', destination: dest });
+    const moveB = baseB.dispatch('north', { type: 'move', unitId: 'north-howitzer', destination: dest });
+    expect(moveA.ok).toBe(true);
+    expect(moveB.ok).toBe(true);
+    expect(moveA).toEqual(moveB);
+
+    // 3. Symmetric check: South moving directly onto a hidden living North Unit succeeds identically
+    expect(baseA.dispatch('north', { type: 'end_turn' }).ok).toBe(true);
+    expect(baseB.dispatch('north', { type: 'end_turn' }).ok).toBe(true);
+
+    const southStartA = createZeroWindFlatMatch([
+      { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: -40, z: -70, hp: 100 },
+      { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 40, z: -70, hp: 70 },
+      { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 0, z: 50, hp: 100 },
+      { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: 40, z: 50, hp: 70 },
+    ]);
+    const southStartB = createZeroWindFlatMatch([
+      // Hidden North Howitzer right at South's destination (10, 50)
+      { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: 10, z: 50, hp: 100 },
+      { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 40, z: -70, hp: 70 },
+      { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 0, z: 50, hp: 100 },
+      { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: 40, z: 50, hp: 70 },
+    ]);
+    expect(southStartA.dispatch('north', { type: 'end_turn' }).ok).toBe(true);
+    expect(southStartB.dispatch('north', { type: 'end_turn' }).ok).toBe(true);
+    expect(southStartA.getFactionView('south')).toEqual(southStartB.getFactionView('south'));
+
+    const southMoveA = southStartA.dispatch('south', {
+      type: 'move',
+      unitId: 'south-howitzer',
+      destination: { x: 10, z: 50 },
+    });
+    const southMoveB = southStartB.dispatch('south', {
+      type: 'move',
+      unitId: 'south-howitzer',
+      destination: { x: 10, z: 50 },
+    });
+    expect(southMoveA.ok).toBe(true);
+    expect(southMoveB.ok).toBe(true);
+    expect(southMoveA).toEqual(southMoveB);
+
+    // 4. Hidden living enemy standing in the only exit of a steep-walled alcove must NOT set isPinned
+    const verts = 129;
+    const heights = new Float32Array(verts * verts);
+    const pitCx = -29;
+    const pitCz = -49;
+    for (let iz = 0; iz < verts; iz += 1) {
+      const wz = -128 + iz * 2;
+      for (let ix = 0; ix < verts; ix += 1) {
+        const wx = -128 + ix * 2;
+        const dist = Math.hypot(wx - pitCx, wz - pitCz);
+        // Enclose all sides EXCEPT East (wx > pitCx and |wz - pitCz| <= 2.5)
+        const inEastExit = wx > pitCx && Math.abs(wz - pitCz) <= 2.5;
+        if (dist > 2.2 && dist < 8.5 && !inEastExit) {
+          heights[iz * verts + ix] = 6.0;
+        }
+      }
+    }
+    const alcoveSnap = createZeroWindFlatMatch([
+      { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: pitCx, z: pitCz, hp: 100 },
+      { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 40, z: -50, hp: 70 },
+      // Living hidden South unit blocking the single East exit cell at (pitCx + 2, pitCz)
+      { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: pitCx + 2, z: pitCz, hp: 100 },
+      { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: -40, z: 70, hp: 70 },
+    ]).exportSnapshot();
+    const alcoveEngine = restoreMatch({
+      ...alcoveSnap,
+      state: {
+        ...alcoveSnap.state,
+        initialHeights: Array.from(heights),
+        heights: Array.from(heights),
+      },
+    });
+    const alcoveView = alcoveEngine.getFactionView('north');
+    expect(alcoveView.friendlyUnits.find((u) => u.id === 'north-howitzer')!.isPinned).toBe(false);
+    expect(computeScootField(alcoveView, 'north-howitzer').isPinned).toBe(false);
   });
 });

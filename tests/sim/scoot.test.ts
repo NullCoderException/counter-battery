@@ -548,4 +548,187 @@ describe('Shoot-and-Scoot Dijkstra traversal, rough Crater ground, >32° slopes,
       scootWithEmptyRack.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!.position.x,
     ).toBeCloseTo(-10, 3);
   });
+
+  it('ignores hidden living opposing Units along or at a Scoot destination so preview and engine match identically (#128)', () => {
+    const howBudget = UNIT_PROFILES.howitzer.movementBudgetMeters;
+
+    // 1. Hidden living enemy standing directly along a full-budget straight Scoot path
+    const alongDest = { x: -30 + howBudget, z: -50 };
+    const withEnemyAlong = createScootFixture({
+      units: [
+        { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: -30, z: -50 },
+        { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 30, z: -50 },
+        { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 30, z: 70 },
+        // Directly in the middle of north-howitzer's straight path to alongDest
+        { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: -30 + howBudget * 0.5, z: -50 },
+      ],
+    });
+    const withoutEnemyAlong = createScootFixture({
+      units: [
+        { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: -30, z: -50 },
+        { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 30, z: -50 },
+        { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 30, z: 70 },
+        { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: -30, z: 70 },
+      ],
+    });
+
+    const alongPreview = sampleScootPath(
+      computeScootField(withEnemyAlong.getFactionView('north'), 'north-howitzer'),
+      alongDest,
+    );
+    expect(alongPreview.valid).toBe(true);
+
+    const alongMoveWith = withEnemyAlong.dispatch('north', {
+      type: 'move',
+      unitId: 'north-howitzer',
+      destination: alongDest,
+    });
+    const alongMoveWithout = withoutEnemyAlong.dispatch('north', {
+      type: 'move',
+      unitId: 'north-howitzer',
+      destination: alongDest,
+    });
+    expect(alongMoveWith.ok).toBe(true);
+    expect(alongMoveWithout.ok).toBe(true);
+    if (!alongMoveWith.ok || !alongMoveWithout.ok) return;
+    expect(alongMoveWith.timeline).toEqual(alongMoveWithout.timeline);
+    const alongEvt = alongMoveWith.timeline.events.find(
+      (e): e is UnitMovedEvent => e.type === 'unit_moved',
+    )!;
+    expect(alongEvt.costMeters).toBeCloseTo(alongPreview.costMeters, 4);
+    expect(alongEvt.waypoints).toEqual(alongPreview.waypoints);
+
+    // 2. Hidden living enemy standing right at the Scoot destination (0 m and 2 m clearance)
+    for (const enemyOffsetX of [0, 2]) {
+      const dest = { x: -20, z: -50 };
+      const withEnemyAtDest = createScootFixture({
+        units: [
+          { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: -30, z: -50 },
+          { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 30, z: -50 },
+          { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 30, z: 70 },
+          { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: dest.x + enemyOffsetX, z: dest.z },
+        ],
+      });
+      const preview = sampleScootPath(
+        computeScootField(withEnemyAtDest.getFactionView('north'), 'north-howitzer'),
+        dest,
+      );
+      expect(preview.valid).toBe(true);
+
+      const moveRes = withEnemyAtDest.dispatch('north', {
+        type: 'move',
+        unitId: 'north-howitzer',
+        destination: dest,
+      });
+      expect(moveRes.ok).toBe(true);
+      if (!moveRes.ok) return;
+      const evt = moveRes.timeline.events.find(
+        (e): e is UnitMovedEvent => e.type === 'unit_moved',
+      )!;
+      expect(evt.costMeters).toBeCloseTo(preview.costMeters, 4);
+      expect(evt.waypoints).toEqual(preview.waypoints);
+      const moved = moveRes.view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
+      expect(moved.position.x).toBeCloseTo(dest.x, 4);
+      expect(moved.position.z).toBeCloseTo(dest.z, 4);
+    }
+
+    // 3. Visible Destroyed opposing wreck at destination still blocks both preview and authoritative move
+    const withWreckAtDest = createScootFixture({
+      units: [
+        { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: -30, z: -50 },
+        { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 30, z: -50 },
+        { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 30, z: 70 },
+        { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: -20, z: -50, hp: 0 },
+      ],
+    });
+    const wreckPreview = sampleScootPath(
+      computeScootField(withWreckAtDest.getFactionView('north'), 'north-howitzer'),
+      { x: -20, z: -50 },
+    );
+    expect(wreckPreview.valid).toBe(false);
+    const wreckMove = withWreckAtDest.dispatch('north', {
+      type: 'move',
+      unitId: 'north-howitzer',
+      destination: { x: -20, z: -50 },
+    });
+    expect(wreckMove.ok).toBe(false);
+    if (!wreckMove.ok) expect(wreckMove.code).toBe('unreachable_destination');
+  });
+
+  it('allows a living Unit sharing a footprint with a newly Destroyed wreck to Scoot clear without being Pinned, while blocking destinations inside the wreck (#128)', () => {
+    const engine = createScootFixture({
+      units: [
+        { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: -20, z: -50, hp: 100 },
+        { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: 30, z: -50, hp: 70 },
+        { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 30, z: 70, hp: 100 },
+        // Destroyed wreck directly overlapping north-howitzer (e.g. hidden enemy killed while overlapped)
+        { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: -20, z: -50, hp: 0 },
+      ],
+    });
+
+    const view = engine.getFactionView('north');
+    const howitzer = view.friendlyUnits.find((u) => u.id === 'north-howitzer')!;
+    expect(howitzer.isPinned).toBe(false);
+
+    const field = computeScootField(view, 'north-howitzer');
+    expect(field.isPinned).toBe(false);
+
+    // Destination still within 5 m of the wreck is invalid in both preview and engine
+    const insideWreck = { x: -18, z: -50 };
+    expect(sampleScootPath(field, insideWreck).valid).toBe(false);
+    const insideMove = engine.dispatch('north', {
+      type: 'move',
+      unitId: 'north-howitzer',
+      destination: insideWreck,
+    });
+    expect(insideMove.ok).toBe(false);
+    if (!insideMove.ok) expect(insideMove.code).toBe('unreachable_destination');
+
+    // Destination >= 5 m away from the wreck is valid in both preview and engine
+    const clearDest = { x: -10, z: -50 };
+    const clearPreview = sampleScootPath(field, clearDest);
+    expect(clearPreview.valid).toBe(true);
+    const clearMove = engine.dispatch('north', {
+      type: 'move',
+      unitId: 'north-howitzer',
+      destination: clearDest,
+    });
+    expect(clearMove.ok).toBe(true);
+    if (!clearMove.ok) return;
+
+    // Once clear of the wreck, moving back onto the wreck is blocked
+    const backOntoWreck = engine.dispatch('north', {
+      type: 'move',
+      unitId: 'north-howitzer',
+      destination: { x: -20, z: -50 },
+    });
+    expect(backOntoWreck.ok).toBe(false);
+    if (!backOntoWreck.ok) expect(backOntoWreck.code).toBe('unreachable_destination');
+  });
+
+  it('resolves firing cleanly without error when a living Unit overlaps a hidden living opposing Unit (< 5 m) (#128)', () => {
+    const engine = createScootFixture({
+      units: [
+        { id: 'north-howitzer', side: 'north', unitClass: 'howitzer', x: 0, z: 0, hp: 100 },
+        { id: 'north-mlrs', side: 'north', unitClass: 'mlrs', x: -40, z: -50, hp: 70 },
+        { id: 'south-howitzer', side: 'south', unitClass: 'howitzer', x: 1, z: 0, hp: 100 },
+        { id: 'south-mlrs', side: 'south', unitClass: 'mlrs', x: 40, z: 60, hp: 70 },
+      ],
+    });
+
+    const fireRes = engine.dispatch('north', {
+      type: 'fire',
+      unitId: 'north-howitzer',
+      aim: { azimuthDeg: 180, elevationDeg: 45, powerPct: 50 },
+    });
+    expect(fireRes.ok).toBe(true);
+    if (!fireRes.ok) return;
+    expect(Number.isFinite(fireRes.timeline.durationSec)).toBe(true);
+
+    // End turn so opposing incoming timeline is finalized and verified free of NaNs
+    expect(engine.dispatch('north', { type: 'end_turn' }).ok).toBe(true);
+    const incoming = engine.getIncomingTimeline('south');
+    expect(incoming).not.toBeNull();
+    expect(Number.isFinite(incoming!.durationSec)).toBe(true);
+  });
 });
