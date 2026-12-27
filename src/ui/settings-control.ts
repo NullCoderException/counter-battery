@@ -6,6 +6,43 @@ import {
 } from '../contracts/client';
 
 const VOLUME_STEP_PCT = 10;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function createSpeakerIcon(muted: boolean): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '15');
+  svg.setAttribute('height', '15');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  svg.classList.add('cb-settings__icon');
+  svg.dataset.soundIcon = muted ? 'muted' : 'unmuted';
+
+  const body = document.createElementNS(SVG_NS, 'path');
+  body.setAttribute('d', 'M11 5L6 9H2v6h4l5 4V5z');
+  svg.appendChild(body);
+
+  if (muted) {
+    const slash1 = document.createElementNS(SVG_NS, 'path');
+    slash1.setAttribute('d', 'M22 9l-6 6');
+    const slash2 = document.createElementNS(SVG_NS, 'path');
+    slash2.setAttribute('d', 'M16 9l6 6');
+    svg.append(slash1, slash2);
+  } else {
+    const waveInner = document.createElementNS(SVG_NS, 'path');
+    waveInner.setAttribute('d', 'M15.54 8.46a5 5 0 0 1 0 7.07');
+    const waveOuter = document.createElementNS(SVG_NS, 'path');
+    waveOuter.setAttribute('d', 'M19.07 4.93a10 10 0 0 1 0 14.14');
+    svg.append(waveInner, waveOuter);
+  }
+
+  return svg;
+}
 
 export interface SettingsControlView {
   /** Wrapper holding the top-bar trigger button and its popover panel. */
@@ -97,8 +134,15 @@ export function createSettingsControl(handlers: HudHandlers): SettingsControlVie
   panel.append(muteBtn, volumeRow, motionBtn, hintsBtn);
   element.append(triggerBtn, panel);
 
+  const unmutedIcon = createSpeakerIcon(false);
+  const mutedIcon = createSpeakerIcon(true);
+
   const render = (): void => {
-    triggerBtn.textContent = settings.muted ? '🔇' : '🔊';
+    const desiredIcon = settings.muted ? mutedIcon : unmutedIcon;
+    if (triggerBtn.firstElementChild !== desiredIcon) {
+      triggerBtn.replaceChildren(desiredIcon);
+    }
+    triggerBtn.dataset.muted = settings.muted ? 'true' : 'false';
     triggerBtn.dataset.active = open ? 'true' : 'false';
     triggerBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     panel.hidden = !open;

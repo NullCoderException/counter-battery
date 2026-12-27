@@ -12,13 +12,13 @@ import {
   type MatchSnapshot,
 } from '../contracts/sim';
 import { createMatch, restoreMatch } from '../sim';
-import { DEFAULT_WALKING_SKELETON_AIM } from './session-state';
 
 export interface ResolvedFixture {
   readonly name: string | null;
   readonly matchConfig: MatchConfig;
   readonly difficulty: DifficultyPreset;
-  readonly initialAim: AimSolution;
+  /** Optional explicit initial aim override; omitted fixtures compute a Turn-1 default aim. */
+  readonly initialAim?: AimSolution;
   readonly autoFireOnMount: boolean;
   readonly createEngine?: () => MatchEngine;
 }
@@ -79,7 +79,6 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
       name,
       matchConfig: overrideConfig,
       difficulty: DEFAULT_DIFFICULTY_PRESET,
-      initialAim: DEFAULT_WALKING_SKELETON_AIM,
       autoFireOnMount: false,
     };
   }
@@ -96,7 +95,6 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
           archetype: 'central_ridge_passes',
         },
         difficulty: DEFAULT_DIFFICULTY_PRESET,
-        initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
         createEngine: () => {
           const base = createMatch({
@@ -191,7 +189,6 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
           archetype: 'central_ridge_passes',
         },
         difficulty: DEFAULT_DIFFICULTY_PRESET,
-        initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
         createEngine: () => {
           const base = createMatch({
@@ -256,7 +253,6 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
           archetype: 'central_ridge_passes',
         },
         difficulty: DEFAULT_DIFFICULTY_PRESET,
-        initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };
     case 'two-unit-battery':
@@ -267,7 +263,6 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
           flatTerrain: true,
         },
         difficulty: DEFAULT_DIFFICULTY_PRESET,
-        initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };
     case 'three-unit-battery':
@@ -281,7 +276,6 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
           },
         },
         difficulty: DEFAULT_DIFFICULTY_PRESET,
-        initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };
     case 'chaff':
@@ -290,7 +284,6 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
         name,
         matchConfig: { seed: seedOverride },
         difficulty: DEFAULT_DIFFICULTY_PRESET,
-        initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
         createEngine: () => {
           const base = createMatch({ seed: seedOverride });
@@ -340,7 +333,6 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
           flatTerrain: true,
         },
         difficulty: DEFAULT_DIFFICULTY_PRESET,
-        initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };
     case 'central-ridge':
@@ -351,7 +343,6 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
           archetype: 'central_ridge_passes',
         },
         difficulty: DEFAULT_DIFFICULTY_PRESET,
-        initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };
     case 'twin-ridges':
@@ -362,7 +353,6 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
           archetype: 'twin_ridges_valley',
         },
         difficulty: DEFAULT_DIFFICULTY_PRESET,
-        initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };
     case 'rolling-highlands':
@@ -373,7 +363,6 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
           archetype: 'rolling_highlands',
         },
         difficulty: DEFAULT_DIFFICULTY_PRESET,
-        initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };
     default:
@@ -384,7 +373,6 @@ export function resolveFixture(search: string, overrideConfig?: MatchConfig): Re
           ...(archetypeOverride ? { archetype: archetypeOverride } : {}),
         },
         difficulty: DEFAULT_DIFFICULTY_PRESET,
-        initialAim: DEFAULT_WALKING_SKELETON_AIM,
         autoFireOnMount: false,
       };
   }

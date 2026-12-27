@@ -1,4 +1,5 @@
 import {
+  ARC_PRESET_ELEVATION_DEG,
   DEFAULT_CLIENT_SETTINGS,
   MAX_MAP_PINS,
   type ClientSessionState,
@@ -25,10 +26,11 @@ import {
   type FactionView,
   type FriendlyUnitView,
   type RadarMaskingReadout,
+  type TerrainView,
   type UnitId,
   type Vec2,
 } from '../contracts/sim';
-import { readRadarMasking } from '../sim';
+import { readRadarMasking, solveAimForTarget } from '../sim';
 
 export const MAP_PIN_HIT_RADIUS_METERS = 4.5;
 
@@ -77,6 +79,68 @@ export const DEFAULT_WALKING_SKELETON_AIM: AimSolution = {
   powerPct: 45,
 };
 
+function roundTenths(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+/**
+ * Samples terrain height from a public `TerrainView` using the canonical
+ * `u + v <= 1` triangulation parity (`BATTLEFIELD_CONFIG.triangulationSplit`).
+ */
+export function sampleTerrainViewHeight(terrain: TerrainView, x: number, z: number): number {
+  const half = terrain.worldSizeMeters / 2;
+  const clampedX = Math.max(-half, Math.min(half, x));
+  const clampedZ = Math.max(-half, Math.min(half, z));
+  const gx = (clampedX + half) / terrain.cellSizeMeters;
+  const gz = (clampedZ + half) / terrain.cellSizeMeters;
+
+  const ix = Math.min(terrain.gridCells - 1, Math.max(0, Math.floor(gx)));
+  const iz = Math.min(terrain.gridCells - 1, Math.max(0, Math.floor(gz)));
+  const u = gx - ix;
+  const v = gz - iz;
+
+  const cols = terrain.gridVertices;
+  const row0 = iz * cols;
+  const row1 = (iz + 1) * cols;
+  const ha = terrain.heights[row0 + ix] ?? 0;
+  const hd = terrain.heights[row0 + ix + 1] ?? 0;
+  const hb = terrain.heights[row1 + ix] ?? 0;
+  const hc = terrain.heights[row1 + ix + 1] ?? 0;
+
+  if (u + v <= 1) {
+    return ha + u * (hd - ha) + v * (hb - ha);
+  }
+  return hc + (1 - u) * (hb - hc) + (1 - v) * (hd - hc);
+}
+
+/**
+ * Computes a sensible Turn-1 rough-in aim for the opening armed Unit toward public battlefield
+ * intel (enemy Deployment Zone center when present, otherwise valley center) instead of a fixed
+ * flank heading.
+ */
+export function computeDefaultInitialAim(initialView: FactionView): AimSolution {
+  const unit = initialView.friendlyUnits.find((u) => !u.destroyed && isArmed(u.unitClass)) ?? null;
+  if (!unit) return { ...DEFAULT_WALKING_SKELETON_AIM };
+
+  const elevationDeg = ARC_PRESET_ELEVATION_DEG.standard;
+  const candidates: readonly Vec2[] = initialView.intel.deploymentZone
+    ? [initialView.intel.deploymentZone.center, { x: 0, z: 0 }]
+    : [{ x: 0, z: 0 }];
+
+  for (const target of candidates) {
+    const y = sampleTerrainViewHeight(initialView.terrain, target.x, target.z);
+    const solved = solveAimForTarget(initialView, unit.id, { x: target.x, y, z: target.z }, elevationDeg);
+    if (solved.reachable) {
+      return normalizeDraftAim(DEFAULT_WALKING_SKELETON_AIM, {
+        azimuthDeg: roundTenths(solved.azimuthDeg),
+        elevationDeg,
+        powerPct: roundTenths(solved.powerPct),
+      });
+    }
+  }
+  return { ...DEFAULT_WALKING_SKELETON_AIM };
+}
+
 export function normalizeDraftAim(current: AimSolution, patch: Partial<AimSolution>): AimSolution {
   const rawAz = patch.azimuthDeg ?? current.azimuthDeg;
   const wrappedAz = ((rawAz % 360) + 360) % 360;
@@ -100,14 +164,15 @@ export function normalizeDraftAim(current: AimSolution, patch: Partial<AimSoluti
 
 export function createInitialSessionState(
   initialView: FactionView,
-  initialAim: AimSolution = DEFAULT_WALKING_SKELETON_AIM,
+  initialAim?: AimSolution,
   matchStartOpen = false,
 ): ClientSessionState {
   const firstUnit = initialView.friendlyUnits.find((u) => !u.destroyed) ?? null;
+  const resolvedAim = initialAim ? { ...initialAim } : computeDefaultInitialAim(initialView);
   return {
     selectedUnitId: firstUnit ? firstUnit.id : null,
     mode: 'aim',
-    draftAim: { ...initialAim },
+    draftAim: resolvedAim,
     arcPreset: 'standard',
     ordnance: 'he',
     lastShotByUnit: {},
@@ -276,6 +341,13 @@ export function projectHudState(
               (!u.fireActionSpent && view.remainingCommandPips >= fireActionPipCost(u.unitClass)))),
     );
 
+  const hasUnspentFreeScoot =
+    isViewerTurn &&
+    view.matchOutcome === null &&
+    view.friendlyUnits.some(
+      (u) => !u.destroyed && !u.isPinned && u.remainingBudgetMeters > 1e-3 && !u.lockResetCleared,
+    );
+
   const lastShot = session.selectedUnitId
     ? session.lastShotByUnit[session.selectedUnitId]?.aim ?? null
     : null;
@@ -308,6 +380,7 @@ export function projectHudState(
     canOverclock,
     radarStatus: resolveRadarStatus(view.friendlyUnits),
     hasUnspentCommandPips,
+    hasUnspentFreeScoot,
     confirmingEndTurn: session.confirmingEndTurn,
     lastShotAim: lastShot,
     showGhostArc: session.showGhostArc,

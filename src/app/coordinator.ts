@@ -642,8 +642,15 @@ export function createAppCoordinator(
     currentView = result.view;
     session = { ...session, confirmingEndTurn: false };
     // The Pip may have been the last one, which changes what the selected Unit can still do.
-    if (truck.id === session.selectedUnitId) applySmartMode('post_overclock');
-    else rebuildScootField(true);
+    const selected = getSelectedLivingUnit();
+    const selectedLostScoot =
+      session.mode === 'scoot' &&
+      (!selected || (selected.remainingBudgetMeters <= 1e-3 && currentView.remainingCommandPips < 1));
+    if (truck.id === session.selectedUnitId || selectedLostScoot) {
+      applySmartMode('post_overclock');
+    } else {
+      rebuildScootField(true);
+    }
     syncAll();
     showCoachingHint(viewBeforeOverclock, result.timeline);
   };
@@ -661,7 +668,10 @@ export function createAppCoordinator(
     }
 
     const hudSnapshot = projectHud(computeCurrentAimPreview());
-    if (hudSnapshot.hasUnspentCommandPips && !session.confirmingEndTurn) {
+    if (
+      (hudSnapshot.hasUnspentCommandPips || hudSnapshot.hasUnspentFreeScoot) &&
+      !session.confirmingEndTurn
+    ) {
       session = { ...session, confirmingEndTurn: true };
       updateHudOnly();
       return;

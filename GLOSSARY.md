@@ -13,7 +13,7 @@ An individual self-propelled artillery vehicle on the battlefield, a Howitzer, a
 _Avoid_: Tank, piece, entity, actor, vehicle
 
 **Howitzer**:
-The slower, heavier-armored 155mm artillery unit that fires single precision shells with low radar signature and never needs a Manual Reload.
+The slower, heavier-armored 155mm artillery unit that fires two precision shells in quick succession with low radar signature and never needs a Manual Reload.
 _Avoid_: SPG, cannon, gun, mortar
 
 **MLRS**:

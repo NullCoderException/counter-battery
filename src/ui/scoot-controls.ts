@@ -228,8 +228,17 @@ export function createScootControls(handlers: HudHandlers): ScootControlsView {
 
       if (selectedUnit.isPinned) {
         coverReadout.hidden = true;
+        delete hoverReadout.dataset.pipCost;
         hoverReadout.dataset.state = 'pinned';
         hoverReadout.textContent = `${PINNED_CARD_PILL_TEXT} · Aim & Fire still available`;
+        return;
+      }
+
+      if (remaining <= 1e-3 && !canTopUp) {
+        coverReadout.hidden = true;
+        delete hoverReadout.dataset.pipCost;
+        hoverReadout.dataset.state = 'depleted';
+        hoverReadout.textContent = 'No Movement Budget or Command Pips left this turn';
         return;
       }
 

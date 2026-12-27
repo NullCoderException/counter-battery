@@ -81,6 +81,9 @@ describe('Settings control, settings store and audio seam wiring (issue #77)', (
 
     const trigger = hud.querySelector<HTMLButtonElement>('[data-hud-action="toggle-settings"]')!;
     const panel = hud.querySelector<HTMLElement>('[data-settings-panel]')!;
+    expect(trigger.querySelector('svg[data-sound-icon="unmuted"]')).not.toBeNull();
+    expect(trigger.dataset.muted).toBe('false');
+    expect(trigger.textContent).toBe('');
     expect(panel.hidden).toBe(true);
     trigger.click();
     expect(panel.hidden).toBe(false);
@@ -89,6 +92,8 @@ describe('Settings control, settings store and audio seam wiring (issue #77)', (
     const mute = hud.querySelector<HTMLButtonElement>('[data-hud-action="toggle-mute"]')!;
     mute.click();
     expect(mute.getAttribute('aria-pressed')).toBe('true');
+    expect(trigger.querySelector('svg[data-sound-icon="muted"]')).not.toBeNull();
+    expect(trigger.dataset.muted).toBe('true');
     expect(audio.settings.at(-1)!.muted).toBe(true);
     expect(renderer.appliedSettings.at(-1)!.muted).toBe(true);
 

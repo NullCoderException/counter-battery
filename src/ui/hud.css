@@ -36,6 +36,8 @@
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: border-color 0.15s ease, color 0.15s ease;
 }
@@ -80,6 +82,8 @@
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.04em;
+  white-space: nowrap;
+  flex-shrink: 0;
   backdrop-filter: blur(8px);
 }
 
@@ -95,6 +99,7 @@
   border: 1px solid rgba(114, 152, 189, 0.38);
   backdrop-filter: blur(10px);
   color: #e6edf3;
+  flex-shrink: 0;
 }
 
 .cb-wind-compass__dial {
@@ -170,6 +175,7 @@
   font-weight: 700;
   color: #f1f5f9;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .cb-wind-compass__badge {
@@ -182,6 +188,8 @@
   border: 1px solid rgba(56, 189, 248, 0.4);
   color: #bae6fd;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .cb-wind-compass__badge[data-highlighted='true'] {
@@ -196,6 +204,7 @@
   font-weight: 600;
   color: #94a3b8;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .cb-hud-toasts {
@@ -343,6 +352,8 @@
   color: #e2e8f0;
   font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
@@ -378,12 +389,6 @@
 .cb-enemy-slot[data-enemy-visibility='destroyed'] .cb-enemy-slot__state {
   background: rgba(239, 68, 68, 0.24);
   color: #fca5a5;
-}
-
-.cb-enemy-slot__meta {
-  font-size: 10px;
-  font-weight: 700;
-  color: #fde68a;
 }
 
 .cb-intel-feed__indicators {
@@ -439,14 +444,6 @@
   color: #fecdd3;
 }
 
-.cb-enemy-slot__meta--aging {
-  opacity: 0.78;
-}
-
-.cb-enemy-slot__meta--stale {
-  opacity: 0.5;
-}
-
 .cb-intel-chip[data-intel-freshness='aging'] {
   opacity: 0.72;
 }
@@ -467,7 +464,7 @@
 .cb-battery-cards {
   pointer-events: auto;
   display: flex;
-  align-items: stretch;
+  align-items: flex-end;
   gap: 10px;
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
@@ -478,11 +475,11 @@
 }
 
 .cb-unit-card {
-  width: 172px;
+  width: 186px;
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: 10px 12px;
+  padding: 10px 11px;
   border-radius: 10px;
   background: rgba(14, 19, 27, 0.86);
   border: 1px solid rgba(114, 152, 189, 0.32);
@@ -520,22 +517,28 @@
 }
 
 .cb-unit-card__title {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: #f1f5f9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .cb-unit-card__badge {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 2px 6px;
+  letter-spacing: 0.04em;
+  padding: 2px 5px;
   border-radius: 999px;
   background: rgba(56, 189, 248, 0.18);
   color: #bae6fd;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .cb-unit-card[data-unit-state='fired'] .cb-unit-card__badge {
@@ -632,6 +635,13 @@
   color: #d9f99d;
 }
 
+/* Enemy High-Gain Overclock defeats ridge cover (#106, #112): magenta matches EM/Overclock. */
+.cb-unit-pill--cover-defeated {
+  background: rgba(240, 86, 232, 0.2);
+  border: 1px solid rgba(240, 86, 232, 0.58);
+  color: #fbcffa;
+}
+
 /* Top-right ? Hotkey Cheat-Sheet trigger & modal (#39 AC5) */
 .cb-hotkey-btn {
   pointer-events: auto;
@@ -663,6 +673,15 @@
   position: relative;
   pointer-events: auto;
   flex-shrink: 0;
+}
+
+.cb-settings__icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.cb-settings__trigger[data-muted='true'] {
+  color: #94a3b8;
 }
 
 .cb-settings__panel {
@@ -1416,6 +1435,17 @@
   background: rgba(51, 65, 85, 0.95);
 }
 
+.cb-btn--end-turn[data-end-turn-ready='true'] {
+  background: rgba(2, 132, 199, 0.88);
+  border-color: #38bdf8;
+  color: #f0f9ff;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.32);
+}
+
+.cb-btn--end-turn[data-end-turn-ready='true']:hover:not(:disabled) {
+  background: #0ea5e9;
+}
+
 .cb-btn--end-turn[data-confirm-end-turn='true'] {
   background: rgba(180, 83, 9, 0.85);
   border-color: #fbbf24;
@@ -1787,6 +1817,7 @@
   background: rgba(14, 19, 27, 0.84);
   border: 1px solid rgba(114, 152, 189, 0.35);
   backdrop-filter: blur(8px);
+  flex-shrink: 0;
 }
 
 .cb-bookmark-btn {
@@ -1801,6 +1832,7 @@
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.03em;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
@@ -1952,6 +1984,10 @@
   color: #fca5a5;
 }
 
+.cb-scoot-panel__hover[data-state='depleted'] {
+  color: #94a3b8;
+}
+
 .cb-scoot-panel__cover {
   font-size: 11px;
   line-height: 1.3;
@@ -1966,6 +2002,10 @@
 .cb-scoot-panel__cover[data-cover='partial'][data-defeated='false'],
 .cb-scoot-panel__cover[data-cover='masked'][data-defeated='false'] {
   color: #bef264;
+}
+
+.cb-scoot-panel__cover[data-defeated='true'] {
+  color: #f5a3f5;
 }
 
 /* Map Pin tool panel (#80) */

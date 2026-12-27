@@ -7,12 +7,13 @@ import {
   BALLISTICS_CONFIG,
   type AimSolution,
   type FactionView,
-  type TerrainView,
   type UnitId,
   type Vec3,
 } from '../contracts/sim';
 import { solveAimForTarget } from '../sim';
-import { normalizeDraftAim } from './session-state';
+import { normalizeDraftAim, sampleTerrainViewHeight } from './session-state';
+
+export { sampleTerrainViewHeight };
 
 const RAD_TO_DEG = 180 / Math.PI;
 const NORMAL_STEP = 1;
@@ -31,36 +32,6 @@ export function matchArcPreset(elevationDeg: number): ArcPreset | null {
   if (Math.abs(elevationDeg - ARC_PRESET_ELEVATION_DEG.standard) < 0.05) return 'standard';
   if (Math.abs(elevationDeg - ARC_PRESET_ELEVATION_DEG.high) < 0.05) return 'high';
   return null;
-}
-
-/**
- * Samples terrain height from a public `TerrainView` using the canonical
- * `u + v <= 1` triangulation parity (`BATTLEFIELD_CONFIG.triangulationSplit`).
- */
-export function sampleTerrainViewHeight(terrain: TerrainView, x: number, z: number): number {
-  const half = terrain.worldSizeMeters / 2;
-  const clampedX = clamp(x, -half, half);
-  const clampedZ = clamp(z, -half, half);
-  const gx = (clampedX + half) / terrain.cellSizeMeters;
-  const gz = (clampedZ + half) / terrain.cellSizeMeters;
-
-  const ix = Math.min(terrain.gridCells - 1, Math.max(0, Math.floor(gx)));
-  const iz = Math.min(terrain.gridCells - 1, Math.max(0, Math.floor(gz)));
-  const u = gx - ix;
-  const v = gz - iz;
-
-  const cols = terrain.gridVertices;
-  const row0 = iz * cols;
-  const row1 = (iz + 1) * cols;
-  const ha = terrain.heights[row0 + ix] ?? 0;
-  const hd = terrain.heights[row0 + ix + 1] ?? 0;
-  const hb = terrain.heights[row1 + ix] ?? 0;
-  const hc = terrain.heights[row1 + ix + 1] ?? 0;
-
-  if (u + v <= 1) {
-    return ha + u * (hd - ha) + v * (hb - ha);
-  }
-  return hc + (1 - u) * (hb - hc) + (1 - v) * (hd - hc);
 }
 
 export interface TerrainAimUpdate {

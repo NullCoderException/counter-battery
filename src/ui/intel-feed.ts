@@ -169,20 +169,6 @@ export function createIntelFeed(handlers: HudHandlers): IntelFeedView {
 
         btn.append(nameEl, stateEl);
 
-        if (opp.visibility === 'hidden' && originZone) {
-          const ozBadge = document.createElement('span');
-          ozBadge.className = `cb-enemy-slot__meta cb-enemy-slot__meta--${originZone.freshness}`;
-          ozBadge.dataset.originZoneBadge = originZone.id;
-          ozBadge.dataset.lockLevel = String(originZone.lockLevel);
-          ozBadge.dataset.intelFreshness = originZone.freshness;
-          ozBadge.dataset.intelAge = String(originZone.ageTurns);
-          ozBadge.textContent =
-            originZone.ageTurns > 0
-              ? `L${originZone.lockLevel} · ${freshnessLabel(originZone.freshness)} (${originZone.ageTurns}t)`
-              : `L${originZone.lockLevel} · ${freshnessLabel(originZone.freshness)}`;
-          btn.appendChild(ozBadge);
-        }
-
         btn.addEventListener('click', () => {
           if (opp.visibility === 'destroyed') {
             handlers.onFocusIntel(opp.id);

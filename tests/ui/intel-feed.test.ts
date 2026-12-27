@@ -244,4 +244,45 @@ describe('Top-right Enemy Battery & Intel strip, playback pills, and 1-line toas
 
     hud.dispose();
   });
+
+  it('keeps Enemy Unit slots compact without duplicating Origin Zone lock/age metadata shown in intel chips', () => {
+    root = document.createElement('div');
+    document.body.appendChild(root);
+    const handlers = createStubHandlers();
+    const hud = mountHud(root, handlers);
+
+    hud.update(
+      createBaseHudState({
+        intel: {
+          deploymentZone: null,
+          originZones: [
+            {
+              id: 'oz-how-1',
+              sourceUnitId: 'south-howitzer',
+              unitClass: 'howitzer',
+              center: { x: -10, z: 70 },
+              radiusMeters: 23.4,
+              lockLevel: 2,
+              ageTurns: 1,
+              freshness: 'aging',
+              createdOnTurn: 1,
+            },
+          ],
+          impactContacts: [],
+        },
+      }),
+    );
+
+    const howSlot = root.querySelector<HTMLButtonElement>('[data-enemy-unit="south-howitzer"]')!;
+    expect(howSlot.textContent).toBe('HowitzerHidden');
+    expect(howSlot.querySelector('[data-origin-zone-badge]')).toBeNull();
+
+    // Clicking the compact slot still focuses the Origin Zone, and the chip below shows full lock/age.
+    howSlot.click();
+    expect(handlers.onFocusIntel).toHaveBeenCalledWith('oz-how-1');
+    const chip = root.querySelector<HTMLButtonElement>('[data-intel-focus="oz-how-1"]')!;
+    expect(chip.textContent).toBe('HOW · L2 · Aging (1t)');
+
+    hud.dispose();
+  });
 });
