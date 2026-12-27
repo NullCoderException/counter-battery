@@ -877,6 +877,7 @@ export function buildDioramaRenderer(): DioramaRenderer {
         showGhostArc: interactionState.showGhostArc,
         ghostArcPoints: interactionState.ghostArcPoints,
         terrain: liveTerrain ?? view.terrain,
+        ordnance: interactionState.ordnance ?? 'he',
       });
       scootOverlay?.sync(view, interactionState);
       // Frees every Reveal buffer as soon as the model goes away (Reveal off, New Match).

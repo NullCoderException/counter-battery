@@ -8,7 +8,12 @@ import type {
   ResolutionTimeline,
   TerrainView,
 } from '../../src/contracts/sim';
-import { createChaffCloudOverlay, MAX_CHAFF_CLOUDS } from '../../src/render/chaff-cloud-overlay';
+import {
+  computeChaffCloudRemainingTurns,
+  createChaffCloudOverlay,
+  formatChaffCloudBadgeLabel,
+  MAX_CHAFF_CLOUDS,
+} from '../../src/render/chaff-cloud-overlay';
 import { createTimelinePlayer } from '../../src/render/timeline-player';
 import { createMatch } from '../../src/sim';
 
@@ -106,6 +111,82 @@ describe('Chaff Cloud overlay (issue #107)', () => {
     };
     expect(reach(true)).toBeCloseTo(0, 5);
     expect(reach(false)).toBeGreaterThan(30);
+  });
+
+  it('renders preallocated floating turn-duration labels (CHAFF · 2t / 1t) that update and hide with zero leaks', () => {
+    expect(computeChaffCloudRemainingTurns(cloud('c', 'north', 0, 0, 5), 3)).toBe(3);
+    expect(computeChaffCloudRemainingTurns(cloud('c', 'north', 0, 0, 5), 4)).toBe(2);
+    expect(computeChaffCloudRemainingTurns(cloud('c', 'north', 0, 0, 5), 5)).toBe(1);
+    expect(formatChaffCloudBadgeLabel(2)).toBe('CHAFF · 2t');
+    expect(formatChaffCloudBadgeLabel(1)).toBe('CHAFF · 1t');
+
+    const overlay = createChaffCloudOverlay();
+    const initialSprites = [...overlay.badgeSprites];
+    const initialMaterials = initialSprites.map((s) => s.material);
+    expect(initialSprites).toHaveLength(MAX_CHAFF_CLOUDS);
+    expect(initialSprites.every((s) => !s.visible)).toBe(true);
+
+    const friendly = cloud('c-friendly', 'north', -20, -70, 5);
+    const enemy = cloud('c-enemy', 'south', 20, 70, 4);
+    overlay.sync([friendly, enemy], terrain, 4, 'north');
+
+    const visible = overlay.badgeSprites.filter((s) => s.visible);
+    expect(visible).toHaveLength(2);
+    expect(visible.map((s) => s.userData.label)).toEqual(['CHAFF · 2t', 'CHAFF · 1t']);
+    expect(visible.map((s) => s.userData.thinning)).toEqual([false, true]);
+    expect(visible[0]!.position.x).toBeCloseTo(-20, 4);
+    expect(visible[0]!.position.z).toBeCloseTo(-70, 4);
+    expect(visible[0]!.position.y).toBeGreaterThan(20);
+
+    // Advancing turn updates labels in place without reallocating sprites or materials.
+    overlay.sync([friendly], terrain, 5, 'north');
+    const afterTurn = overlay.badgeSprites.filter((s) => s.visible);
+    expect(afterTurn).toHaveLength(1);
+    expect(afterTurn[0]!.userData.label).toBe('CHAFF · 1t');
+    expect(afterTurn[0]!.userData.thinning).toBe(true);
+
+    // Live burst opens a badge immediately.
+    overlay.addLive(cloud('c-live', 'north', 0, -40, 7), terrain);
+    expect(overlay.badgeSprites.filter((s) => s.visible)).toHaveLength(2);
+
+    overlay.sync([], terrain, 8, 'north');
+    expect(overlay.badgeSprites.every((s) => !s.visible)).toBe(true);
+
+    // Exact same preallocated sprite & material instances throughout.
+    expect(overlay.badgeSprites).toEqual(initialSprites);
+    expect(overlay.badgeSprites.map((s) => s.material)).toEqual(initialMaterials);
+    overlay.dispose();
+  });
+
+  it('shapes canopy veils thin and tints friendly vs. enemy clouds in place', () => {
+    const overlay = createChaffCloudOverlay();
+    overlay.setMotion(false);
+    overlay.sync(
+      [cloud('c-f', 'north', -10, -50), cloud('c-e', 'south', 10, 50)],
+      terrain,
+      3,
+      'north',
+    );
+    const { puffs } = parts(overlay.group);
+    const perCloud = puffs.count / 2;
+
+    const matrix = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const scale = new THREE.Vector3();
+    puffs.getMatrixAt(0, matrix);
+    matrix.decompose(pos, quat, scale);
+    // Wispy horizontal veil: vertical thickness is much thinner than horizontal spread.
+    expect(scale.y).toBeLessThan(scale.x * 0.25);
+    expect(scale.y).toBeLessThan(scale.z * 0.3);
+
+    const friendlyColor = new THREE.Color();
+    const enemyColor = new THREE.Color();
+    puffs.getColorAt(0, friendlyColor);
+    puffs.getColorAt(perCloud, enemyColor);
+    expect(friendlyColor.equals(enemyColor)).toBe(false);
+
+    overlay.dispose();
   });
 });
 

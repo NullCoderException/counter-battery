@@ -109,6 +109,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
     aimControls.presetsRow,
     aimControls.fieldsRow,
     aimControls.prevRow,
+    aimControls.chaffPreviewBanner,
     aimControls.clipRiskBanner,
     actionsRow,
   );
@@ -164,6 +165,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
       aimControls.prevRow.hidden = !showAimControls;
       aimControls.update(hudState, canAdjustAim);
       if (!showAimControls) {
+        aimControls.chaffPreviewBanner.hidden = true;
         aimControls.clipRiskBanner.hidden = true;
       }
       scootControls.update(hudState, isPlayerIdle);
@@ -184,6 +186,7 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
         : 'Manual Reload (R)';
       fireBtn.textContent = `${hudState.ordnance === 'chaff' ? 'Chaff' : 'Fire'} · ${formatPipCost(hudState.firePipCost)}`;
       fireBtn.disabled = !isPlayerIdle || !hudState.canFire;
+      fireBtn.dataset.ordnance = hudState.ordnance ?? 'he';
       fireBtn.dataset.clipRisk = hudState.clipRisk?.hasRisk ? 'true' : 'false';
       endTurnBtn.disabled = !isPlayerIdle;
       endTurnBtn.dataset.confirmEndTurn = hudState.confirmingEndTurn ? 'true' : 'false';
