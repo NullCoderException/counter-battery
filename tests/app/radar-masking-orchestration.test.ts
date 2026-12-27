@@ -114,12 +114,21 @@ describe('Radar Masking in the HUD (issue #106)', () => {
 
   it('says that cover will not help while the enemy radar is known to be Overclocked', () => {
     const { pill, preview, hover, scootMode } = setup(ridgeMatch({ x: 0, z: -62 }, true));
-    expect(pill('north-howitzer')!.textContent).toBe('Cover: No Help');
-    expect(pill('north-howitzer')!.title).toContain('Overclocked');
-    expect(pill('north-radar')!.textContent).toBe('Cover: Exposed');
+    const howPill = pill('north-howitzer')!;
+    expect(howPill.textContent).toBe('Cover: No Help');
+    expect(howPill.title).toContain('Overclocked');
+    expect(howPill.dataset.defeated).toBe('true');
+    expect(howPill.classList.contains('cb-unit-pill--cover-defeated')).toBe(true);
+
+    const radarPill = pill('north-radar')!;
+    expect(radarPill.textContent).toBe('Cover: Exposed');
+    expect(radarPill.dataset.defeated).toBe('false');
+    expect(radarPill.classList.contains('cb-unit-pill--muted')).toBe(true);
+
     scootMode();
     hover({ x: 8, z: -62 });
     expect(preview().textContent).toContain('no help this turn');
+    expect(preview().dataset.defeated).toBe('true');
   });
 
   it('says nothing about cover on the enemy side of the HUD', () => {

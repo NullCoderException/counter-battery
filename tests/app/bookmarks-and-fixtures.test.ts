@@ -12,6 +12,7 @@ import { bootstrapApp, type AppShellHandle } from '../../src/app';
 
 class StubCameraRenderer implements DioramaRenderer {
   initialView: FactionView | null = null;
+  latestInteraction: InteractionState | null = null;
   readonly focusCalls: CameraFocusTarget[] = [];
   cancelCount = 0;
 
@@ -19,7 +20,9 @@ class StubCameraRenderer implements DioramaRenderer {
     this.initialView = initialView;
   }
 
-  syncView(_view: FactionView, _interactionState: InteractionState): void {}
+  syncView(_view: FactionView, interactionState: InteractionState): void {
+    this.latestInteraction = interactionState;
+  }
 
   playTimeline(_timeline: ResolutionTimeline, _onCue: (cue: PlaybackCue) => void): Promise<void> {
     return Promise.resolve();
@@ -118,5 +121,26 @@ describe('Sector Bookmarks HUD strip, 1/2/3 keyboard routing, and procedural see
     app = null;
     window.dispatchEvent(new KeyboardEvent('keydown', { key: '3', bubbles: true }));
     expect(stub.focusCalls.length).toBe(countBefore);
+  });
+
+  it('points Turn-1 default aim toward the enemy Deployment Zone while preserving explicit fixture.initialAim overrides', () => {
+    const { stub } = mountWithSearch('?seed=valley-42&archetype=twin_ridges_valley');
+    const dz = stub.initialView!.intel.deploymentZone!;
+    const landing = stub.latestInteraction!.aimPreview!.landingPoint!;
+    expect(stub.latestInteraction!.draftAim.elevationDeg).toBe(45);
+    // Rough-in aims roughly into the enemy Deployment Zone (well inside its 60 m radius).
+    expect(Math.hypot(landing.x - dz.center.x, landing.z - dz.center.z)).toBeLessThan(20);
+
+    app!.dispose();
+    app = null;
+    dioramaRoot?.remove();
+    hudRoot?.remove();
+
+    const crater = mountWithSearch('?fixture=walking-skeleton-crater');
+    expect(crater.stub.latestInteraction!.draftAim).toEqual({
+      azimuthDeg: 180,
+      elevationDeg: 45,
+      powerPct: 48,
+    });
   });
 });

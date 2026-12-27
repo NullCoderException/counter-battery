@@ -245,6 +245,57 @@ describe('Command Pips and Manual Reload in the HUD (#111)', () => {
     expect(button('end-turn').textContent).toBe('Leave 1 ◆ unspent?');
   });
 
+  it('asks before leaving a free Scoot with 0 Pips left, and highlights End Turn once all actions are spent', () => {
+    const { show, button } = mount();
+    show({
+      remainingCommandPips: 0,
+      hasUnspentCommandPips: false,
+      hasUnspentFreeScoot: true,
+      confirmingEndTurn: false,
+    });
+    expect(button('end-turn').dataset.endTurnReady).toBe('false');
+
+    show({
+      remainingCommandPips: 0,
+      hasUnspentCommandPips: false,
+      hasUnspentFreeScoot: true,
+      confirmingEndTurn: true,
+    });
+    expect(button('end-turn').textContent).toBe('Leave free Scoot?');
+    expect(button('end-turn').dataset.endTurnReady).toBe('false');
+
+    show({
+      remainingCommandPips: 0,
+      hasUnspentCommandPips: false,
+      hasUnspentFreeScoot: false,
+      confirmingEndTurn: false,
+    });
+    expect(button('end-turn').textContent).toBe('End Turn');
+    expect(button('end-turn').dataset.endTurnReady).toBe('true');
+
+    // Never highlights while playback is active or match is over.
+    show({
+      remainingCommandPips: 0,
+      hasUnspentCommandPips: false,
+      hasUnspentFreeScoot: false,
+      playbackPhase: 'outgoing_flight',
+    });
+    expect(button('end-turn').dataset.endTurnReady).toBe('false');
+  });
+
+  it('never tells the player to click inside footprint when Scoot has 0 m free and 0 Pips left', () => {
+    const { show, find } = mount();
+    show({
+      mode: 'scoot',
+      remainingCommandPips: 0,
+      canScoot: false,
+      hoveredScootPath: null,
+    });
+    const hover = find('[data-hud-scoot-hover="true"]');
+    expect(hover.dataset.state).toBe('depleted');
+    expect(hover.textContent).not.toContain('Click inside footprint');
+  });
+
   it('marks the previous-shot bar with data-has-prev so narrow viewports can reclaim empty space', () => {
     const { show, find } = mount();
     show({ lastShotAim: null });

@@ -54,7 +54,7 @@ function createCoverPill(unitId: UnitId, masking: RadarMaskingReadout): HTMLSpan
   const { label, wider } = describeCover(masking);
   const defeated = !wider && isCoverDefeated(masking);
   const pill = document.createElement('span');
-  const tone = wider ? 'cover' : 'muted';
+  const tone = wider ? 'cover' : defeated ? 'cover-defeated' : 'muted';
   pill.className = `cb-unit-pill cb-unit-pill--${tone}`;
   pill.dataset.unitCover = unitId;
   pill.dataset.cover = masking.cover;

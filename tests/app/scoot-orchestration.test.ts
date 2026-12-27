@@ -362,4 +362,67 @@ describe('Shoot-and-Scoot HUD controls, M hotkey, live hover path, and smart mod
     container.remove();
     expect(BATTLEFIELD_CONFIG.maxTraversableSlopeDeg).toBe(32);
   });
+
+  it('guards End Turn when a Unit has unspent free Scoot with !lockResetCleared, then emphasizes End Turn once cleared', async () => {
+    const { stub, hudRoot: root } = setupApp('?fixture=two-unit-battery', { seed: 3, flatTerrain: true });
+    const mlrsCard = root.querySelector<HTMLButtonElement>('[data-unit-card="north-mlrs"]')!;
+    const fireBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="fire"]')!;
+    const reloadBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="reload"]')!;
+    const endTurnBtn = root.querySelector<HTMLButtonElement>('[data-hud-action="end-turn"]')!;
+
+    // Turn 1: fire MLRS to empty its rack, then advance to Turn 2.
+    mlrsCard.click();
+    fireBtn.click();
+    await drainTimelines(stub);
+    endTurnBtn.click(); // Leave 1 ◆ unspent?
+    endTurnBtn.click();
+    await drainTimelines(stub);
+
+    // Turn 2: Reload + Scoot (1 ◆ -> 2 left, grants full free Movement Budget) then Fire Salvo (2 ◆ -> 0 left).
+    expect(reloadBtn.hidden).toBe(false);
+    reloadBtn.click();
+    await flushMicrotasks();
+    expect(stub.syncCalls.at(-1)!.view.remainingCommandPips).toBe(2);
+
+    fireBtn.click();
+    await drainTimelines(stub);
+
+    const afterSalvo = stub.syncCalls.at(-1)!;
+    const mlrsAfterSalvo = afterSalvo.view.friendlyUnits.find((u) => u.id === 'north-mlrs')!;
+    expect(afterSalvo.view.remainingCommandPips).toBe(0);
+    expect(mlrsAfterSalvo.remainingBudgetMeters).toBeGreaterThan(0);
+    expect(mlrsAfterSalvo.lockResetCleared).toBe(false);
+    expect(endTurnBtn.dataset.endTurnReady).toBe('false');
+
+    // First End Turn click warns instead of throwing away the free escape Scoot.
+    endTurnBtn.click();
+    await flushMicrotasks();
+    expect(endTurnBtn.textContent).toBe('Leave free Scoot?');
+    expect(endTurnBtn.dataset.confirmEndTurn).toBe('true');
+    expect(stub.pendingTimelines).toHaveLength(0);
+
+    // Taking the free Scoot past the lock-reset ring clears the warning and highlights End Turn.
+    expect(afterSalvo.interaction.mode).toBe('scoot');
+    const clearDist = mlrsAfterSalvo.scootClearanceRadiusMeters + 2;
+    stub.callbacks!.onTerrainClick(
+      { x: mlrsAfterSalvo.position.x + clearDist, y: 0, z: mlrsAfterSalvo.position.z },
+      { shiftKey: false, altKey: false, ctrlKey: false, metaKey: false },
+    );
+    await drainTimelines(stub);
+
+    const mlrsCleared = stub.syncCalls
+      .at(-1)!
+      .view.friendlyUnits.find((u) => u.id === 'north-mlrs')!;
+    expect(mlrsCleared.lockResetCleared).toBe(true);
+    expect(endTurnBtn.textContent).toBe('End Turn');
+    expect(endTurnBtn.dataset.confirmEndTurn).toBe('false');
+    expect(endTurnBtn.dataset.endTurnReady).toBe('true');
+
+    // Now a single click ends the turn cleanly.
+    endTurnBtn.click();
+    await flushMicrotasks();
+    expect(stub.pendingTimelines.length).toBeGreaterThanOrEqual(1);
+    await drainTimelines(stub);
+    expect(stub.syncCalls.at(-1)!.view.turnNumber).toBe(3);
+  });
 });

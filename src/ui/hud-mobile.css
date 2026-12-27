@@ -728,10 +728,6 @@
     font-size: 8.5px;
     letter-spacing: 0;
   }
-
-  .cb-enemy-slot__meta {
-    display: none;
-  }
 }
 
 /* Landscape has no height to spare for a third line of intel or a tall dock. */

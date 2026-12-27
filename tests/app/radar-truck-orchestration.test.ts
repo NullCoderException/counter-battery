@@ -155,4 +155,26 @@ describe('Radar Truck in the app shell (issue #112)', () => {
     renderer.onCue!({ type: 'unit_destroyed', timeSec: 0, wreck: wreck('north') });
     expect(hud.textContent).toContain('Radar down — Acoustic Fallback');
   });
+
+  it('exits stale Scoot mode when spending the last Pip on Overclock while another Unit is selected with 0 m free', async () => {
+    const { hud, renderer, button, card, pipsLeft } = setup();
+    // Spend 2 Pips firing the MLRS Salvo -> post-fire enters Scoot with 0 m free and 1 Pip left.
+    card('north-mlrs').click();
+    button('fire').click();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(pipsLeft()).toBe('1');
+    expect(renderer.syncCalls.at(-1)!.interaction.mode).toBe('scoot');
+    const scootPanel = hud.querySelector<HTMLElement>('[data-hud-scoot-panel="true"]')!;
+    expect(scootPanel.hidden).toBe(false);
+
+    // Spend the last Pip on Overclock from the Radar Truck card while MLRS stays selected.
+    button('overclock-card').click();
+    expect(pipsLeft()).toBe('0');
+    expect(renderer.syncCalls.at(-1)!.interaction.selectedUnitId).toBe('north-mlrs');
+    expect(renderer.syncCalls.at(-1)!.interaction.mode).toBe('aim');
+    expect(scootPanel.hidden).toBe(true);
+    expect(hud.querySelector<HTMLButtonElement>('[data-hud-mode-btn="scoot"]')!.disabled).toBe(true);
+  });
 });

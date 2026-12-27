@@ -509,6 +509,11 @@ export interface HudState {
   readonly radarStatus: RadarStatus | null;
   /** A Command Pip is left and some living Unit could still spend it: End Turn asks first. */
   readonly hasUnspentCommandPips: boolean;
+  /**
+   * A living unpinned Unit still has free Movement Budget and has not cleared its Counter-Battery
+   * Lock yet (e.g. after Reload + Scoot -> Fire Salvo): End Turn asks before throwing it away.
+   */
+  readonly hasUnspentFreeScoot?: boolean;
   readonly confirmingEndTurn: boolean;
   readonly lastShotAim: AimSolution | null;
   readonly showGhostArc: boolean;

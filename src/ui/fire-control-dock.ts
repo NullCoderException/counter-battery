@@ -189,11 +189,19 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
       fireBtn.dataset.ordnance = hudState.ordnance ?? 'he';
       fireBtn.dataset.clipRisk = hudState.clipRisk?.hasRisk ? 'true' : 'false';
       endTurnBtn.disabled = !isPlayerIdle;
+      const endTurnReady =
+        isPlayerIdle &&
+        !hudState.confirmingEndTurn &&
+        !hudState.hasUnspentCommandPips &&
+        !hudState.hasUnspentFreeScoot;
+      endTurnBtn.dataset.endTurnReady = endTurnReady ? 'true' : 'false';
       endTurnBtn.dataset.confirmEndTurn = hudState.confirmingEndTurn ? 'true' : 'false';
       endTurnBtn.textContent = hudState.confirmingEndTurn
-        ? hudState.friendlyUnits.some((u) => u.fireActionSpent)
-          ? `Leave ${hudState.remainingCommandPips} ◆ unspent?`
-          : 'Confirm Hold Fire?'
+        ? hudState.remainingCommandPips < 1 && hudState.hasUnspentFreeScoot
+          ? 'Leave free Scoot?'
+          : hudState.friendlyUnits.some((u) => u.fireActionSpent)
+            ? `Leave ${hudState.remainingCommandPips} ◆ unspent?`
+            : 'Confirm Hold Fire?'
         : 'End Turn';
     },
 

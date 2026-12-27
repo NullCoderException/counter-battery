@@ -105,6 +105,51 @@ test.describe('dev ?fixture= routes', () => {
       expect(errors, errors.join('\n')).toEqual([]);
     });
   }
+
+  test('1280px desktop HUD stays single-line in the top bar and aligns battery cards cleanly', async ({
+    page,
+  }) => {
+    const errors = await trackPageErrors(page);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.goto('/?fixture=counter-battery-radar');
+    await expect(page.locator('[data-hud-root]')).toBeVisible();
+
+    // Overclock so the Radar Truck card displays HIGH-GAIN next to "Radar Truck".
+    await page.locator('[data-hud-action="overclock-card"]').click();
+    await expect(page.locator('[data-unit-badge="north-radar"]')).toHaveText('HIGH-GAIN');
+
+    const metrics = await page.evaluate(() => {
+      const box = (sel: string) => document.querySelector<HTMLElement>(sel)!.getBoundingClientRect();
+      const boxes = (sel: string) =>
+        [...document.querySelectorAll<HTMLElement>(sel)].map((el) => el.getBoundingClientRect());
+      return {
+        overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        statusHeight: box('[data-hud-status]').height,
+        diffHeight: box('[data-hud-action="open-match-start"]').height,
+        windSpeedHeight: box('[data-wind-speed]').height,
+        enemySlotHeights: boxes('.cb-enemy-slot').map((r) => r.height),
+        enemySlotTops: boxes('.cb-enemy-slot').map((r) => Math.round(r.top)),
+        radarTitleHeight: box('[data-unit-card="north-radar"] .cb-unit-card__title').height,
+        howCard: box('[data-unit-card="north-howitzer"]'),
+        mlrsCard: box('[data-unit-card="north-mlrs"]'),
+        radarSlot: box('.cb-unit-slot'),
+      };
+    });
+
+    expect(metrics.overflow).toBeLessThanOrEqual(0);
+    expect(metrics.statusHeight).toBeLessThan(40);
+    expect(metrics.diffHeight).toBeLessThan(36);
+    expect(metrics.windSpeedHeight).toBeLessThan(24);
+    expect(Math.max(...metrics.enemySlotHeights)).toBeLessThan(36);
+    expect(new Set(metrics.enemySlotTops).size).toBe(1);
+    expect(metrics.radarTitleHeight).toBeLessThan(22);
+    // Cards align at the bottom edge and shorter gun cards don't stretch to match Radar + Overclock.
+    expect(Math.abs(metrics.howCard.bottom - metrics.radarSlot.bottom)).toBeLessThanOrEqual(1);
+    expect(Math.abs(metrics.mlrsCard.bottom - metrics.radarSlot.bottom)).toBeLessThanOrEqual(1);
+    expect(metrics.mlrsCard.height).toBeLessThan(metrics.radarSlot.height - 10);
+
+    expect(errors, errors.join('\n')).toEqual([]);
+  });
 });
 
 test('?fixture=audio soundboard plays every sound without errors', async ({ page }) => {
