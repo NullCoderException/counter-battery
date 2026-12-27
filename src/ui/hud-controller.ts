@@ -21,6 +21,7 @@ export function createHudController(
 
   const topRow = document.createElement('div');
   topRow.className = 'cb-hud-top';
+  topRow.dataset.hudTop = 'true';
 
   const statusBanner = createStatusBanner();
   const matchStartModal = createMatchStartModal(handlers);

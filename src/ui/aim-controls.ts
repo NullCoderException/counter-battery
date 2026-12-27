@@ -226,6 +226,7 @@ export function createAimControls(handlers: HudHandlers): AimControlsView {
   const prevRow = document.createElement('div');
   prevRow.className = 'cb-aim-prev';
   prevRow.dataset.hudPrevBar = 'true';
+  prevRow.dataset.hasPrev = 'false';
 
   const prevReadout = document.createElement('span');
   prevReadout.className = 'cb-aim-prev__readout';
@@ -317,6 +318,7 @@ export function createAimControls(handlers: HudHandlers): AimControlsView {
       setFieldDisabled(powerField.refs, !aimEnabled);
 
       const hasPrev = hudState.lastShotAim !== null;
+      prevRow.dataset.hasPrev = hasPrev ? 'true' : 'false';
       prevReadout.textContent = formatPrevSolution(hudState.lastShotAim);
       loadBtn.disabled = !aimEnabled || !hasPrev;
       ghostBtn.disabled = !hasPrev;

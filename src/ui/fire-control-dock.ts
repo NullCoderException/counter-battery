@@ -157,12 +157,13 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
       }
 
       const isAimMode = hudState.mode === 'aim';
+      const showAimControls = isAimMode && !isRadar;
       dock.dataset.interactionMode = hudState.mode;
-      aimControls.presetsRow.hidden = !isAimMode;
-      aimControls.fieldsRow.hidden = !isAimMode;
-      aimControls.prevRow.hidden = !isAimMode;
+      aimControls.presetsRow.hidden = !showAimControls;
+      aimControls.fieldsRow.hidden = !showAimControls;
+      aimControls.prevRow.hidden = !showAimControls;
       aimControls.update(hudState, canAdjustAim);
-      if (!isAimMode) {
+      if (!showAimControls) {
         aimControls.clipRiskBanner.hidden = true;
       }
       scootControls.update(hudState, isPlayerIdle);
@@ -172,6 +173,8 @@ export function createFireControlDock(handlers: HudHandlers): FireControlDockVie
       fireBtn.hidden = needsReload || isRadar;
       overclockBtn.hidden = !isRadar;
       overclockBtn.disabled = !isPlayerIdle || !hudState.canOverclock;
+      overclockBtn.dataset.overclocked = selectedUnit?.overclocked ? 'true' : 'false';
+      overclockBtn.textContent = selectedUnit?.overclocked ? 'Overclocked' : OVERCLOCK_LABEL;
       reloadBtn.hidden = !needsReload;
       reloadBtn.disabled = !isPlayerIdle || !hudState.canReload;
       const bringsScoot = needsReload && !selectedUnit.fireActionSpent && !selectedUnit.isPinned;

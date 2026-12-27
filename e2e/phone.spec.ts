@@ -48,6 +48,22 @@ async function expectHudFits(page: Page, order: 'fire' | 'overclock' = 'fire'): 
   expect(overflow).toBeLessThanOrEqual(0);
 }
 
+async function expectPortraitClearance(page: Page, minFraction = 0.5): Promise<number> {
+  const topBox = await page.locator('[data-hud-top]').boundingBox();
+  const bottomBox = await page.locator('[data-hud-bottom]').boundingBox();
+  const viewport = page.viewportSize()!;
+  expect(topBox, 'top chrome').not.toBeNull();
+  expect(bottomBox, 'bottom chrome').not.toBeNull();
+  const topBottom = topBox!.y + topBox!.height;
+  const clearance = bottomBox!.y - topBottom;
+  expect(clearance, 'no overlap between top and bottom HUD').toBeGreaterThan(0);
+  expect(
+    clearance,
+    `portrait battlefield clearance (${Math.round(clearance)}px / ${viewport.height}px)`,
+  ).toBeGreaterThanOrEqual(viewport.height * minFraction);
+  return clearance;
+}
+
 const readAzimuth = (page: Page) => page.locator('.cb-aim-field__input').first().inputValue();
 
 test('a phone can start a match, see every control and play a turn by touch', async ({ page }) => {
@@ -68,14 +84,20 @@ test('a phone can start a match, see every control and play a turn by touch', as
   await expect(page.locator('[data-hud-status]')).toHaveText('Turn 1 · NORTH');
 
   await expectHudFits(page);
+  // Turn 1 has no previous shot, so the Prev row stays collapsed and the 3D diorama gets >= 50% height.
+  await expect(page.locator('[data-hud-prev-bar]')).toBeHidden();
+  await expectPortraitClearance(page, 0.5);
+
   await page.setViewportSize(LANDSCAPE);
   await expectHudFits(page);
   await page.setViewportSize(PORTRAIT);
   await expectHudFits(page);
+  await expectPortraitClearance(page, 0.5);
 
   // The Radar Truck has Overclock where a gun has Fire (issue #112).
   await page.locator('[data-unit-card="north-radar"]').tap();
   await expectHudFits(page, 'overclock');
+  await expectPortraitClearance(page, 0.5);
   await page.setViewportSize(LANDSCAPE);
   await expectHudFits(page, 'overclock');
   await page.setViewportSize(PORTRAIT);
@@ -98,6 +120,27 @@ test('a phone can start a match, see every control and play a turn by touch', as
   await expectHudFits(page);
   await endTurn.tap();
   await expect(page.locator('[data-hud-status]')).toHaveText('Turn 2 · NORTH', { timeout: 150_000 });
+
+  // On Turn 2 the Howitzer has a previous shot, so the Prev bar appears while still keeping clearance.
+  await page.locator('[data-unit-card="north-howitzer"]').tap();
+  await page.locator('[data-hud-mode-btn="aim"]').tap();
+  await expect(page.locator('[data-hud-prev-bar]')).toBeVisible();
+  await expectHudFits(page);
+  await expectPortraitClearance(page, 0.45);
+
+  // Overclocking the Radar Truck by touch updates both the dock button and the top radar status pill.
+  await page.locator('[data-unit-card="north-radar"]').tap();
+  const overclockBtn = page.locator('[data-hud-action="overclock"]');
+  await expect(overclockBtn).toBeEnabled();
+  await overclockBtn.tap();
+  await expect(overclockBtn).toHaveText('Overclocked');
+  await expect(page.locator('[data-hud-radar-status]')).toHaveAttribute(
+    'data-radar-status',
+    'overclocked',
+  );
+  await expectInsideViewport(page, page.locator('[data-hud-radar-status]'), 'radar status');
+  await expectHudFits(page, 'overclock');
+  await expectPortraitClearance(page, 0.5);
 
   expect(errors, errors.join('\n')).toEqual([]);
 });

@@ -118,7 +118,7 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
     header.append(title, badge);
 
     const hpRow = document.createElement('div');
-    hpRow.className = 'cb-unit-card__metric';
+    hpRow.className = 'cb-unit-card__metric cb-unit-card__metric--hp';
     const hpText = document.createElement('span');
     hpText.className = 'cb-unit-card__metric-text';
     hpText.dataset.unitHp = unit.id;
@@ -130,7 +130,7 @@ export function createBatteryCards(handlers: HudHandlers): BatteryCardsView {
     hpRow.append(hpText, hpTrack);
 
     const budgetRow = document.createElement('div');
-    budgetRow.className = 'cb-unit-card__metric';
+    budgetRow.className = 'cb-unit-card__metric cb-unit-card__metric--budget';
     const budgetText = document.createElement('span');
     budgetText.className = 'cb-unit-card__metric-text';
     budgetText.dataset.unitBudget = unit.id;
