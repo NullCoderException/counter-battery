@@ -61,6 +61,7 @@ export interface RulesetOverrides {
     NumericLeaves<typeof COUNTER_BATTERY_CONFIG>,
     | 'originZoneBaseRadiusMeters'
     | 'lockLevelRadiusMultiplier'
+    | 'sameTurnLockEscalation'
     | 'originZoneMinRadiusMeters'
     | 'impactContactExpiryTurns'
     | 'acousticFallbackMultiplier'
@@ -132,7 +133,7 @@ export const NAMED_RULESETS: readonly NamedRuleset[] = [
   {
     name: 'baseline',
     description:
-      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19), Battery Command Pips and the Fair AI presets re-derived for Radar Masking (issues #111, #112 and #106), with Chaff (issue #107), three Command Pips, a Salvo that costs two and a two-shell Howitzer (issue #135), and Chaff that leaves the Howitzer its shot (issue #136).',
+      'Current defaults from src/contracts/sim.ts (no overrides): the candidate-a constants (2026-12-19), Battery Command Pips and the Fair AI presets re-derived for Radar Masking (issues #111, #112 and #106), with Chaff (issue #107), three Command Pips, a Salvo that costs two and a two-shell Howitzer (issue #135), Chaff that leaves the Howitzer its shot (issue #136), and Counter-Battery Lock stepping at most once per Unit per turn.',
     overrides: {},
   },
   {

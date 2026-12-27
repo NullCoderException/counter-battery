@@ -100,6 +100,13 @@ function patchChaff(values: { -readonly [K in keyof typeof CHAFF_CONFIG]?: numbe
   Object.assign(CHAFF_CONFIG, values);
   restores.push(() => Object.assign(CHAFF_CONFIG, before));
 }
+function patchCounterBattery(
+  values: { -readonly [K in keyof typeof COUNTER_BATTERY_CONFIG]?: boolean },
+): void {
+  const before = { ...COUNTER_BATTERY_CONFIG };
+  Object.assign(COUNTER_BATTERY_CONFIG, values);
+  restores.push(() => Object.assign(COUNTER_BATTERY_CONFIG, before));
+}
 
 describe('Chaff (issue #107)', () => {
   describe('Fire Action', () => {
@@ -132,26 +139,91 @@ describe('Chaff (issue #107)', () => {
       expect(code(engine.dispatch('north', again))).toBe('unit_already_fired');
     });
 
-    it('hides the shells that follow it, and the opponent is left with the last zone alone', () => {
+    it('hides the shells that follow it without stepping Lock twice on the same turn, and leaves the opponent with the last zone alone', () => {
       const engine = matchWith();
       const gun = howitzer(engine.getFactionView('north')).position;
       const home = { x: gun.x + 20, z: gun.z };
       chaff(engine, 'north', home);
       fire(engine, 'north-howitzer');
+      expect(howitzer(engine.getFactionView('north')).counterBatteryLockLevel).toBe(1);
       endTurn(engine, 'north');
       const zones = engine
         .getFactionView('south')
         .intel.originZones.filter((z) => z.sourceUnitId === 'north-howitzer');
       expect(zones).toHaveLength(1);
-      expect(zones[0]!.lockLevel).toBe(2);
-      expect(zones[0]!.radiusMeters).toBeCloseTo(
-        BASE.howitzer * CFG.lockLevelRadiusMultiplier[2] * CHAFF,
-      );
+      expect(zones[0]!.lockLevel).toBe(1);
+      expect(zones[0]!.radiusMeters).toBeCloseTo(BASE.howitzer * CHAFF);
       const plotted = engine
         .getIncomingTimeline('south')!
         .events.filter((e) => e.type === 'origin_zone_plotted');
       expect(plotted).toHaveLength(2);
       expect(plotted[1]).toMatchObject({ replacedOriginZoneId: plotted[0]!.intel.id });
+    });
+
+    it('steps Counter-Battery Lock at most once per Unit per turn, while still stepping across turns and resetting on a Scoot', () => {
+      // Turn 1: Chaff -> HE stays L1. Turn 2 (no Scoot): Chaff -> HE steps L1 -> L2 once, never L3.
+      const engine = matchWith();
+      const gun = howitzer(engine.getFactionView('north')).position;
+      const home = { x: gun.x + 20, z: gun.z };
+      chaff(engine, 'north', home);
+      fire(engine, 'north-howitzer');
+      expect(zoneOf(engine, 'south', 'north-howitzer')).toMatchObject({ lockLevel: 1 });
+      endTurn(engine, 'north');
+      endTurn(engine, 'south');
+
+      chaff(engine, 'north', home);
+      expect(zoneOf(engine, 'south', 'north-howitzer').lockLevel).toBe(2);
+      fire(engine, 'north-howitzer');
+      const turn2Zone = zoneOf(engine, 'south', 'north-howitzer');
+      expect(turn2Zone.lockLevel).toBe(2);
+      expect(turn2Zone.radiusMeters).toBeCloseTo(
+        BASE.howitzer * CFG.lockLevelRadiusMultiplier[2] * CHAFF,
+      );
+
+      // Same-turn HE -> Chaff and Chaff -> Chaff do not double-step Lock either.
+      const rev = matchWith();
+      fire(rev, 'north-howitzer');
+      chaff(rev, 'north', { x: 0, z: -20 });
+      chaff(rev, 'north', { x: 0, z: -20 });
+      expect(zoneOf(rev, 'south', 'north-howitzer').lockLevel).toBe(1);
+
+      // Same-turn HE -> Scoot (>= clearance ring) -> Chaff resets Lock to L1 and moves lastFiredPosition.
+      const reset = matchWith();
+      fire(reset, 'north-howitzer');
+      endTurn(reset, 'north');
+      endTurn(reset, 'south');
+      fire(reset, 'north-howitzer');
+      expect(zoneOf(reset, 'south', 'north-howitzer').lockLevel).toBe(2);
+      const start = howitzer(reset.getFactionView('north')).position;
+      const dest = { x: start.x + UNIT_PROFILES.howitzer.scootClearanceDistanceMeters + 2, z: start.z };
+      order(reset, 'north', { type: 'move', unitId: 'north-howitzer', destination: dest });
+      chaff(reset, 'north', { x: 0, z: -20 });
+      expect(zoneOf(reset, 'south', 'north-howitzer').lockLevel).toBe(1);
+      const afterReset = howitzer(reset.getFactionView('north'));
+      expect(afterReset.counterBatteryLockLevel).toBe(1);
+      expect(afterReset.lockResetCleared).toBe(false);
+      expect(afterReset.lastFiredPosition!.x).toBeCloseTo(dest.x, 1);
+
+      // Mid-turn snapshot/restore between Chaff and HE preserves same-turn Lock-neutrality.
+      const mid = matchWith();
+      chaff(mid, 'north', home);
+      const restored = restoreMatch(
+        JSON.parse(JSON.stringify(mid.exportSnapshot())) as MatchSnapshot,
+      );
+      fire(restored, 'north-howitzer');
+      expect(zoneOf(restored, 'south', 'north-howitzer')).toMatchObject({
+        lockLevel: 1,
+        radiusMeters: BASE.howitzer * CHAFF,
+      });
+    });
+
+    it('can still step Lock twice in one turn when sameTurnLockEscalation is enabled', () => {
+      patchCounterBattery({ sameTurnLockEscalation: true });
+      const engine = matchWith();
+      const gun = howitzer(engine.getFactionView('north')).position;
+      chaff(engine, 'north', { x: gun.x + 20, z: gun.z });
+      fire(engine, 'north-howitzer');
+      expect(zoneOf(engine, 'south', 'north-howitzer').lockLevel).toBe(2);
     });
 
     it('refuses ordnance the Unit does not carry, and Chaff once the rounds are gone', () => {

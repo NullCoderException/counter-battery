@@ -65,11 +65,13 @@ function activeOverclockMultiplier(state: InternalMatchState, side: FactionSide)
  * - First shot ever (`lastFiredPosition === null`): stays at `L1`.
  * - Subsequent shot from `>= 50%` of single-turn Movement Budget (`9 m` Howitzer / `14 m` MLRS / `18 m` Radar Truck)
  *   away from `lastFiredPosition`: resets spatially to `L1`.
- * - Subsequent shot from `< 50%` clearance distance: escalates `L1 -> L2 -> L3` (capped at `L3`).
+ * - Subsequent shot from `< 50%` clearance distance: escalates `L1 -> L2 -> L3` (capped at `L3`),
+ *   at most once per Unit per turn unless `COUNTER_BATTERY_CONFIG.sameTurnLockEscalation` is true.
  * - Sitting idle across turns never resets lock.
  */
 export function resolveNextCounterBatteryLockLevel(
   unit: InternalUnit,
+  alreadyEmittedThisTurn = false,
 ): CounterBatteryLockLevel {
   if (unit.lastFiredPosition === null) {
     return 1;
@@ -81,6 +83,9 @@ export function resolveNextCounterBatteryLockLevel(
   );
   if (dist >= clearanceDist - CLEARANCE_EPS) {
     return 1;
+  }
+  if (alreadyEmittedThisTurn && !COUNTER_BATTERY_CONFIG.sameTurnLockEscalation) {
+    return unit.counterBatteryLockLevel;
   }
   if (unit.counterBatteryLockLevel === 1) return 2;
   return 3;
@@ -147,7 +152,13 @@ function plotOriginZone(
 ): OriginZonePlottedEvent {
   const observerSide = oppositeSide(unit.side);
   const observerHasRadar = hasLivingRadar(state, observerSide);
-  const nextLock = observerHasRadar ? resolveNextCounterBatteryLockLevel(unit) : 1;
+  const existingZones = state.originZones[observerSide];
+  const prevIdx = existingZones.findIndex((z) => z.sourceUnitId === unit.id);
+  const alreadyEmittedThisTurn =
+    prevIdx !== -1 && existingZones[prevIdx]!.createdOnTurn === state.turnNumber;
+  const nextLock = observerHasRadar
+    ? resolveNextCounterBatteryLockLevel(unit, alreadyEmittedThisTurn)
+    : 1;
   unit.counterBatteryLockLevel = nextLock;
   unit.lastFiredPosition = { x: unit.x, z: unit.z };
 
@@ -164,8 +175,6 @@ function plotOriginZone(
   });
   const center = sampleOriginZoneCenter({ x: unit.x, z: unit.z }, radiusMeters, state.prng);
 
-  const existingZones = state.originZones[observerSide];
-  const prevIdx = existingZones.findIndex((z) => z.sourceUnitId === unit.id);
   let replacedOriginZoneId: IntelId | null = null;
   if (prevIdx !== -1) {
     replacedOriginZoneId = existingZones[prevIdx]!.id;

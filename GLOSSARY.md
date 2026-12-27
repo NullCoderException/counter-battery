@@ -101,7 +101,7 @@ Cover from the opposing Counter-Battery Radar: high ground between a Unit and th
 _Avoid_: Stealth, invisibility, hull-down, radar shadow, defilade
 
 **Chaff Cloud**:
-The area over which a Howitzer's Chaff round has spread its foil. For the rest of that turn and its side's next two, whatever its own side emits from inside it gives an Origin Zone twice as wide. It deals no damage and leaves no Crater, and both sides see where it hangs but not what is under it. Chaff rounds are few and are not replaced. Each gives off a Radar Signature like a shot and advances the Counter-Battery Lock.
+The area over which a Howitzer's Chaff round has spread its foil. For the rest of that turn and its side's next two, whatever its own side emits from inside it gives an Origin Zone twice as wide. It deals no damage and leaves no Crater, and both sides see where it hangs but not what is under it. Chaff rounds are few and are not replaced. Each gives off a Radar Signature like a shot, and shares the turn's single Counter-Battery Lock step with any other shot the Howitzer fires that turn.
 _Avoid_: Smoke, smokescreen, jammer, decoy, stealth field
 
 **Origin Zone**:
@@ -125,7 +125,7 @@ What a Battery detects with once its Radar Truck is destroyed: sound ranging, wh
 _Avoid_: Blind, radar offline, no radar, sound radar
 
 **Counter-Battery Lock**:
-The progressive tightening of a Unit's Origin Zone radius across three Lock Levels (`L1` 100%, `L2` 65%, `L3` 40%) on consecutive shots when it fires again without scooting past its friendly scoot-clearance ring (`≥ 50%` of its Movement Budget from its prior firing coordinate, indicated as `Lock Reset ✓`).
+The progressive tightening of a Unit's Origin Zone radius across three Lock Levels (`L1` 100%, `L2` 65%, `L3` 40%) on consecutive turns when it emits again without scooting past its friendly scoot-clearance ring (`≥ 50%` of its Movement Budget from its prior firing coordinate, indicated as `Lock Reset ✓`). Lock escalates at most once per Unit per turn, so firing Chaff and shells in the same turn does not double-step Lock.
 _Avoid_: Lock-on, triangulation stack, camping penalty, Scoot Clear
 
 **Revealed History**:
