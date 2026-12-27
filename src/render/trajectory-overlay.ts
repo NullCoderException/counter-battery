@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Line2 } from 'three/addons/lines/Line2.js';
-import type { AimPreviewResult, TerrainView, Vec3 } from '../contracts/sim';
+import type { OrdnanceChoice } from '../contracts/client';
+import { CHAFF_CONFIG, type AimPreviewResult, type TerrainView, type Vec3 } from '../contracts/sim';
 import { writeDynamicLineDistances, writeDynamicPositions } from './dynamic-geometry';
 import { OVERLAY_RENDER_ORDER } from './origin-zone-overlay';
 import { createThickLine } from './thick-line';
@@ -11,8 +12,10 @@ export interface TrajectoryOverlayInput {
   readonly showPreview: boolean;
   readonly showGhostArc: boolean;
   readonly ghostArcPoints: readonly Vec3[] | null;
-  /** When given, the MLRS Salvo dispersion ring is draped on this terrain (#56). */
+  /** When given, the MLRS Salvo dispersion ring and Chaff preview ring are draped on this terrain (#56). */
   readonly terrain?: TerrainView | null;
+  /** Active ordnance choice (`'he'` or `'chaff'`). Defaults to `'he'`. */
+  readonly ordnance?: OrdnanceChoice;
 }
 
 /** Height above terrain for the draped Salvo dispersion rims. */
@@ -66,6 +69,8 @@ export interface TrajectoryOverlayHandle {
   readonly arcLine: Line2;
   readonly reticleGroup: THREE.Group;
   readonly salvoRingGroup: THREE.Group;
+  /** Draped 38 m Chaff Cloud coverage preview ring when aiming a Chaff round. */
+  readonly chaffRingGroup: THREE.Group;
   readonly clipMarker: THREE.Group;
   readonly ghostLine: THREE.Line<THREE.BufferGeometry, THREE.LineDashedMaterial>;
   update(input: TrajectoryOverlayInput): void;
@@ -74,6 +79,8 @@ export interface TrajectoryOverlayHandle {
 
 const SAFE_ARC_COLOR = '#fde68a';
 const SAFE_RETICLE_COLOR = '#fef3c7';
+const CHAFF_ARC_COLOR = '#67e8f9';
+const CHAFF_RETICLE_COLOR = '#cffafe';
 const RISK_COLOR = '#f87171';
 const GHOST_COLOR = '#cbd5e1';
 /** Arc width in CSS pixels: clearly thicker than the 1px dashed ghost arc beside it. */
@@ -219,6 +226,58 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
     makeDrapeable(salvoInnerRingGeo),
   ];
 
+  // Translucent 38 m Chaff Cloud coverage preview ring (draped in place, zero per-update allocations)
+  const chaffRingGroup = new THREE.Group();
+  chaffRingGroup.name = 'chaff-cloud-preview-ring';
+  chaffRingGroup.visible = false;
+
+  const chaffFillGeo = new THREE.CircleGeometry(0.985, 72);
+  chaffFillGeo.rotateX(-Math.PI / 2);
+  const chaffFillMat = new THREE.MeshBasicMaterial({
+    color: CHAFF_ARC_COLOR,
+    transparent: true,
+    opacity: 0.11,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    depthTest: false,
+  });
+  const chaffFill = new THREE.Mesh(chaffFillGeo, chaffFillMat);
+  chaffFill.renderOrder = OVERLAY_RENDER_ORDER.salvoRing;
+  chaffRingGroup.add(chaffFill);
+
+  const chaffRingGeo = new THREE.RingGeometry(0.975, 1.0, 72);
+  chaffRingGeo.rotateX(-Math.PI / 2);
+  const chaffRingMat = new THREE.MeshBasicMaterial({
+    color: CHAFF_ARC_COLOR,
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const chaffRing = new THREE.Mesh(chaffRingGeo, chaffRingMat);
+  chaffRing.renderOrder = OVERLAY_RENDER_ORDER.salvoRing;
+  chaffRingGroup.add(chaffRing);
+
+  const chaffInnerRingGeo = new THREE.RingGeometry(0.495, 0.505, 48);
+  chaffInnerRingGeo.rotateX(-Math.PI / 2);
+  const chaffInnerRingMat = new THREE.MeshBasicMaterial({
+    color: CHAFF_ARC_COLOR,
+    transparent: true,
+    opacity: 0.25,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const chaffInnerRing = new THREE.Mesh(chaffInnerRingGeo, chaffInnerRingMat);
+  chaffInnerRing.renderOrder = OVERLAY_RENDER_ORDER.salvoRing;
+  chaffRingGroup.add(chaffInnerRing);
+
+  reticleGroup.add(chaffRingGroup);
+  const chaffDrapes = [
+    makeDrapeable(chaffFillGeo),
+    makeDrapeable(chaffRingGeo),
+    makeDrapeable(chaffInnerRingGeo),
+  ];
+
   group.add(reticleGroup);
 
   // 3. Clip Risk warning marker (red X + ring at ridge clip or friendly splash point)
@@ -291,6 +350,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
     arcLine,
     reticleGroup,
     salvoRingGroup,
+    chaffRingGroup,
     clipMarker,
     ghostLine,
 
@@ -302,6 +362,7 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
         input.showGhostArc &&
         input.ghostArcPoints !== null &&
         input.ghostArcPoints.length >= 2;
+      const isChaffOrdnance = input.ordnance === 'chaff';
 
       group.visible = hasLivePreview || hasGhost;
 
@@ -312,12 +373,21 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
         arc.setPoints(arcCoords, preview.points.length);
 
         const isRisk = preview.clipRisk.hasRisk;
-        arcMat.color.set(isRisk ? RISK_COLOR : SAFE_ARC_COLOR);
-        reticleMat.color.set(isRisk ? RISK_COLOR : SAFE_RETICLE_COLOR);
-        ticksMat.color.set(isRisk ? RISK_COLOR : SAFE_RETICLE_COLOR);
-        salvoFillMat.color.set(isRisk ? RISK_COLOR : SAFE_ARC_COLOR);
-        salvoRingMat.color.set(isRisk ? RISK_COLOR : SAFE_ARC_COLOR);
-        salvoInnerRingMat.color.set(isRisk ? RISK_COLOR : SAFE_ARC_COLOR);
+        const arcColor = isRisk ? RISK_COLOR : isChaffOrdnance ? CHAFF_ARC_COLOR : SAFE_ARC_COLOR;
+        const reticleColor = isRisk
+          ? RISK_COLOR
+          : isChaffOrdnance
+            ? CHAFF_RETICLE_COLOR
+            : SAFE_RETICLE_COLOR;
+        arcMat.color.set(arcColor);
+        reticleMat.color.set(reticleColor);
+        ticksMat.color.set(reticleColor);
+        salvoFillMat.color.set(arcColor);
+        salvoRingMat.color.set(arcColor);
+        salvoInnerRingMat.color.set(arcColor);
+        chaffFillMat.color.set(arcColor);
+        chaffRingMat.color.set(arcColor);
+        chaffInnerRingMat.color.set(arcColor);
 
         if (preview.landingPoint && !preview.outOfBounds) {
           reticleGroup.visible = true;
@@ -326,7 +396,15 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
             preview.landingPoint.y + 0.16,
             preview.landingPoint.z,
           );
+          const ringOrigin = {
+            x: preview.landingPoint.x,
+            y: reticleGroup.position.y,
+            z: preview.landingPoint.z,
+          };
+          const terrain = input.terrain ?? null;
+
           if (
+            !isChaffOrdnance &&
             preview.salvoDispersionRadiusMeters !== null &&
             preview.salvoDispersionRadiusMeters > 0
           ) {
@@ -334,21 +412,27 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
             const radius = preview.salvoDispersionRadiusMeters;
             // Scale X/Z only; local Y carries the per-vertex terrain drape (world metres).
             salvoRingGroup.scale.set(radius, 1, radius);
-            const ringOrigin = {
-              x: preview.landingPoint.x,
-              y: reticleGroup.position.y,
-              z: preview.landingPoint.z,
-            };
-            const terrain = input.terrain ?? null;
             for (const drape of salvoDrapes) {
               drapeUnitCircle(drape, ringOrigin, radius, terrain, SALVO_DRAPE_LIFT);
             }
           } else {
             salvoRingGroup.visible = false;
           }
+
+          if (isChaffOrdnance && CHAFF_CONFIG.cloudRadiusMeters > 0) {
+            chaffRingGroup.visible = true;
+            const radius = CHAFF_CONFIG.cloudRadiusMeters;
+            chaffRingGroup.scale.set(radius, 1, radius);
+            for (const drape of chaffDrapes) {
+              drapeUnitCircle(drape, ringOrigin, radius, terrain, SALVO_DRAPE_LIFT);
+            }
+          } else {
+            chaffRingGroup.visible = false;
+          }
         } else {
           reticleGroup.visible = false;
           salvoRingGroup.visible = false;
+          chaffRingGroup.visible = false;
         }
 
         if (isRisk && preview.clipRisk.clipPoint) {
@@ -364,6 +448,8 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
       } else {
         arcLine.visible = false;
         reticleGroup.visible = false;
+        salvoRingGroup.visible = false;
+        chaffRingGroup.visible = false;
         clipMarker.visible = false;
       }
 
@@ -395,6 +481,12 @@ export function createTrajectoryOverlay(): TrajectoryOverlayHandle {
       salvoRingMat.dispose();
       salvoInnerRingGeo.dispose();
       salvoInnerRingMat.dispose();
+      chaffFillGeo.dispose();
+      chaffFillMat.dispose();
+      chaffRingGeo.dispose();
+      chaffRingMat.dispose();
+      chaffInnerRingGeo.dispose();
+      chaffInnerRingMat.dispose();
       clipRingGeo.dispose();
       clipMat.dispose();
       crossGeo.dispose();

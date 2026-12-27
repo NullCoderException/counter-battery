@@ -5,6 +5,9 @@ import {
 } from '../contracts/client';
 import {
   BALLISTICS_CONFIG,
+  BATTLEFIELD_CONFIG,
+  hasRadar,
+  isArmed,
   type AimSolution,
   type FactionView,
   type TerrainView,
@@ -12,7 +15,7 @@ import {
   type Vec3,
 } from '../contracts/sim';
 import { solveAimForTarget } from '../sim';
-import { normalizeDraftAim } from './session-state';
+import { DEFAULT_WALKING_SKELETON_AIM, normalizeDraftAim } from './session-state';
 
 const RAD_TO_DEG = 180 / Math.PI;
 const NORMAL_STEP = 1;
@@ -144,6 +147,80 @@ export function resolveArcPresetAim(
     }
   }
   return normalizeDraftAim(currentAim, { elevationDeg });
+}
+
+const DEFAULT_CHAFF_FALLBACK_OFFSET_METERS = 15;
+const DEFAULT_CHAFF_ELEVATION_CANDIDATES = [
+  ARC_PRESET_ELEVATION_DEG.high,
+  75,
+  BALLISTICS_CONFIG.maxElevationDeg,
+  ARC_PRESET_ELEVATION_DEG.standard,
+] as const;
+
+/**
+ * Computes a safe default Chaff aim over the friendly Battery (centroid of living friendly
+ * armed and radar Units) so toggling to Chaff never stays aimed at the enemy half.
+ */
+export function computeDefaultChaffAim(view: FactionView, unitId: UnitId | null): AimSolution {
+  if (!unitId) return DEFAULT_WALKING_SKELETON_AIM;
+  const shooter = view.friendlyUnits.find((u) => u.id === unitId && !u.destroyed);
+  if (!shooter) return DEFAULT_WALKING_SKELETON_AIM;
+
+  const battery = view.friendlyUnits.filter(
+    (u) => !u.destroyed && (isArmed(u.unitClass) || hasRadar(u.unitClass)),
+  );
+  if (battery.length === 0) return DEFAULT_WALKING_SKELETON_AIM;
+
+  let targetX = battery.reduce((sum, u) => sum + u.position.x, 0) / battery.length;
+  let targetZ = battery.reduce((sum, u) => sum + u.position.z, 0) / battery.length;
+
+  // If the centroid collapses onto the shooter (e.g. only the Howitzer stands), offset slightly
+  // toward the centre of the Valley so the burst lands cleanly nearby while still covering it.
+  if (Math.hypot(targetX - shooter.position.x, targetZ - shooter.position.z) < 1) {
+    const toCenterDist = Math.hypot(-shooter.position.x, -shooter.position.z);
+    const dirX = toCenterDist > 1e-4 ? -shooter.position.x / toCenterDist : 0;
+    const dirZ =
+      toCenterDist > 1e-4
+        ? -shooter.position.z / toCenterDist
+        : view.viewerSide === 'north'
+          ? 1
+          : -1;
+    targetX = clamp(
+      shooter.position.x + dirX * DEFAULT_CHAFF_FALLBACK_OFFSET_METERS,
+      BATTLEFIELD_CONFIG.playableMinCoord,
+      BATTLEFIELD_CONFIG.playableMaxCoord,
+    );
+    targetZ = clamp(
+      shooter.position.z + dirZ * DEFAULT_CHAFF_FALLBACK_OFFSET_METERS,
+      BATTLEFIELD_CONFIG.playableMinCoord,
+      BATTLEFIELD_CONFIG.playableMaxCoord,
+    );
+  }
+
+  const target: Vec3 = {
+    x: targetX,
+    y: sampleTerrainViewHeight(view.terrain, targetX, targetZ),
+    z: targetZ,
+  };
+
+  for (const elevationDeg of DEFAULT_CHAFF_ELEVATION_CANDIDATES) {
+    const solved = solveAimForTarget(view, unitId, target, elevationDeg);
+    if (solved.reachable) {
+      return normalizeDraftAim(DEFAULT_WALKING_SKELETON_AIM, {
+        azimuthDeg: roundTenths(solved.azimuthDeg),
+        elevationDeg,
+        powerPct: roundTenths(solved.powerPct),
+      });
+    }
+  }
+
+  const fallbackElevation = BALLISTICS_CONFIG.maxElevationDeg;
+  const fallback = solveAimForTarget(view, unitId, target, fallbackElevation);
+  return normalizeDraftAim(DEFAULT_WALKING_SKELETON_AIM, {
+    azimuthDeg: roundTenths(fallback.azimuthDeg),
+    elevationDeg: fallbackElevation,
+    powerPct: roundTenths(fallback.powerPct),
+  });
 }
 
 function isEditableElement(node: EventTarget | null): boolean {

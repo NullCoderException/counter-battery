@@ -379,13 +379,13 @@ describe('full-match playtest soak (#121)', () => {
         press(button('overclock'));
       } else {
         if (hudState.mode !== 'aim') press(find('[data-hud-mode-btn="aim"]'));
-        setAim('azimuth', command.aim.azimuthDeg);
-        setAim('elevation', command.aim.elevationDeg);
-        setAim('power', command.aim.powerPct);
         if (command.ordnanceType) {
           press(find('[data-hud-ordnance-btn="chaff"]'));
           expect(hudState.ordnance).toBe('chaff');
         }
+        setAim('azimuth', command.aim.azimuthDeg);
+        setAim('elevation', command.aim.elevationDeg);
+        setAim('power', command.aim.powerPct);
         press(button('fire'));
       }
       await afterStep();

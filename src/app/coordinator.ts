@@ -8,6 +8,7 @@ import {
   type HudRevealScrubberState,
   type HudState,
   type MountHudFn,
+  type OrdnanceChoice,
   type PlaybackCue,
   type RevealOverlayModel,
 } from '../contracts/client';
@@ -43,6 +44,7 @@ import {
 import { mountHud, resolveSmartInteractionMode, type SmartModeTrigger } from '../ui';
 import {
   attachAimKeyboardController,
+  computeDefaultChaffAim,
   matchArcPreset,
   resolveArcPresetAim,
   resolveTerrainAimInteraction,
@@ -143,7 +145,10 @@ export function createAppCoordinator(
     fixture.initialAim,
     openMatchStartOnMount,
   );
-  let pinnedGroundTarget: { readonly x: number; readonly y: number; readonly z: number } | null = null;
+  let pinnedGroundTargetByOrdnance: Record<
+    OrdnanceChoice,
+    { readonly x: number; readonly y: number; readonly z: number } | null
+  > = { he: null, chaff: null };
   let nextMapPinSeq = 1;
   let isAnimatingMove = false;
   let disposed = false;
@@ -175,9 +180,47 @@ export function createAppCoordinator(
     return previewAim(currentView, session.selectedUnitId, session.draftAim, selectedOrdnanceType());
   };
 
+  const activeOrdnance = (): OrdnanceChoice => resolveOrdnance(currentView, session);
+
   /** `undefined` is the Unit's own weapon. */
   const selectedOrdnanceType = (): OrdnanceType | undefined =>
-    resolveOrdnance(currentView, session) === 'chaff' ? 'howitzer_chaff_155mm' : undefined;
+    activeOrdnance() === 'chaff' ? 'howitzer_chaff_155mm' : undefined;
+
+  /** Updates `draftAim` and keeps the separate HE / Chaff draft slots in sync. */
+  const withUpdatedDraftAim = (
+    current: ClientSessionState,
+    nextAim: ClientSessionState['draftAim'],
+    nextArcPreset: ClientSessionState['arcPreset'],
+  ): ClientSessionState => {
+    const ordnance = resolveOrdnance(currentView, current);
+    return {
+      ...current,
+      draftAim: nextAim,
+      heDraftAim: ordnance === 'he' ? nextAim : current.heDraftAim,
+      chaffDraftAim: ordnance === 'chaff' ? nextAim : current.chaffDraftAim,
+      arcPreset: nextArcPreset,
+    };
+  };
+
+  /** Leaves Chaff mode and restores the saved HE draft aim (no friendly-fire carryover). */
+  const restoreHeDraftAim = (
+    current: ClientSessionState,
+    clearChaffDraft = false,
+  ): ClientSessionState => {
+    const wasChaff = current.ordnance === 'chaff';
+    const nextHeAim = current.heDraftAim;
+    return {
+      ...current,
+      ordnance: 'he',
+      draftAim: wasChaff ? nextHeAim : current.draftAim,
+      arcPreset: wasChaff ? matchArcPreset(nextHeAim.elevationDeg) : current.arcPreset,
+      chaffDraftAim: clearChaffDraft
+        ? null
+        : wasChaff
+          ? current.draftAim
+          : current.chaffDraftAim,
+    };
+  };
 
   const getSelectedLivingUnit = () =>
     currentView.friendlyUnits.find((u) => u.id === session.selectedUnitId && !u.destroyed) ?? null;
@@ -320,6 +363,7 @@ export function createAppCoordinator(
         preview,
         getRevealModel(),
         readHoveredRadarMasking(currentView, session),
+        activeOrdnance(),
       ),
     );
     hud.update(projectHud(preview));
@@ -521,8 +565,12 @@ export function createAppCoordinator(
 
     audio.playInterfaceSound?.('fire_confirm');
     const preview = previewAim(currentView, unitId, aim, ordnanceType);
+    if (ordnanceType) {
+      pinnedGroundTargetByOrdnance.chaff = null;
+    }
+    const restoredSession = ordnanceType ? restoreHeDraftAim(session, true) : session;
     session = {
-      ...session,
+      ...restoredSession,
       playbackPhase: 'outgoing_flight',
       confirmingEndTurn: false,
       ordnance: 'he',
@@ -702,8 +750,9 @@ export function createAppCoordinator(
       (u) => u.id === session.selectedUnitId && !u.destroyed,
     );
     const firstAlive = currentView.friendlyUnits.find((u) => !u.destroyed) ?? null;
+    pinnedGroundTargetByOrdnance.chaff = null;
     session = {
-      ...session,
+      ...restoreHeDraftAim(session, true),
       selectedUnitId: stillAliveSelected
         ? session.selectedUnitId
         : firstAlive
@@ -742,12 +791,13 @@ export function createAppCoordinator(
         return;
       }
       // Interface sounds answer the player's own accepted input only (issue #82).
-      if (unitId !== session.selectedUnitId) audio.playInterfaceSound?.('unit_select');
-      pinnedGroundTarget = null;
+      if (unitId !== session.selectedUnitId) {
+        audio.playInterfaceSound?.('unit_select');
+        pinnedGroundTargetByOrdnance = { he: null, chaff: null };
+      }
       session = {
-        ...session,
+        ...restoreHeDraftAim(session),
         selectedUnitId: unitId,
-        ordnance: 'he',
         confirmingEndTurn: false,
         cachedScootField: null,
         hoveredScootPath: null,
@@ -793,12 +843,10 @@ export function createAppCoordinator(
     },
     onChangeAim: (patch) => {
       if (!canAdjustSelectedUnitAim()) return;
-      pinnedGroundTarget = null;
+      pinnedGroundTargetByOrdnance[activeOrdnance()] = null;
       const nextAim = normalizeDraftAim(session.draftAim, patch);
       session = {
-        ...session,
-        draftAim: nextAim,
-        arcPreset: matchArcPreset(nextAim.elevationDeg),
+        ...withUpdatedDraftAim(session, nextAim, matchArcPreset(nextAim.elevationDeg)),
         confirmingEndTurn: false,
       };
       syncAll();
@@ -810,12 +858,10 @@ export function createAppCoordinator(
         session.selectedUnitId,
         session.draftAim,
         preset,
-        pinnedGroundTarget,
+        pinnedGroundTargetByOrdnance[activeOrdnance()],
       );
       session = {
-        ...session,
-        draftAim: nextAim,
-        arcPreset: preset,
+        ...withUpdatedDraftAim(session, nextAim, preset),
         confirmingEndTurn: false,
       };
       syncAll();
@@ -824,12 +870,10 @@ export function createAppCoordinator(
       if (!canAdjustSelectedUnitAim() || !session.selectedUnitId) return;
       const lastShot = session.lastShotByUnit[session.selectedUnitId];
       if (!lastShot) return;
-      pinnedGroundTarget = null;
+      pinnedGroundTargetByOrdnance[activeOrdnance()] = null;
       const nextAim = normalizeDraftAim(session.draftAim, lastShot.aim);
       session = {
-        ...session,
-        draftAim: nextAim,
-        arcPreset: matchArcPreset(nextAim.elevationDeg),
+        ...withUpdatedDraftAim(session, nextAim, matchArcPreset(nextAim.elevationDeg)),
         confirmingEndTurn: false,
       };
       syncAll();
@@ -844,11 +888,32 @@ export function createAppCoordinator(
     },
     onSelectOrdnance: (ordnance) => {
       if (!canAdjustSelectedUnitAim()) return;
-      const before = resolveOrdnance(currentView, session);
-      session = { ...session, ordnance, confirmingEndTurn: false };
-      const after = resolveOrdnance(currentView, session);
-      if (after !== before) audio.playInterfaceSound?.('mode_toggle');
-      session = { ...session, ordnance: after };
+      const before = activeOrdnance();
+      const after = resolveOrdnance(currentView, { ...session, ordnance });
+      if (after === before) {
+        session = { ...session, ordnance: after, confirmingEndTurn: false };
+        syncAll();
+        return;
+      }
+      audio.playInterfaceSound?.('mode_toggle');
+      if (after === 'chaff') {
+        const nextChaffAim =
+          session.chaffDraftAim ?? computeDefaultChaffAim(currentView, session.selectedUnitId);
+        session = {
+          ...session,
+          ordnance: 'chaff',
+          heDraftAim: session.draftAim,
+          chaffDraftAim: nextChaffAim,
+          draftAim: nextChaffAim,
+          arcPreset: matchArcPreset(nextChaffAim.elevationDeg),
+          confirmingEndTurn: false,
+        };
+      } else {
+        session = {
+          ...restoreHeDraftAim(session),
+          confirmingEndTurn: false,
+        };
+      }
       syncAll();
     },
     onReload: () => {
@@ -887,7 +952,7 @@ export function createAppCoordinator(
         ...fixture.matchConfig,
         seed: nextSeed,
       });
-      pinnedGroundTarget = null;
+      pinnedGroundTargetByOrdnance = { he: null, chaff: null };
       nextMapPinSeq = 1;
       currentView = engine.getFactionView(HUMAN_SIDE);
       aiCommander = createAiCommander({
@@ -1084,11 +1149,9 @@ export function createAppCoordinator(
         modifiers,
       );
       if (!update) return;
-      pinnedGroundTarget = update.groundTarget;
+      pinnedGroundTargetByOrdnance[activeOrdnance()] = update.groundTarget;
       session = {
-        ...session,
-        draftAim: update.draftAim,
-        arcPreset: update.arcPreset,
+        ...withUpdatedDraftAim(session, update.draftAim, update.arcPreset),
         confirmingEndTurn: false,
       };
       syncAll();

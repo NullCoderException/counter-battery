@@ -108,6 +108,8 @@ export function createInitialSessionState(
     selectedUnitId: firstUnit ? firstUnit.id : null,
     mode: 'aim',
     draftAim: { ...initialAim },
+    heDraftAim: { ...initialAim },
+    chaffDraftAim: null,
     arcPreset: 'standard',
     ordnance: 'he',
     lastShotByUnit: {},
@@ -132,6 +134,36 @@ export function createInitialSessionState(
 export function resolveOrdnance(view: FactionView, session: ClientSessionState): OrdnanceChoice {
   const unit = view.friendlyUnits.find((u) => u.id === session.selectedUnitId && !u.destroyed);
   return session.ordnance === 'chaff' && unit && unit.remainingChaffRounds > 0 ? 'chaff' : 'he';
+}
+
+/**
+ * Living friendly Units that fall inside the previewed 38 m Chaff Cloud (horizontal distance
+ * `<= CHAFF_CONFIG.cloudRadiusMeters`, matching `src/sim/chaff.ts`), or `null` when not
+ * previewing a valid Chaff landing point.
+ */
+export function computeChaffPreviewCoveredUnitIds(
+  view: FactionView,
+  session: ClientSessionState,
+  aimPreview: AimPreviewResult | null,
+): readonly UnitId[] | null {
+  if (
+    session.mode !== 'aim' ||
+    resolveOrdnance(view, session) !== 'chaff' ||
+    !aimPreview?.landingPoint ||
+    aimPreview.outOfBounds
+  ) {
+    return null;
+  }
+  const { x, z } = aimPreview.landingPoint;
+  const radius = CHAFF_CONFIG.cloudRadiusMeters;
+  const covered: UnitId[] = [];
+  for (const unit of view.friendlyUnits) {
+    if (unit.destroyed) continue;
+    if (Math.hypot(unit.position.x - x, unit.position.z - z) <= radius) {
+      covered.push(unit.id);
+    }
+  }
+  return covered;
 }
 
 /** Radar Masking where the hovered Scoot would end (issue #106), from the player's own view. */
@@ -159,6 +191,7 @@ export function projectInteractionState(
   aimPreview: AimPreviewResult | null,
   revealModel: RevealOverlayModel | null = null,
   hoveredRadarMasking: RadarMaskingReadout | null = null,
+  ordnance: OrdnanceChoice = session.ordnance,
 ): InteractionState {
   const lastShot = session.selectedUnitId
     ? session.lastShotByUnit[session.selectedUnitId] ?? null
@@ -168,6 +201,7 @@ export function projectInteractionState(
     mode: session.mode,
     draftAim: session.draftAim,
     arcPreset: session.arcPreset,
+    ordnance,
     aimPreview,
     showGhostArc: session.showGhostArc,
     ghostArcPoints: lastShot ? lastShot.previewPoints : null,
@@ -302,6 +336,7 @@ export function projectHudState(
     arcPreset: session.arcPreset,
     clipRisk: aimPreview ? aimPreview.clipRisk : null,
     ordnance: resolveOrdnance(view, session),
+    chaffPreviewCoveredUnitIds: computeChaffPreviewCoveredUnitIds(view, session, aimPreview),
     canFire,
     canScoot,
     canReload,
