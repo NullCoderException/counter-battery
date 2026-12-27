@@ -353,6 +353,51 @@ describe('Coaching hint triggers (issue #81)', () => {
       hints.evaluate({ previous: before, next: afterFiring(before, 0, 3), timeline: null }, true),
     ).toBe('origin_zone');
   });
+
+  it('does not trigger the Lock hint on Turn 1 Chaff followed by HE from the same spot', () => {
+    const engine = createMatch({ seed: 107, flatTerrain: true });
+    const hints = createCoachingHints();
+    const v0 = engine.getFactionView('north');
+    expect(hints.evaluate({ previous: null, next: v0, timeline: null }, true)).toBe('command_pips');
+
+    const chaffRes = engine.dispatch('north', {
+      type: 'fire',
+      unitId: 'north-howitzer',
+      aim: { azimuthDeg: 90, elevationDeg: 60, powerPct: 30 },
+      ordnanceType: 'howitzer_chaff_155mm',
+    });
+    expect(chaffRes.ok).toBe(true);
+    if (!chaffRes.ok) return;
+    expect(
+      hints.evaluate({ previous: v0, next: chaffRes.view, timeline: chaffRes.timeline }, true),
+    ).toBe('origin_zone');
+
+    const heRes = engine.dispatch('north', {
+      type: 'fire',
+      unitId: 'north-howitzer',
+      aim: { azimuthDeg: 90, elevationDeg: 45, powerPct: 40 },
+    });
+    expect(heRes.ok).toBe(true);
+    if (!heRes.ok) return;
+    expect(
+      hints.evaluate({ previous: chaffRes.view, next: heRes.view, timeline: heRes.timeline }, true),
+    ).toBeNull();
+
+    // Staying put into Turn 2 and firing again still rises to L2 and shows the Lock hint.
+    expect(engine.dispatch('north', { type: 'end_turn' }).ok).toBe(true);
+    expect(engine.dispatch('south', { type: 'end_turn' }).ok).toBe(true);
+    const v2 = engine.getFactionView('north');
+    const turn2He = engine.dispatch('north', {
+      type: 'fire',
+      unitId: 'north-howitzer',
+      aim: { azimuthDeg: 90, elevationDeg: 45, powerPct: 40 },
+    });
+    expect(turn2He.ok).toBe(true);
+    if (!turn2He.ok) return;
+    expect(
+      hints.evaluate({ previous: v2, next: turn2He.view, timeline: turn2He.timeline }, true),
+    ).toBe('lock_level');
+  });
 });
 
 // ---------------------------------------------------------------------------

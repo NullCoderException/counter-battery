@@ -458,6 +458,8 @@ export const COUNTER_BATTERY_CONFIG = {
     2: 0.65,
     3: 0.4,
   },
+  /** Whether a Unit that emits more than once in the same turn steps Counter-Battery Lock again. */
+  sameTurnLockEscalation: false as boolean,
   /** Floor of every Origin Zone radius, whatever multiplies it. */
   originZoneMinRadiusMeters: 6,
   /** Acoustic Fallback: how much wider the zones are that a side without a living Radar Truck gets. */
